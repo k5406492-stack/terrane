@@ -597,10 +597,10 @@ static void test_pause(void)
     CHECK(pause_key(&p, TK_UP) == PAUSE_NOTHING && pause_button(0, p.sel) == PAUSE_QUIT,
           "up from the top wraps to the bottom");
     CHECK(pause_key(&p, TK_DOWN) == PAUSE_NOTHING && p.sel == 0, "and down wraps back");
-    static const int want[2][6] = {{PAUSE_RESUME, PAUSE_SAVE, PAUSE_TURNED, PAUSE_QUIT, PAUSE_NOTHING, PAUSE_NOTHING},
-        {PAUSE_DETAIL, PAUSE_SHADING, PAUSE_SWAY, PAUSE_VIEW, PAUSE_POSITION, PAUSE_TURNED}};
+    static const int want[2][7] = {{PAUSE_RESUME, PAUSE_SAVE, PAUSE_TURNED, PAUSE_QUIT, PAUSE_NOTHING, PAUSE_NOTHING, PAUSE_NOTHING},
+        {PAUSE_DETAIL, PAUSE_SHADING, PAUSE_SWAY, PAUSE_VIEW, PAUSE_POSITION, PAUSE_MONSTERS, PAUSE_TURNED}};
     for (int page = 0; page < 2; page++)
-        for (int i = 0; i < 6; i++) {
+        for (int i = 0; i < 7; i++) {
             if (pause_button(page, i) == PAUSE_NOTHING)
                 continue;
             p.page = page, p.sel = i;
@@ -641,7 +641,8 @@ static void test_pause(void)
     CHECK(same, "redrawn after a change, the buttons and message equal a fresh draw");
     CHECK(draw_text_width("ENTER: CHOOSE    ESC OR MENU: BACK TO THE GAME", 1) <= SCREEN_W - 8,
           "the key line fits on the screen");
-    CHECK(draw_text_width("POSITION: OFF", 2) <= 172 && draw_text_width("SAVE AND QUIT", 2) <= 172, "the longest button fits");
+    CHECK(draw_text_width("POSITION: OFF", 2) <= 172 && draw_text_width("SAVE AND QUIT", 2) <= 172 &&
+          draw_text_width("MONSTERS: NONE", 2) <= 172, "the longest button fits");
     game_free(&pg);
 }
 
@@ -2988,6 +2989,400 @@ static void test_standing_still(void)
     game_free(&ag2);
 }
 
+/* The hostile creatures (foes.h): each finds you and hurts you in its own way, can be fought off,
+ * leaves something, and comes and goes as it should. */
+#define NIGHT_AT (NIGHT_MS + 5000u)
+/* a walled yard 25 x 25 of `ground` under an open sky, you in the middle; pool: water 4 deep */
+static void foe_yard(Game *g, int ground, int pool)
+{
+    World *w = &g->world;
+    const int px = FLOOR(g->spawn_x), pz = FLOOR(g->spawn_z), y0 = 40;
+    for (int dx = -13; dx <= 13; dx++)
+        for (int dz = -13; dz <= 13; dz++) {
+            const int wall = dx == -13 || dx == 13 || dz == -13 || dz == 13;
+            for (int y = y0 - 5; y < WORLD_H; y++)
+                world_set(w, px + dx, y, pz + dz, y < y0 + 5 && wall ? B_STONE : y >= y0 ? B_AIR
+                          : pool && y > y0 - 5 ? B_WATER : (uint8_t)ground);
+        }
+    player_place(&g->player, w, FIX(px) + FIX_ONE / 2, FIX(pool ? y0 - 1 : y0), FIX(pz) + FIX_ONE / 2);
+    g->player.yaw = g->player.pitch = 0;
+    foes_reset(&g->foes, 1), animals_reset(&g->animals, 1);
+    g->health = HEALTH_MAX, g->knocked_out = 0, g->day_ms = NIGHT_AT, g->safe_ms = 0;
+}
+
+/* every block of the yard (round where the world was made, whatever the blows did to you) */
+static uint32_t yard_sum(const Game *g)
+{
+    const int px = FLOOR(g->spawn_x), pz = FLOOR(g->spawn_z);
+    uint32_t h = 2166136261u;
+    for (int dx = -13; dx <= 13; dx++)
+        for (int dz = -13; dz <= 13; dz++)
+            for (int y = 30; y < 50; y++)
+                h = (h ^ world_get(&g->world, px + dx, y, pz + dz)) * 16777619u;
+    return h;
+}
+
+/* not in a block */
+static int foe_stuck(const World *w, const Foe *f)
+{
+    return block_solid(world_get(w, FLOOR(f->x), FLOOR(f->y + FIX_ONE / 8), FLOOR(f->z)));
+}
+
+/* each kind on its own, `from` to `to` (in two groups, side by side) */
+static void foes_one_by_one(int from, int to)
+{
+    static Game g;
+    CHECK(game_init(&g, 4242, MODE_SURVIVAL) == 0, "a world for foes");
+    World *w = &g.world;
+    Foes *z = &g.foes;
+    const Input none = {0};
+    Input in = {0};
+    for (int kind = from; kind < to; kind++) {
+        const int fish = kind == F_SEA_ZOMBIE, splits = kind == F_SLIME || kind == F_MAGMA;
+        foe_yard(&g, B_GRASS, fish);
+        const fix x = g.player.x + FIX(3), zz = g.player.z + FIX(6);
+        const int i = foes_put(z, kind, x, g.player.y - (fish ? FIX(1) : 0) + (kind == F_GLOOMWING ? FIX(2) : 0), zz, DEG(180));
+        const uint32_t before = yard_sum(&g);
+        int first = 0, blows = 0, stuck = 0, most = 0, wound = 0;
+        static RBox boxes[FOES_BOXES];
+        for (int f = 1; f <= 500; f++) {
+            const int had = g.health;
+            z->spawn_ms = -100000;
+            in = none, in.jump = fish;
+            game_update(&g, &in, 40);
+            if (g.health < had)
+                blows++, wound += had - g.health, first = first ? first : f * 40;
+            g.health = HEALTH_MAX, g.knocked_out = 0;
+            stuck += z->f[i].alive && foe_stuck(w, &z->f[i]);
+            const int n = foes_boxes(z, 7, boxes, FOES_BOXES);
+            most = n > most ? n : most;
+        }
+        printf("  %-14s first hurts after %5d ms; %2d blows, %2d points in 20 s; up to %2d boxes\n", foe_name(kind),
+               first, blows, wound, most);
+        CHECK(first > 300 && first < 14000, "a %s gets to you, and not at once (%d ms)", foe_name(kind), first);
+        CHECK(kind == F_PUFFCAP ? blows == 1 && !z->f[i].alive : blows >= 2, "and %s (%d blows)",
+              kind == F_PUFFCAP ? "bursts once" : "goes on", blows);
+        CHECK(!stuck, "a %s never stands in a block (%d frames)", foe_name(kind), stuck);
+        CHECK(most <= FOE_BOXES + SHOTS_MAX, "%d boxes at most", most);
+        CHECK(yard_sum(&g) == before && !world_edit_count(w), "a %s breaks nothing", foe_name(kind));
+
+        /* fought with a sword, through the keys: it falls, and leaves something */
+        foe_yard(&g, B_GRASS, fish);
+        memset(g.inv, 0, sizeof g.inv);
+        g.inv[0] = (Slot){I_IRON_SWORD, 1}, g.slot = 0;
+        const int k = foes_put(z, kind, g.player.x, g.player.y, g.player.z + FIX_FRAC(22, 10), DEG(180));
+        z->f[k].mood = M_ROAM;
+        const int had = z->f[k].hp;
+        g.player.pitch = -DEG(35);
+        z->spawn_ms = -100000;
+        in = none, in.break_held = 1;
+        game_update(&g, &in, 40);
+        CHECK(z->f[k].hp == had - item_blow(I_IRON_SWORD), "a %s is struck at once (%d of %d left)", foe_name(kind),
+              z->f[k].hp, had);
+        const int slain = z->slain;
+        int tries = 0;
+        while (z->slain == slain && tries < 60) {        /* (aimed at by hand: it flies back) */
+            int item, n;
+            tries++;
+            if (foes_strike(z, k, item_blow(I_IRON_SWORD), g.player.x, g.player.z, &g.chips, &item, &n))
+                CHECK(splits ? !n && foes_count(z) == 3 : n > 0 && item_valid(item),
+                      "a %s leaves %d of %d", foe_name(kind), n, item);
+        }
+        CHECK(z->slain == slain + 1 && tries < 10, "a %s falls after %d more blows", foe_name(kind), tries);
+        for (int f = 0; f < 15; f++)
+            z->spawn_ms = -100000, foes_update(z, w, &(Prey){.x = g.player.x + FIX(30), .y = g.player.y, .z = g.player.z,
+                                               .eye = P_EYE, .prey = 1, .night = 1}, &g.chips, 40);
+        CHECK(!z->f[k].alive || splits, "and is gone");
+
+        /* in a closed house, 3 x 3 inside, nothing gets at you, by day or night, wherever you stand */
+        if (fish)
+            continue;
+        foe_yard(&g, B_GRASS, 0);
+        for (int dx = -2; dx <= 2; dx++)
+            for (int dz = -2; dz <= 2; dz++)
+                for (int y = 40; y < 44; y++)
+                    if (y == 43 || dx == -2 || dx == 2 || dz == -2 || dz == 2)
+                        world_set(w, FLOOR(g.spawn_x) + dx, y, FLOOR(g.spawn_z) + dz, B_PLANKS);
+        for (int f = 0; f < 750; f++) {
+            if (f % 250 == 0)
+                for (int m = 0; m < 3; m++) {
+                    const int o = foes_put(z, kind, g.spawn_x + FIX(m * 4 - 4), g.player.y + (kind == F_GLOOMWING ? FIX(2) : 0),
+                                           g.spawn_z + FIX(m & 1 ? 4 : -4), DEG(90 * m));
+                    if (o >= 0)
+                        z->f[o].seen = 1, z->f[o].lost_ms = 0, z->f[o].mood = M_HUNT;
+                }
+            player_place(&g.player, w, FIX(FLOOR(g.spawn_x)) + FIX_ONE / 2 + (f / 250 - 1) * FIX_FRAC(19, 16), FIX(40),
+                         FIX(FLOOR(g.spawn_z)) + FIX_ONE / 2);
+            z->spawn_ms = -100000;
+            for (int m = 0; m < FOES_MAX; m++)
+                z->f[m].lost_ms = 0;                    /* it knows you are there */
+            game_update(&g, &none, 40);
+        }
+        CHECK(g.health == HEALTH_MAX, "a house keeps a %s out (%d left)", foe_name(kind), g.health);
+    }
+
+    game_free(&g);
+}
+
+static void test_foes_a(void) { foes_one_by_one(0, F_KINDS / 2); }
+static void test_foes_b(void) { foes_one_by_one(F_KINDS / 2, F_KINDS); }
+
+static void test_foes(void)
+{
+    static Game g;
+    CHECK(game_init(&g, 4242, MODE_SURVIVAL) == 0, "a world for foes");
+    World *w = &g.world;
+    Foes *z = &g.foes;
+    const Input none = {0};
+    Input in = {0};
+
+    /* what it leaves goes in the bag; holding the key strikes again, but not every frame */
+    foe_yard(&g, B_GRASS, 0);
+    memset(g.inv, 0, sizeof g.inv);
+    int struck = 0;
+    foes_put(z, F_STONEGRIM, g.player.x, g.player.y, g.player.z + FIX(2), DEG(180));
+    in = none, in.break_held = 1;
+    for (int f = 0; f < 75; f++) {
+        const int hp = z->f[0].hp;
+        z->spawn_ms = -100000, z->f[0].mood = M_REST, z->f[0].ms = 1000;
+        z->f[0].x = g.player.x, z->f[0].z = g.player.z + FIX(2), z->f[0].y = g.player.y, z->f[0].air = 0;
+        game_update(&g, &in, 40);
+        struck += z->f[0].hp < hp;
+    }
+    CHECK(struck >= 6 && struck <= 8, "held for 3 s: %d blows", struck);
+    z->f[0].hp = 1;
+    for (int f = 0; f < 20; f++)
+        z->spawn_ms = -100000, game_update(&g, &in, 40);
+    CHECK(inv_count(g.inv, I_UMBRITE) > 0, "what it leaves is in the bag (%d)", inv_count(g.inv, I_UMBRITE));
+    CHECK(item_blow(0) == 1 && item_blow(B_STONE) == 1 && item_blow(I_UMBRITE_SWORD) > item_blow(I_IRON_SWORD) &&
+          item_blow(I_IRON_SWORD) > item_blow(I_IRON_AXE) && item_blow(I_IRON_AXE) > item_blow(I_IRON_PICK),
+          "swords strike hardest");
+
+    /* a frost skeleton's arrow slows you for a while */
+    foe_yard(&g, B_SNOW, 0);
+    foes_put(z, F_FROST, g.player.x, g.player.y, g.player.z + FIX(6), DEG(180));
+    int chilled = 0;
+    for (int f = 0; f < 200 && !chilled; f++)
+        z->spawn_ms = -100000, game_update(&g, &none, 40), chilled = g.player.chill_ms;
+    CHECK(chilled > 0, "chilled");
+    z->f[0].alive = 0;
+    for (int f = 0; f < 90; f++)
+        z->spawn_ms = -100000, game_update(&g, &none, 40);
+    CHECK(g.player.chill_ms == 0, "and warm again");
+
+    /* out of its reach by the time the blow falls: it misses */
+    foe_yard(&g, B_GRASS, 0);
+    foes_put(z, F_ZOMBIE, g.player.x, g.player.y, g.player.z + FIX_FRAC(13, 10), DEG(180));
+    int wound_up = 0, hurt = 0;
+    for (int f = 0; f < 60; f++) {
+        z->spawn_ms = -100000;
+        in = none, in.move_z = -(wound_up > 0);
+        game_update(&g, &in, 40);
+        wound_up += z->f[0].mood == M_WIND, hurt += g.health < HEALTH_MAX;
+        if (wound_up && z->f[0].mood == M_REST)
+            break;
+    }
+    CHECK(wound_up > 5 && !hurt, "a step back in time (%d frames of warning, %d hurt)", wound_up, hurt);
+
+    /* a wraith stands somewhere else, all at once: never in a block, always in the open with you */
+    foe_yard(&g, B_GRASS, 0);
+    foes_put(z, F_WRAITH, g.player.x, g.player.y, g.player.z + FIX(11), DEG(180));
+    int gone = 0;
+    for (int f = 0; f < 700; f++) {
+        const fix x = z->f[0].x, zz = z->f[0].z;
+        z->spawn_ms = -100000, g.health = HEALTH_MAX;
+        player_place(&g.player, w, g.spawn_x, FIX(40), g.spawn_z - FIX(11) + FIX(f / 32));
+        game_update(&g, &none, 40);
+        gone += abs(z->f[0].x - x) > FIX(1) || abs(z->f[0].z - zz) > FIX(1);
+        CHECK(!foe_stuck(w, &z->f[0]), "not into a block");
+    }
+    CHECK(gone >= 2 && gone <= 9, "it was gone %d times in 28 s", gone);
+
+    /* standing about it is quite still, so the picture can be (still.h) */
+    foe_yard(&g, B_SAND, 0);
+    for (int dx = -1; dx <= 1; dx++)
+        for (int dz = -1; dz <= 1; dz++)
+            for (int y = 40; y < 43; y++)
+                if (dx || dz)
+                    world_set(w, FLOOR(g.spawn_x) + dx, y, FLOOR(g.spawn_z) + 8 + dz, B_STONE);
+    foes_put(z, F_ZOMBIE, FIX(FLOOR(g.spawn_x)) + FIX_ONE / 2, FIX(40), FIX(FLOOR(g.spawn_z) + 8) + FIX_ONE / 2, DEG(180));
+    static RBox one[FOES_BOXES], two[FOES_BOXES];
+    int calm = 0, n1 = 0;
+    for (int f = 0; f < 800; f++) {
+        z->spawn_ms = -100000, game_update(&g, &none, 40);
+        const int n2 = foes_boxes(z, 7, two, FOES_BOXES);
+        calm += n2 == n1 && !memcmp(one, two, sizeof *one * (size_t)n1);
+        n1 = n2, memcpy(one, two, sizeof one);
+    }
+    CHECK(calm > 300, "still in %d of 800 frames", calm);
+
+    /* none in creative, none with MONSTERS: OFF, and those there go */
+    for (int off = 0; off < 2; off++) {
+        foe_yard(&g, B_GRASS, 0);
+        g.mode = off ? MODE_SURVIVAL : MODE_CREATIVE, g.peaceful = off;
+        foes_put(z, F_SPIDER, g.player.x + FIX(4), g.player.y, g.player.z, 0);
+        int seen = 0;
+        for (int f = 0; f < 1500; f++)
+            game_update(&g, &none, 40), seen += foes_count(z);
+        CHECK(!seen && g.health == HEALTH_MAX, "%s: none (%d)", off ? "monsters off" : "creative", seen);
+    }
+    /* swimming in deep water, by day too: a sea zombie comes, stays in it, and on the shore leaves you be */
+    g.mode = MODE_SURVIVAL, g.peaceful = 0;
+    foe_yard(&g, B_GRASS, 1);
+    int swam = 0, dry = 0, bitten = 0;
+    for (int f = 0; f < 1500; f++) {
+        g.health = HEALTH_MAX, g.air_ms = AIR_MS, g.day_ms = 20000;
+        in = none, in.jump = 1;
+        const int had = g.health;
+        game_update(&g, &in, 40);
+        bitten += g.health < had;
+        for (int i = 0; i < FOES_MAX; i++)
+            if (z->f[i].alive) {
+                swam++, dry += !block_liquid(world_get(w, FLOOR(z->f[i].x), FLOOR(z->f[i].y), FLOOR(z->f[i].z)));
+                CHECK(z->f[i].kind == F_SEA_ZOMBIE, "by day only the sea's own");
+            }
+    }
+    CHECK(swam > 200 && !dry && bitten > 1, "in the water for %d frames, out of it %d, %d bites", swam, dry, bitten);
+    for (int dx = -1; dx <= 1; dx++)
+        for (int dz = -1; dz <= 1; dz++)
+            world_set(w, FLOOR(g.spawn_x) + dx, 39, FLOOR(g.spawn_z) + dz, B_PLANKS);
+    player_place(&g.player, w, g.spawn_x, FIX(40), g.spawn_z);
+    g.health = HEALTH_MAX;
+    for (int f = 0; f < 500; f++)
+        game_update(&g, &none, 40);
+    CHECK(g.health == HEALTH_MAX, "dry on a raft you are left alone (%d)", g.health);
+
+    static uint8_t buf[200000];
+    SaveInfo si;
+    g.peaceful = 1;
+    CHECK(save_size(&g) < (long)sizeof buf && save_check(buf, save_write(&g, buf), &si) == 0 && si.peaceful == 1,
+          "the save keeps it");
+    g.peaceful = 0;
+    CHECK(save_check(buf, save_write(&g, buf), &si) == 0 && si.peaceful == 0, "either way");
+    game_free(&g);
+}
+
+/* On the real land: they come at night, out of sight and few at once, never by a lantern or in a
+ * village, and the day sees them off. And in caves and the Hollow at any time. */
+static void test_foes_come(void)
+{
+    static Game g;
+    const Input none = {0};
+    int kinds[F_KINDS] = {0}, places = 0, came = 0, near = 0, stuck = 0, late = 0, lamp = 0, streets = 0, over = 0, dawns = 0, caves = 0, lived_in = 0;
+    for (int seed = 0; seed < 5; seed++) {
+        CHECK(game_init(&g, 9000u + (uint32_t)seed * 77, MODE_SURVIVAL) == 0, "world %d", seed);
+        for (int spot = 0; spot < 4; spot++) {
+            const int x = (spot - 2) * 420 + 60, zz = spot * 390 - 500;
+            worldgen_at(&g.world, g.world.seed, x, zz);
+            const int y = world_ground(&g.world, x, zz) + 1;
+            if (block_liquid(world_get(&g.world, x, y - 1, zz)))
+                continue;
+            player_place(&g.player, &g.world, FIX(x) + FIX_ONE / 2, FIX(y), FIX(zz) + FIX_ONE / 2);
+            foes_reset(&g.foes, (uint32_t)(seed * 10 + spot)), g.foes.spawn_ms = 0;
+            g.day_ms = NIGHT_AT, places++;
+            uint8_t was[FOES_MAX] = {0};
+            for (int f = 0; f < 1500; f++) {                    /* a minute */
+                g.health = HEALTH_MAX, g.player.x = FIX(x) + FIX_ONE / 2, g.player.z = FIX(zz) + FIX_ONE / 2;
+                game_update(&g, &none, 40);
+                over += foes_count(&g.foes) > FOES_MAX;
+                for (int i = 0; i < FOES_MAX; i++) {
+                    const Foe *o = &g.foes.f[i];
+                    if (o->alive && !was[i]) {
+                        const int dx = FLOOR(o->x) - x, dz = FLOOR(o->z) - zz;
+                        came++, kinds[o->kind]++;
+                        near += dx * dx + dz * dz < 12 * 12;
+                        const Village *v = village_at(g.world.seed, FLOOR(o->x), FLOOR(o->z));
+                        streets += v && village_clear(v, FLOOR(o->x), FLOOR(o->z));
+                    }
+                    was[i] = o->alive;
+                    stuck += o->alive && foe_stuck(&g.world, o);
+                }
+            }
+            const int at_night = foes_count(&g.foes);
+            g.day_ms = 20000;                                    /* morning */
+            int open[FOES_MAX] = {0};                            /* frames in a row under the open sky */
+            for (int f = 0; f < 1000; f++) {
+                g.health = HEALTH_MAX;
+                game_update(&g, &none, 40);
+                for (int i = 0; i < FOES_MAX; i++) {
+                    const Foe *o = &g.foes.f[i];
+                    open[i] = o->alive && !world_underground(&g.world, FLOOR(o->x), FLOOR(o->y) + 1, FLOOR(o->z)) ? open[i] + 1 : 0;
+                }
+            }
+            for (int i = 0; i < FOES_MAX; i++)
+                late += open[i] > 600;
+            dawns += at_night > 0;
+        }
+        /* a cave near the last place, by day */
+        const int x0 = FLOOR(g.player.x), z0 = FLOOR(g.player.z);
+        int cx = 0, cy = 0, cz = 0, found = 0;
+        for (int k = 0; k < 90 * 90 * 28 && !found; k++) {
+            cx = x0 + k / 28 % 90 - 45, cz = z0 + k / 28 / 90 - 45, cy = 8 + k % 28;
+            found = world_get(&g.world, cx, cy, cz) == B_AIR && world_get(&g.world, cx, cy + 1, cz) == B_AIR &&
+                    block_solid(world_get(&g.world, cx, cy - 1, cz)) &&
+                    world_get(&g.world, cx + 3, cy, cz) == B_AIR && world_get(&g.world, cx, cy, cz + 3) == B_AIR &&
+                    world_underground(&g.world, cx, cy + 1, cz);
+        }
+        if (found) {
+            foes_reset(&g.foes, (uint32_t)seed), g.foes.spawn_ms = 0;
+            uint8_t was[FOES_MAX] = {0};
+            int here = 0;
+            for (int f = 0; f < 1500; f++) {
+                if (f % 25 == 0)
+                    player_place(&g.player, &g.world, FIX(cx) + FIX_ONE / 2, FIX(cy), FIX(cz) + FIX_ONE / 2);
+                g.health = HEALTH_MAX, g.day_ms = 20000, g.air_ms = AIR_MS;
+                game_update(&g, &none, 40);
+                for (int i = 0; i < FOES_MAX; i++) {
+                    const Foe *o = &g.foes.f[i];
+                    here += o->alive && !was[i], kinds[o->kind] += o->alive && !was[i], was[i] = o->alive;
+                    stuck += o->alive && foe_stuck(&g.world, o);
+                }
+            }
+            caves++, lived_in += here > 0;
+        }
+        /* the Hollow */
+        if (seed < 2) {
+            g.travelling = 1;
+            game_update(&g, &none, 40);
+            g.foes.spawn_ms = 0;
+            uint8_t was[FOES_MAX] = {0};
+            for (int f = 0; f < 2500; f++) {
+                g.health = HEALTH_MAX, g.rift_ms = 0;
+                game_update(&g, &none, 40);
+                for (int i = 0; i < FOES_MAX; i++) {
+                    kinds[g.foes.f[i].kind] += g.foes.f[i].alive && !was[i], was[i] = g.foes.f[i].alive;
+                    stuck += g.foes.f[i].alive && foe_stuck(&g.world, &g.foes.f[i]);
+                }
+            }
+        }
+        /* lanterns every ten blocks over the land round you: nobody comes */
+        if (seed == 0 && g.world.realm == REALM_SURFACE) {
+            const int x = FLOOR(g.player.x), zz = FLOOR(g.player.z);
+            for (int dx = -40; dx <= 40; dx += 5)
+                for (int dz = -40; dz <= 40; dz += 5)
+                    for (int k = 0; k < 64; k += 6)
+                        if (world_get(&g.world, x + dx, k, zz + dz) == B_AIR)
+                            world_set(&g.world, x + dx, k, zz + dz, B_LANTERN);
+            foes_reset(&g.foes, 3), g.foes.spawn_ms = 0, g.day_ms = NIGHT_AT;
+            for (int f = 0; f < 1500; f++)
+                g.health = HEALTH_MAX, game_update(&g, &none, 40), lamp += foes_count(&g.foes);
+        }
+        game_free(&g);
+        render_set_realm(REALM_SURFACE);
+    }
+    printf("  at night in %d places %d came in a minute each:", places, came);
+    for (int k = 0; k < F_KINDS; k++)
+        printf(" %s %d", foe_name(k), kinds[k]);
+    printf("\n");
+    CHECK(came >= places * 2 && dawns >= places * 2 / 3, "they come (%d in %d places)", came, places);
+    CHECK(!near && !streets && !over, "not near you (%d), nor in a village (%d), nor too many (%d)", near, streets, over);
+    CHECK(!stuck, "none in a block (%d)", stuck);
+    printf("  by day: in %d of %d caves\n", lived_in, caves);
+    CHECK(caves && lived_in * 3 >= caves * 2, "caves have theirs by day");
+    CHECK(!late, "the morning sees them off (%d left)", late);
+    CHECK(!lamp, "lanterns keep them away (%d)", lamp);
+}
+
 /* The tests in groups that don't need each other, so they can run side by side (tools/build.sh):
  * group 0 shares one game, played on from test to test; each of the others makes its own. */
 static Game shared;
@@ -3298,6 +3693,7 @@ static void test_dusk(void)
     static Game dg;
     static uint16_t last[SCREEN_W * SCREEN_H], sharp[SCREEN_W * SCREEN_H], clean[SCREEN_W * SCREEN_H];
     CHECK(game_init(&dg, 777, MODE_SURVIVAL) == 0, "a world to see the night fall in");
+    dg.peaceful = 1;                    /* (only the light is to change) */
     const Input none = {0};
     /* down a village's street, south: houses, land far off and sky, neither sun nor moon */
     worldgen_at(&dg.world, 777, -416, -5);
@@ -3987,7 +4383,8 @@ static void test_turn(void)
 
 static void (*const GROUPS[])(void) = {group_shared, group_places, test_animals, test_far,
                                        test_standing_still, test_save, test_motion, test_outside,
-                                       test_sharp_table, test_chests, test_villages, test_dusk};
+                                       test_sharp_table, test_chests, test_villages, test_dusk, test_foes, test_foes_come,
+                                       test_foes_a, test_foes_b};
 #define NGROUPS ((int)(sizeof GROUPS / sizeof *GROUPS))
 
 /* test_engine: everything; test_engine <n>: group n alone ("groups": how many there are) */

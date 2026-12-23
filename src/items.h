@@ -14,6 +14,7 @@ enum {
     I_UMBRITE, I_UMBRITE_PICK,    /* part F: from the Hollow */
     I_WOOD_AXE, I_STONE_AXE, I_IRON_AXE, I_UMBRITE_AXE,
     I_WOOD_SPADE, I_STONE_SPADE, I_IRON_SPADE, I_UMBRITE_SPADE,
+    I_WOOD_SWORD, I_STONE_SWORD, I_IRON_SWORD, I_UMBRITE_SWORD,
     I_END
 };
 #define ICON_COUNT (I_END - ITEM_FIRST)
@@ -38,8 +39,10 @@ int item_drop(int block, int x, int y, int z);
  * needs it, it is just the quickest). */
 int block_needs(int block);
 /* What kind of tool an item is, and its level in *level (1 wood .. 4 umbrite; 0: none). */
-enum { TOOL_NONE, TOOL_PICK, TOOL_AXE, TOOL_SPADE };
+enum { TOOL_NONE, TOOL_PICK, TOOL_AXE, TOOL_SPADE, TOOL_SWORD };
 int item_tool(int item, int *level);
+/* How hard a blow with it is, in points of a creature's health (foes.h): 1 with bare hands. */
+int item_blow(int item);
 /* The tool that breaks `block` quicker (TOOL_NONE: none does). */
 int block_tool(int block);
 /* The pick level of what's held (0 for anything else). */
@@ -64,7 +67,7 @@ typedef struct {
 } Recipe;
 extern const Recipe RECIPES[];
 extern const int RECIPE_COUNT;
-#define RECIPES_MAX 30        /* what the recipe book has room for */
+#define RECIPES_MAX 35        /* what the recipe book has room for */
 const char *group_name(int want);                     /* "LOG", "SAND" or the item's name */
 int recipe_ok(const Slot *inv, const Recipe *r);      /* the ingredients are there, and room */
 int recipe_make(Slot *inv, const Recipe *r);          /* 0 made, -1 not */

@@ -399,11 +399,9 @@ static void survival_draw(Game *g, uint16_t *fb)
         if (can[q] == CAN_NOT)
             draw_dim(fb, x + 1, y + 1, UI_CELL - 2, UI_CELL - 2);
     }
-    char line[48], num[12];
-    int i = 0;
-    append(line, &i, "CAN MAKE: ");
-    append(line, &i, fmt_int(num, ready));
-    ui_text(fb, line, BOOK_X + 8, TOP_Y + PANEL_H - 18, ready ? UI_WHITE : UI_GREY);
+    char num[12];                       /* how many can be made */
+    fmt_int(num, ready);
+    ui_text(fb, num, BOOK_X + 8 + BOOK_COLS * UI_CELL - draw_text_width(num, 1), TOP_Y + 8, ready ? UI_WHITE : UI_GREY);
 
     ui_panel(fb, MAIN_X, TOP_Y, SCREEN_W - 12 - MAIN_X, PANEL_H);
     ui_text(fb, "CRAFTING", MAIN_X + 8, TOP_Y + 8, UI_HINT);

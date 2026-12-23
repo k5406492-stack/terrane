@@ -160,6 +160,11 @@ static int pause_menu(int *scale, int saving, unsigned *saved_changes)
             game_next_view(&game);
             world = 1;
             break;
+        case PAUSE_MONSTERS:
+            if (game.mode == MODE_SURVIVAL)
+                game.peaceful = !game.peaceful, game.changes++;    /* (worth saving) */
+            world = 1;
+            break;
         case PAUSE_POSITION:
             game.show_info = !game.show_info;
             world = 1;

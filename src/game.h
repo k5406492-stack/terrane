@@ -17,11 +17,13 @@
 #include "chips.h"
 #include "you.h"
 #include "chests.h"
+#include "foes.h"
 
 #define SKIP_RATE 20u          /* ... this many times as fast: 3 s of it */
 #define SKIP_TIME_MS 60000u   /* creative: the time key moves the day on a minute */
 
 #define REACH FIX(5)          /* how far away you can break and place blocks */
+#define STRIKE_REACH FIX_FRAC(38, 10)   /* and strike a creature */
 #define HEALTH_MAX 20         /* shown as 10 hearts */
 #define AIR_MS 10000          /* how long you can stay under water */
 
@@ -73,6 +75,12 @@ typedef struct {
     Animals animals;          /* part G: the few friendly animals near you (not saved) */
     FarMap far;               /* the far land past the rays' 48 blocks (far.h; not saved) */
     int animal_at;            /* the one under the crosshair, nearer than any block; -1 */
+    Foes foes;                /* the hostile creatures near you (foes.h; not saved) */
+    int peaceful;             /* MONSTERS: OFF in the options: none come (saved) */
+    int foe_at;               /* the one under the crosshair, nearer than anything else; -1 */
+    int strike_ms;            /* until you can strike again */
+    int safe_ms;              /* just hurt by one: no other blow counts for a moment */
+    int foe_ms, foe_kind, foe_hp, foe_of;   /* the one struck last: shown for this long, with its health */
     int scare_held;           /* break was held last frame (strike once a press) */
     int hit_held;             /* the same whatever is aimed at (one swing at the air) */
     Hand hand;                /* your hand and what it holds, bottom right (hand.h) */

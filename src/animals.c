@@ -2,6 +2,7 @@
 #include "skins.h"
 #include "items.h"
 #include "village.h"
+#include "gait.h"
 
 #define SPAWN_EVERY_MS 1500
 #define WALK_SPEED FIX_FRAC(9, 10)        /* blocks a second */
@@ -32,8 +33,6 @@ static uint32_t rnd(Animals *z)
     return z->rng = x;
 }
 
-static int size_of(int v) { return v < 0 ? -v : v; }
-
 static int rnd_in(Animals *z, int lo, int hi) { return lo + (int)(rnd(z) % (uint32_t)(hi - lo + 1)); }
 
 void animals_reset(Animals *z, uint32_t seed)
@@ -63,25 +62,6 @@ const char *animal_name(int kind)
     static const char *const NAME[A_KINDS] = {"TUMBLER", "SHELLBACK", "GLOWMITE", "HEARTHLING",
                                               "COW", "PIG", "SHEEP", "CHICKEN"};
     return NAME[kind];
-}
-
-/* The heading of (dx, dz) as a yaw: an atan2 good to about a fifth of a degree. */
-static int heading(fix dx, fix dz)
-{
-    const fix ax = dx < 0 ? -dx : dx, az = dz < 0 ? -dz : dz;
-    if (!ax && !az)
-        return 0;
-    const fix r = ax < az ? fdiv(ax, az) : fdiv(az, ax);               /* 0..1 */
-    /* atan r in steps (512 = 45 degrees): r(pi/4) + r(1-r)(0.2447 + 0.0663r), as steps */
-    const fix c = FIX_FRAC(2447, 10000) + fmul(FIX_FRAC(663, 10000), r);
-    int a = (int)((fmul(r, FIX(512)) + fmul(fmul(fmul(r, FIX_ONE - r), c), FIX(652))) >> 16);
-    if (ax > az)
-        a = 1024 - a;                   /* nearer the x axis */
-    if (dz < 0)
-        a = 2048 - a;
-    if (dx < 0)
-        a = -a;
-    return a & ANGLE_MASK;
 }
 
 /* Feet height to stand at in column (x, z), looking from y_hi down to y_lo: solid ground
@@ -221,27 +201,6 @@ static void try_spawn(Animals *z, const World *w, fix px, fix py, fix pz, int pl
     }
     animals_put(z, kind, FIX(x) + FIX_ONE / 2, FIX(y), FIX(zz) + FIX_ONE / 2,
                 (int)(rnd(z) & ANGLE_MASK));
-}
-
-static fix toward(fix v, fix want, fix most)
-{
-    return v < want - most ? v + most : v > want + most ? v - most : want;
-}
-
-/* from angle a to angle b the shorter way: -2048 .. 2047 */
-static int turn_to(int a, int b)
-{
-    const int d = (b - a) & ANGLE_MASK;
-    return d >= ANGLE_STEPS / 2 ? d - ANGLE_STEPS : d;
-}
-
-/* v nearer to want: most of the way in a quarter of a second, `most` a second at the most */
-static int ease_to(int v, int want, int most, int dt)
-{
-    const int d = want - v, k = size_of(d);
-    int by = k * 9 * dt / 1000 + 1;
-    by = by > most * dt / 1000 + 1 ? most * dt / 1000 + 1 : by;
-    return by >= k ? want : d > 0 ? v + by : v - by;
 }
 
 /* would (nx, nz) bring it closer to another animal it is already touching, or to you? */
@@ -808,7 +767,7 @@ int animals_boxes(const Animals *z, RBox *out, int max)
                 const uint8_t *c3 = ROBE[a->look >> 3 & 7][q->r];
                 b->r = c3[0], b->g = c3[1], b->b = c3[2];
             }
-            b->group = (uint8_t)(i + 1), b->tilt = tilt & ANGLE_MASK, b->same = 0;
+            b->group = (uint8_t)(i + 1), b->tilt = tilt & ANGLE_MASK, b->same = 0, b->tint = 0;
         }
     }
     return n;
@@ -830,26 +789,9 @@ int animals_pick(const Animals *z, fix ox, fix oy, fix oz, fix dx, fix dy, fix d
         const fix lo[3] = {a->x - r, y, a->z - r};
         const fix hi[3] = {a->x + r, y + hop_lift(a) + FIX_FRAC(TALL[a->kind], 16), a->z + r};
         const fix o[3] = {ox, oy, oz}, d[3] = {dx, dy, dz};
-        fix t0 = 0, t1 = best_t;
-        int ok = 1;
-        for (int k = 0; k < 3 && ok; k++) {
-            if (d[k] > -16 && d[k] < 16) {
-                ok = o[k] >= lo[k] && o[k] <= hi[k];
-                continue;
-            }
-            fix ta = fdiv(lo[k] - o[k], d[k]), tb = fdiv(hi[k] - o[k], d[k]);
-            if (ta > tb) {
-                const fix t = ta;
-                ta = tb, tb = t;
-            }
-            if (ta > t0)
-                t0 = ta;
-            if (tb < t1)
-                t1 = tb;
-            ok = t0 <= t1;
-        }
-        if (ok && t0 < best_t)
-            best = i, best_t = t0;
+        const fix t = ray_box(o, d, lo, hi, best_t);
+        if (t >= 0)
+            best = i, best_t = t;
     }
     if (best >= 0 && dist)
         *dist = best_t;

@@ -93,6 +93,21 @@ void chips_splash(Chips *z, fix x, fix y, fix zz, int n)
     }
 }
 
+void chips_puff(Chips *z, fix x, fix y, fix zz, fix out, int r, int g, int b, int n)
+{
+    for (int i = 0; i < n; i++) {
+        Chip *c = next(z);
+        const int a = (int)(rnd(z) & ANGLE_MASK), dark = (int)(rnd(z) % 48u);
+        c->x = x + fmul(fsin(a), out), c->y = y + rnd_in(z, -16, 16) * (out >> 16 ? 1 : 0), c->z = zz + fmul(fcos(a), out);
+        c->vx = fsin(a) * 3 / 2 + rnd_in(z, -20, 20), c->vz = fcos(a) * 3 / 2 + rnd_in(z, -20, 20);
+        c->vy = rnd_in(z, 90, 240);
+        c->ms = 300 + (int)(rnd(z) % 260u), c->shrink = 0;
+        c->size = (uint8_t)(2 + rnd(z) % 3u);
+        c->r = (uint8_t)(r > dark ? r - dark : 0), c->g = (uint8_t)(g > dark ? g - dark : 0);
+        c->b = (uint8_t)(b > dark ? b - dark : 0);
+    }
+}
+
 void chips_update(Chips *z, const World *w, int dt_ms)
 {
     const fix dt = FIX_FRAC(dt_ms > 100 ? 100 : dt_ms, 1000);
@@ -134,7 +149,7 @@ int chips_boxes(const Chips *z, RBox *out, int max)
             b->hx = b->hy = b->hz = b->hx * c->ms / c->shrink;
             b->yaw = (gone * (i & 1 ? 5 : -5)) & ANGLE_MASK, b->tilt = (gone * (i & 4 ? 6 : -6)) & ANGLE_MASK;
         }
-        b->r = c->r, b->g = c->g, b->b = c->b, b->glow = 0, b->group = 0, b->skin = b->front = 0;
+        b->r = c->r, b->g = c->g, b->b = c->b, b->glow = 0, b->group = 0, b->skin = b->front = 0, b->tint = 0;
     }
     return n;
 }

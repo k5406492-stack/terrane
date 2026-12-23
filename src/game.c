@@ -17,6 +17,9 @@
 #define REGEN_MS 3000             /* then a point every 3 s */
 #define DROWN_MS 1000             /* out of air: a point every second */
 #define HURT_FLASH_MS 300
+#define SAFE_MS 600               /* after a creature's blow none other counts */
+#define STRIKE_MS 420
+#define FOE_SHOWN_MS 3000
 
 static void game_reset(Game *g, int mode)
 {
@@ -54,6 +57,8 @@ static void game_reset(Game *g, int mode)
     animals_reset(&g->animals, 0x5EED);
     g->view = CAM_EYES, g->view_out = 0, g->view_over = FIX_ONE, g->view_straight = 0, g->view_in_ms = 0, g->aim = REACH;
     g->animal_at = -1, g->scare_held = g->hit_held = 0;
+    foes_reset(&g->foes, 0xF0E5);
+    g->peaceful = 0, g->foe_at = -1, g->strike_ms = g->safe_ms = g->foe_ms = 0;
     chips_reset(&g->chips);
     g->clock_off = 0;
 }
@@ -98,6 +103,7 @@ int game_load(Game *g, const uint8_t *buf, long len)
         g->inv[i] = s.inv[i];
     g->slot = s.slot;
     g->health = s.health;
+    g->peaceful = s.peaceful;
     g->spawn_x = s.spawn_x, g->spawn_y = s.spawn_y, g->spawn_z = s.spawn_z;
     player_place(&g->player, &g->world, s.x, s.y, s.z);
     g->player.yaw = s.yaw;
@@ -187,6 +193,8 @@ void game_wake(Game *g)
         worldgen_at(&g->world, g->world.seed, x, z);
     g->rift_ms = 0, g->rift_armed = 1;
     animals_reset(&g->animals, g->frame);
+    foes_reset(&g->foes, g->frame);
+    g->foe_ms = g->safe_ms = 0;
     player_place(&g->player, &g->world, g->spawn_x, g->spawn_y, g->spawn_z);
     g->health = HEALTH_MAX, g->air_ms = AIR_MS;
     g->calm_ms = g->drown_ms = g->regen_ms = g->hurt_ms = 0;
@@ -263,6 +271,7 @@ void game_travel(Game *g)
     render_set_realm(w->realm);
     water_reset(&g->water);
     animals_reset(&g->animals, g->frame);   /* the other realm's own come in */
+    foes_reset(&g->foes, g->frame);
     g->rift_ms = 0, g->rift_armed = 0, g->travelling = 0;
     g->break_at = -1;
     g->changes++;                       /* worth saving: where you are has changed */
@@ -423,6 +432,11 @@ static void find_target(Game *g)
     if (g->animal_at >= 0)
         g->target.hit = 0;
     g->aim = g->animal_at >= 0 ? d : g->target.hit ? g->target.dist : REACH;
+    /* a creature in front of all that */
+    fix fd;
+    g->foe_at = foes_pick(&g->foes, c.x, c.y, c.z, fx, fy, fz, g->aim < STRIKE_REACH ? g->aim : STRIKE_REACH, &fd);
+    if (g->foe_at >= 0)
+        g->aim = fd, g->target.hit = 0, g->animal_at = -1;
 }
 
 /* Coming into a village: its name. */
@@ -532,6 +546,53 @@ static void hurt(Game *g, int points)
     }
 }
 
+/* The hostile creatures: what they do, and what they do to you. */
+static void foes(Game *g, int dt)
+{
+    const Player *p = &g->player;
+    const Prey you = {.x = p->x, .y = p->y, .z = p->z, .eye = player_eye(p), .yaw = p->yaw, .in_water = p->in_water,
+                      .prey = g->mode == MODE_SURVIVAL && !g->peaceful && !g->clock_off, .night = g->animals.night};
+    foes_update(&g->foes, &g->world, &you, &g->chips, dt);
+    const Blow b = g->foes.blow;
+    g->safe_ms = g->safe_ms > dt ? g->safe_ms - dt : 0;
+    g->strike_ms = g->strike_ms > dt ? g->strike_ms - dt : 0;
+    g->foe_ms = g->foe_ms > dt ? g->foe_ms - dt : 0;
+    if (!b.points || g->safe_ms)
+        return;
+    player_push(&g->player, b.vx, b.vy, b.vz);
+    g->safe_ms = SAFE_MS;
+    hurt(g, b.points);
+    if (b.chill_ms) {
+        g->player.chill_ms = b.chill_ms;
+        game_note(g, "CHILLED TO THE BONE");
+    }
+}
+
+/* Strike the creature aimed at: at once when the key goes down, then again and again while
+ * it is held. What it leaves goes in the bag. */
+static void strike(Game *g)
+{
+    const Foe *f = &g->foes.f[g->foe_at];
+    if (g->strike_ms)
+        return;
+    g->strike_ms = STRIKE_MS;
+    hand_do(&g->hand, HAND_SWING);
+    int item, n;
+    const int kind = f->kind, whole = foe_health(f);
+    const int gone = foes_strike(&g->foes, g->foe_at, item_blow(game_held(g)), g->player.x, g->player.z, &g->chips,
+                                 &item, &n);
+    g->foe_ms = gone ? 0 : FOE_SHOWN_MS, g->foe_kind = kind, g->foe_hp = f->hp, g->foe_of = whole;
+    if (gone && n) {
+        static char note[48];
+        const int left = inv_add(g->inv, item, n);
+        if (left < n)
+            snprintf(note, sizeof note, "%s: %d %s", foe_name(kind), n - left, item_name(item));
+        else
+            snprintf(note, sizeof note, "YOUR BAG IS FULL");
+        game_note(g, note);
+    }
+}
+
 /* survival: falls, air under water, health coming back */
 static void body(Game *g, int dt)
 {
@@ -579,7 +640,8 @@ static void take_out(Game *g, int block, int x, int y, int z)
 static void swing(Game *g, const Input *in)
 {
     const Pick *t = &g->target;
-    if (in->break_held && g->hand.act != HAND_SWING && (t->hit || (!g->hit_held && g->animal_at < 0))) {
+    if (in->break_held && g->foe_at < 0 && g->hand.act != HAND_SWING &&
+        (t->hit || (!g->hit_held && g->animal_at < 0))) {
         hand_do(&g->hand, HAND_SWING);
         if (t->hit && g->mode == MODE_SURVIVAL)
             chips_block(&g->chips, world_get(&g->world, t->x, t->y, t->z), t->x, t->y, t->z,
@@ -779,6 +841,8 @@ void game_update(Game *g, const Input *in, int dt_ms)
     find_target(g);
     if (g->mode == MODE_SURVIVAL)
         body(g, dt_ms);
+    if (!g->knocked_out)
+        foes(g, dt_ms);
     if (g->hurt_ms > 0)
         g->hurt_ms -= dt_ms;
     if (g->note_ms > 0)
@@ -805,6 +869,10 @@ void game_update(Game *g, const Input *in, int dt_ms)
     if (g->knocked_out)                 /* a fall or the water just now */
         return;
     g->place_wait -= dt_ms;
+    if (g->foe_at >= 0 && !g->foes.f[g->foe_at].alive)
+        g->foe_at = -1;
+    if (g->foe_at >= 0 && move->break_held)
+        strike(g);
     if (g->animal_at >= 0)
         act_on_animal(g, move);
     g->scare_held = g->animal_at >= 0 && move->break_held;
@@ -890,6 +958,15 @@ static void draw_hud(Game *g, uint16_t *fb)
         draw_fill(fb, cx - 15, cy + 11, w, 3, RGB(255, 236, 160));
     }
 
+    /* the creature you are fighting: its name and what health it has left */
+    if (g->foe_ms > 0 && g->foe_of) {
+        const char *s = foe_name(g->foe_kind);
+        const int w = 60, x = (SCREEN_W - w) / 2, left = (w - 2) * (g->foe_hp > 0 ? g->foe_hp : 0) / g->foe_of;
+        draw_text_shadow(fb, s, (SCREEN_W - draw_text_width(s, 1)) / 2, 8, 1, white, dark);
+        draw_fill(fb, x, 19, w, 5, dark);
+        draw_fill(fb, x + 1, 20, left ? left : 1, 3, RGB(226, 70, 56));
+    }
+
     /* hotbar, hearts and air */
     const int n = HOTBAR_SLOTS, x0 = (SCREEN_W - n * UI_CELL - 2) / 2, y0 = SCREEN_H - UI_CELL - 5;
     ui_hotbar(fb, x0, y0, n);
@@ -960,10 +1037,11 @@ static void draw_knocked_out(uint16_t *fb)
 }
 
 /* All that is drawn as boxes: the animals, the chips in the air, and you from outside. */
-#define GAME_BOXES (ANIMALS_MAX * ANIMAL_BOXES + CHIPS_MAX + YOU_BOXES)
+#define GAME_BOXES (ANIMALS_MAX * ANIMAL_BOXES + FOES_BOXES + CHIPS_MAX + YOU_BOXES)
 static int game_boxes(const Game *g, const Camera *outside, RBox *out)
 {
     int n = animals_boxes(&g->animals, out, ANIMALS_MAX * ANIMAL_BOXES);
+    n += foes_boxes(&g->foes, ANIMALS_MAX + 1, out + n, FOES_BOXES);
     n += chips_boxes(&g->chips, out + n, CHIPS_MAX);
     if (outside)
         n += you_boxes(&g->you, &g->player, &g->hand, g->hurt_ms > 0, &g->world, outside,
@@ -998,19 +1076,23 @@ void game_picture_keys(const Game *g, int scale, uint32_t key[GAME_KEYS])
     key[KEY_WORLD] = h;
     h = 2166136261u;
     /* the animals that could be on the screen (a ball 2 blocks round each, its heart too) */
-    int seen[ANIMALS_MAX];
+    int seen[ANIMALS_MAX + FOES_MAX];
     for (int i = 0; i < ANIMALS_MAX; i++) {
         const Animal *a = &g->animals.a[i];
         seen[i] = a->alive && render_ball_seen(&c, a->x, a->y + a->rise + FIX_ONE, a->z, FIX(2));
+    }
+    for (int i = 0; i < FOES_MAX; i++) {
+        const Foe *f = &g->foes.f[i];
+        seen[ANIMALS_MAX + i] = f->alive && render_ball_seen(&c, f->x, f->y + f->rise + FIX_ONE, f->z, FIX(2));
     }
     static RBox boxes[GAME_BOXES];
     const int nb = game_boxes(g, outside ? &c : 0, boxes);
     for (int i = 0; i < nb; i++) {
         const RBox *b = &boxes[i];
-        if (b->group && b->group <= ANIMALS_MAX && !seen[b->group - 1])
+        if (b->group && b->group <= ANIMALS_MAX + FOES_MAX && !seen[b->group - 1])
             continue;
         MIX(b->x), MIX(b->y), MIX(b->z), MIX(b->yaw | b->tilt << 16), MIX(b->hx | b->hy << 16);
-        MIX(b->r | b->g << 8 | b->b << 16);
+        MIX(b->r | b->g << 8 | b->b << 16 | (uint32_t)b->tint << 24);
     }
     MIX(crack_stage(g));                /* (drawn with the boxes) */
     key[KEY_ANIMALS] = h;
@@ -1028,6 +1110,7 @@ void game_picture_keys(const Game *g, int scale, uint32_t key[GAME_KEYS])
         MIX(g->inv[i].item), MIX(g->inv[i].count);
     MIX(g->note_ms > 0 ? (uint32_t)(uintptr_t)g->note : 0), MIX(g->name_ms > 0);
     MIX(g->show_info), MIX(g->rift_ms), MIX(g->hurt_ms > 0);
+    MIX(g->foe_ms > 0 ? 1 + g->foe_kind + g->foe_hp * 16 : 0);
     MIX(g->break_at), MIX(g->break_done), MIX(g->break_need), MIX(outside ? (uint32_t)g->aim : hand_key(&g->hand));
     key[KEY_HUD] = h;
     /* the daylight, once the tables are all built for it (game_light_idle) */

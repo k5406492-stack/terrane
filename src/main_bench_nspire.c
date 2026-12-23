@@ -894,6 +894,35 @@ int main(int argc, char **argv)
         glog_line(&glog, clock_ms(), "animals: spawn facing 45 down 9, none %u.%u ms, 6 close %u.%u ms "
                   "(%d boxes drawn)", MS(none), MS(with), render_boxes_drawn);
         animals_reset(&game.animals, 1);
+        /* four monsters at the same places */
+        static const uint8_t FOE[] = {F_ZOMBIE, F_SKELETON, F_SPIDER, F_WITCH};
+        static RBox monsters[FOES_BOXES];
+        foes_reset(&game.foes, 1);
+        for (int k = 0; k < 4; k++) {
+            const fix x = start.x + fz * (k % 3 - 1) * 2 + fx * (3 + k * 2), z = start.z - fx * (k % 3 - 1) * 2 + fz * (3 + k * 2);
+            int y = FLOOR(start.y) + 1;
+            while (y < WORLD_H - 2 && block_solid(world_get(w, FLOOR(x), y, FLOOR(z))))
+                y++;
+            while (y > 1 && !block_solid(world_get(w, FLOOR(x), y - 1, FLOOR(z))))
+                y--;
+            foes_put(&game.foes, FOE[k], x, FIX(y), z, game.player.yaw + DEG(180));
+        }
+        const uint32_t t0 = clock_us();
+        for (int k = 0; k < 20; k++)
+            foes_boxes(&game.foes, 7, monsters, FOES_BOXES);
+        const uint32_t made = (clock_us() - t0) / 20;
+        const int nm = foes_boxes(&game.foes, 7, monsters, FOES_BOXES);
+        const uint32_t four = time_view(&c, 2, monsters, nm);
+        const int drawn = render_boxes_drawn;
+        /* and what they cost to think: after you, over the land */
+        const Prey you = {.x = start.x, .y = start.y, .z = start.z, .eye = P_EYE, .yaw = start.yaw, .prey = 1, .night = 1};
+        const uint32_t t1 = clock_us();
+        for (int k = 0; k < 60; k++)
+            foes_update(&game.foes, w, &you, &game.chips, 33);
+        const uint32_t thought = (clock_us() - t1) / 60;
+        glog_line(&glog, clock_ms(), "monsters: the same view, 4 close %u.%u ms (%d boxes drawn); their boxes %u us, "
+                  "their moves %u us a frame", MS(four), drawn, (unsigned)made, (unsigned)thought);
+        foes_reset(&game.foes, 1), chips_reset(&game.chips);
     }
     glog_flush(&glog);
     if (esc()) {

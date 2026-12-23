@@ -345,6 +345,31 @@ static int view(uint32_t seed, const char *out, int argc, char **argv)
         if (getenv("SHOT_FED"))
             g.animals.a[0].heart_ms = 1500;
     }
+    if (getenv("SHOT_FOES")) {         /* hostile creatures in front: "kind across ahead yaw mood, ..." */
+        const char *s = getenv("SHOT_FOES");
+        const fix fx = fsin(g.player.yaw), fz = fcos(g.player.yaw);
+        int kind, across, ahead, yaw, mood, used;
+        while (sscanf(s, "%d %d %d %d %d%n", &kind, &across, &ahead, &yaw, &mood, &used) == 5) {
+            const fix x = g.player.x + fz * across / 10 + fx * ahead / 10, z = g.player.z - fx * across / 10 + fz * ahead / 10;
+            int y = FLOOR(g.player.y) + 1;
+            while (y < WORLD_H - 2 && block_solid(world_get(&g.world, FLOOR(x), y, FLOOR(z))))
+                y++;
+            while (y > 1 && !block_solid(world_get(&g.world, FLOOR(x), y - 1, FLOOR(z))))
+                y--;
+            const int i = foes_put(&g.foes, kind, x, FIX(y), z, g.player.yaw + DEG(180 + yaw));
+            if (i >= 0) {
+                Foe *f = &g.foes.f[i];
+                f->mood = (uint8_t)mood;
+                if (kind == F_GLOOMWING || kind == F_GLARELING)
+                    f->y += FIX_ONE;
+                if (mood == M_WIND)
+                    f->ms = 300, f->arm = DEG(120), f->puff = kind == F_PUFFCAP ? FIX_ONE * 2 / 3 : 0;
+                f->gait = mood == M_HUNT ? FIX_ONE : 0, f->stride = DEG(70);
+            }
+            s += used;
+            s += *s == ',';
+        }
+    }
     /* the far land, all made (as after the game's first few seconds); SHOT_NO_FAR: none */
     if (!getenv("SHOT_NO_FAR") && g.world.realm == REALM_SURFACE)
         far_update(&g.far, &g.world, FLOOR(g.player.x), FLOOR(g.player.z), 1 << 30);
@@ -353,8 +378,10 @@ static int view(uint32_t seed, const char *out, int argc, char **argv)
         g.target.hit = 0;
         game_draw_sharp(&g, fb, 0, 1);
         game_view_camera(&g, &c);
-        static RBox boxes[ANIMALS_MAX * ANIMAL_BOXES];
-        render_set_boxes(boxes, animals_boxes(&g.animals, boxes, ANIMALS_MAX * ANIMAL_BOXES));
+        static RBox boxes[ANIMALS_MAX * ANIMAL_BOXES + FOES_BOXES];
+        int nb = animals_boxes(&g.animals, boxes, ANIMALS_MAX * ANIMAL_BOXES);
+        nb += foes_boxes(&g.foes, ANIMALS_MAX + 1, boxes + nb, FOES_BOXES);
+        render_set_boxes(boxes, nb);
         render_boxes_over(fb, &g.world, &c);
         return write_ppm(out, fb, SCREEN_W, SCREEN_H);
     }

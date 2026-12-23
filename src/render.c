@@ -3283,8 +3283,8 @@ static void draw_group(uint16_t *fb, const World *w, const BoxScene *s, int at, 
 
 static void draw_boxes(uint16_t *fb, const World *w, const BoxScene *s)
 {
-    enum { MAXB = 176 };
-    int order[MAXB], first[MAXB + 1];
+    enum { MAXB = 272 };
+    int order[MAXB], first[256];            /* (a group is a byte) */
     fix far[MAXB];
     const int all = box_n < MAXB ? box_n : MAXB;
     int n = 0;
@@ -3296,7 +3296,7 @@ static void draw_boxes(uint16_t *fb, const World *w, const BoxScene *s)
         far[i] = (b->x - s->ex < 0 ? s->ex - b->x : b->x - s->ex) +
                  (b->y - s->ey < 0 ? s->ey - b->y : b->y - s->ey) +
                  (b->z - s->ez < 0 ? s->ez - b->z : b->z - s->ez);
-        if (b->group && b->group <= MAXB) {
+        if (b->group) {
             if (first[b->group] >= 0)
                 continue;                /* goes with its animal's body */
             first[b->group] = i;
@@ -3308,7 +3308,7 @@ static void draw_boxes(uint16_t *fb, const World *w, const BoxScene *s)
     }
     for (int i = 0; i < n; i++) {
         const RBox *b = &box_list[order[i]];
-        if (b->group && b->group <= MAXB) {
+        if (b->group) {
             draw_group(fb, w, s, order[i], all, far);
             continue;
         }

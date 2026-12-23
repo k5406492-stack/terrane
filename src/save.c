@@ -69,7 +69,7 @@ long save_write(const Game *g, uint8_t *buf)
         put32(buf + 36, (uint32_t)g->spawn_z);
     }
     buf[48] = (uint8_t)g->mode, buf[49] = (uint8_t)g->slot;
-    buf[50] = (uint8_t)(g->knocked_out ? HEALTH_MAX : g->health), buf[51] = 0;
+    buf[50] = (uint8_t)(g->knocked_out ? HEALTH_MAX : g->health), buf[51] = g->peaceful != 0;
     put32(buf + 52, (uint32_t)g->spawn_x), put32(buf + 56, (uint32_t)g->spawn_y);
     put32(buf + 60, (uint32_t)g->spawn_z);
     Slot inv[BAG_SLOTS], grid[GRID_CELLS];
@@ -233,8 +233,9 @@ int save_check(const uint8_t *buf, long len, SaveInfo *info)
     } else {
         s.mode = buf[48], s.slot = buf[49], s.health = buf[50];
         if (s.mode > MODE_CREATIVE || s.slot >= HOTBAR_SLOTS || s.health < 1 ||
-            s.health > HEALTH_MAX || buf[51])
+            s.health > HEALTH_MAX || buf[51] > 1)
             return -1;
+        s.peaceful = buf[51];
         s.spawn_x = (fix)get32(buf + 52), s.spawn_y = (fix)get32(buf + 56);
         s.spawn_z = (fix)get32(buf + 60);
         if (!position_ok(s.spawn_x, s.spawn_y, s.spawn_z))

@@ -41,6 +41,7 @@ typedef struct {
     int turn_v[2], turn_rem[2];      /* turning by key: angle steps a second, and 1/1000s */
     int step_phase;          /* where in a stride (ANGLE_STEPS: left foot and right) */
     fix step_amp;            /* how much of a stride: 0 standing, 1 walking */
+    int chill_ms;            /* chilled (a rimewisp): slower for this long */
     fix dip, dip_v;          /* the eyes' spring: blocks from rest (landing, being hurt) */
 } Player;
 
@@ -52,6 +53,8 @@ void player_place(Player *p, const World *w, fix x, fix y, fix z);
 fix player_eye(const Player *p);
 /* Knock the eyes down a little (hurt): v in blocks a second. */
 void player_knock(Player *p, fix v);
+/* Pushed: at least so fast that way (blocks a second), and up. */
+void player_push(Player *p, fix vx, fix vy, fix vz);
 void player_update(Player *p, const World *w, const Input *in, int dt_ms);
 /* Would the body overlap block (bx,by,bz)? Used so you can't build a block inside yourself. */
 int player_overlaps(const Player *p, int bx, int by, int bz);

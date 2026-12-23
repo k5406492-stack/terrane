@@ -1,10 +1,10 @@
 #include "pause.h"
 #include "ui.h"
 
-static const uint8_t PAGES[2][6] = {
+static const uint8_t PAGES[2][7] = {
     {PAUSE_RESUME, PAUSE_SAVE, PAUSE_OPTIONS, PAUSE_QUIT},
-    {PAUSE_DETAIL, PAUSE_SHADING, PAUSE_SWAY, PAUSE_VIEW, PAUSE_POSITION, PAUSE_DONE}};
-static const int8_t ON_PAGE[2] = {4, 6};
+    {PAUSE_DETAIL, PAUSE_SHADING, PAUSE_SWAY, PAUSE_VIEW, PAUSE_POSITION, PAUSE_MONSTERS, PAUSE_DONE}};
+static const int8_t ON_PAGE[2] = {4, 7};
 
 int pause_button(int page, int i) { return i >= 0 && i < ON_PAGE[page] ? PAGES[page][i] : PAUSE_NOTHING; }
 
@@ -68,7 +68,7 @@ void pause_draw(uint16_t *fb, const Pause *p, const Game *g)
         add(line, &k, "   IN THE HOLLOW");
     draw_label(fb, line, 42, 1, RGB(200, 210, 230));
 
-    const int tall = p->page ? 24 : 28, step = p->page ? 27 : 34;
+    const int tall = p->page ? 21 : 28, step = p->page ? 23 : 34;
     for (int i = 0; i < ON_PAGE[p->page]; i++) {
         const char *s = "";
         switch (PAGES[p->page][i]) {
@@ -83,6 +83,9 @@ void pause_draw(uint16_t *fb, const Pause *p, const Game *g)
             s = g->view == CAM_BEHIND ? "VIEW: BEHIND" : g->view == CAM_FRONT ? "VIEW: FRONT" : "VIEW: EYES";
             break;
         case PAUSE_POSITION: s = g->show_info ? "POSITION: ON" : "POSITION: OFF"; break;
+        case PAUSE_MONSTERS:
+            s = g->mode == MODE_CREATIVE ? "MONSTERS: NONE" : g->peaceful ? "MONSTERS: OFF" : "MONSTERS: ON";
+            break;
         case PAUSE_DONE: s = "DONE"; break;
         }
         ui_button(fb, 60, 58 + i * step, 200, tall, s, 0, p->sel == i);

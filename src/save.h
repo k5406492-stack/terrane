@@ -9,7 +9,8 @@
  *   20  check: FNV-1a of bytes 24 to the end         unless said otherwise)
  *   24  seed
  *   28  player x, y, z (16.16 blocks), yaw, pitch (4096 steps a turn)
- *   48  mode (1 byte: 0 survival, 1 creative), picked slot, health (0-20), a 0 byte
+ *   48  mode (1 byte: 0 survival, 1 creative), picked slot, health (0-20), 1 if no hostile
+ *       creatures come (0 in every save from before 2026-12-23)
  *   52  spawn x, y, z (16.16)
  *   64  the bag: 24 slots of item, count (1 byte each); slots 0-7 are the hotbar
  *   112 the time of day, ms (0, the morning, in saves before part E)
@@ -57,7 +58,7 @@ typedef struct {
     uint32_t seed;
     fix x, y, z;
     int yaw, pitch;
-    int mode, slot, health;
+    int mode, slot, health, peaceful;
     fix spawn_x, spawn_y, spawn_z;
     uint32_t day_ms;          /* version 2 byte 112 (0, morning, in older ones) */
     int realm;                /* byte 116 */

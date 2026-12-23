@@ -116,8 +116,17 @@ int main(int argc, char **argv)
                             x, FIX(y), z, g.player.yaw + DEG(60 * k));
             }
         }
+        if (getenv("BENCH_FOES")) {       /* four monsters 3-9 blocks ahead */
+            static const uint8_t KIND[] = {F_ZOMBIE, F_SKELETON, F_SPIDER, F_WITCH};
+            foes_reset(&g.foes, 1);
+            for (int k = 0; k < 4; k++) {
+                const fix fx = fsin(g.player.yaw), fz = fcos(g.player.yaw), across = FIX(k % 3 - 1) * 2, ahead = FIX(3 + k * 2);
+                foes_put(&g.foes, KIND[k], g.player.x + fmul(fz, across) + fmul(fx, ahead), g.player.y,
+                         g.player.z - fmul(fx, across) + fmul(fz, ahead), g.player.yaw + DEG(180));
+            }
+        }
         game_draw(&g, fb, scale);
-        if (getenv("BENCH_ANIMALS") && i == 0)
+        if ((getenv("BENCH_ANIMALS") || getenv("BENCH_FOES")) && i == 0)
             fprintf(stderr, "boxes drawn %d\n", render_boxes_drawn);
         for (int k = 0; k < SCREEN_W * SCREEN_H; k += 97)
             sum += fb[k];

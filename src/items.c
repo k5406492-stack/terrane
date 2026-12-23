@@ -8,6 +8,7 @@ static const char *const NAMES[ICON_COUNT] = {
     "WOOD PICK", "STONE PICK", "IRON PICK", "UMBRITE", "UMBRITE PICK",
     "WOOD AXE", "STONE AXE", "IRON AXE", "UMBRITE AXE",
     "WOOD SPADE", "STONE SPADE", "IRON SPADE", "UMBRITE SPADE",
+    "WOOD SWORD", "STONE SWORD", "IRON SWORD", "UMBRITE SWORD",
 };
 
 int item_valid(int i)
@@ -26,12 +27,20 @@ const char *item_name(int i)
 
 int item_tool(int item, int *level)
 {
-    if (item >= I_WOOD_AXE && item <= I_UMBRITE_SPADE) {
+    if (item >= I_WOOD_AXE && item <= I_UMBRITE_SWORD) {
         *level = (item - I_WOOD_AXE) % 4 + 1;
-        return item < I_WOOD_SPADE ? TOOL_AXE : TOOL_SPADE;
+        return item < I_WOOD_SPADE ? TOOL_AXE : item < I_WOOD_SWORD ? TOOL_SPADE : TOOL_SWORD;
     }
     *level = item_pick(item);
     return *level ? TOOL_PICK : TOOL_NONE;
+}
+
+int item_blow(int item)
+{
+    static const uint8_t POINTS[][5] = {{1, 1, 1, 1, 1}, {1, 2, 3, 4, 5}, {1, 3, 4, 5, 7}, {1, 2, 2, 3, 4}, {1, 4, 5, 7, 9}};
+    int level;
+    const int tool = item_tool(item, &level);
+    return POINTS[tool][level];
 }
 
 int item_stack(int i)
@@ -202,6 +211,11 @@ const Recipe RECIPES[] = {
     {I_STONE_SPADE, 1, {B_COBBLE, I_STICK}, {1, 2}, SPADE},
     {I_IRON_SPADE, 1, {I_IRON, I_STICK}, {1, 2}, SPADE},
     {I_UMBRITE_SPADE, 1, {I_UMBRITE, I_COPPER, I_STICK}, {1, 1, 1}, " A  B  C "},
+#define SWORD " A  A  B "
+    {I_WOOD_SWORD, 1, {B_PLANKS, I_STICK}, {2, 1}, SWORD},
+    {I_STONE_SWORD, 1, {B_COBBLE, I_STICK}, {2, 1}, SWORD},
+    {I_IRON_SWORD, 1, {I_IRON, I_STICK}, {2, 1}, SWORD},
+    {I_UMBRITE_SWORD, 1, {I_UMBRITE, I_COPPER, I_STICK}, {2, 1, 1}, "AA  B  C "},
     {B_RUIN_BRICKS, 4, {B_CINDER}, {4}, 0},
     /* to build with */
     {B_STONE, 4, {B_COBBLE, I_COAL}, {4, 1}, 0},

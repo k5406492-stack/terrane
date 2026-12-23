@@ -13,7 +13,7 @@
 
 /* where the cursor (g->bag_cur) is: a recipe, or one of these and on */
 enum {
-    BAG_AT_SLOTS = 32,                    /* 24: two rows of backpack, then the hotbar */
+    BAG_AT_SLOTS = 40,                    /* 24: two rows of backpack, then the hotbar */
     BAG_AT_GRID = BAG_AT_SLOTS + BAG_SLOTS,
     BAG_AT_RESULT = BAG_AT_GRID + GRID_CELLS,
     BAG_AT_CHEST = BAG_AT_RESULT + 1,     /* 24, while a chest is open: three rows of 8 */

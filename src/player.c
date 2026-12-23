@@ -64,7 +64,7 @@ void player_place(Player *p, const World *w, fix x, fix y, fix z)
     p->x = x, p->y = y, p->z = z;
     p->vx = p->vy = p->vz = 0;
     p->on_ground = p->in_water = p->head_in_water = 0;
-    p->landed = p->splash = 0;
+    p->landed = p->splash = 0, p->chill_ms = 0;
     p->running = p->tap_ms = p->fwd_was = p->off_ms = 0;
     p->turn_v[0] = p->turn_v[1] = p->turn_rem[0] = p->turn_rem[1] = 0;
     p->step_phase = 0, p->step_amp = p->dip = p->dip_v = 0;
@@ -106,6 +106,14 @@ fix player_eye(const Player *p)
 void player_knock(Player *p, fix v)
 {
     p->dip_v = p->dip_v - v < -FIX(9) ? -FIX(9) : p->dip_v - v;
+}
+
+void player_push(Player *p, fix vx, fix vy, fix vz)
+{
+    p->vx += vx, p->vz += vz;
+    if (p->vy < vy)
+        p->vy = vy;
+    p->off_ms = EDGE_MS;                /* (no jump out of it) */
 }
 
 /* a turning key: the speed eased toward want (-1, 0, 1), and the angle turned in ms */
@@ -161,7 +169,8 @@ static void step(Player *p, const World *w, const Input *in, int ms)
     fix wz = in->move_z * cy - in->move_x * sy;
     if (in->move_x && in->move_z)
         wx = fmul(wx, FIX_FRAC(7071, 10000)), wz = fmul(wz, FIX_FRAC(7071, 10000));
-    const fix speed = p->in_water ? SWIM_SPEED : p->running ? RUN_SPEED : WALK_SPEED;
+    const fix speed = (p->in_water ? SWIM_SPEED : p->running ? RUN_SPEED : WALK_SPEED) * (p->chill_ms ? 5 : 8) / 8;
+    p->chill_ms = p->chill_ms > ms ? p->chill_ms - ms : 0;
     const fix acc = fmul(p->in_water ? ACC_SWIM : !p->on_ground ? ACC_AIR
                          : in->move_x || in->move_z ? ACC_START : ACC_STOP, dt);
     p->vx = toward(p->vx, fmul(wx, speed), acc);

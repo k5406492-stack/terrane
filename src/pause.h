@@ -3,7 +3,7 @@
  *   RESUME, SAVE NOW, OPTIONS, SAVE AND QUIT; and the options:
  *   DETAIL: HALF / FULL, SHADING: ON / OFF, STEP SWAY: ON / OFF (the view and the hand moving
  *   with your steps, player_bob), VIEW: EYES / BEHIND / FRONT (game.h, CAM_*),
- *   POSITION: OFF / ON, DONE.
+ *   POSITION: OFF / ON, MONSTERS: ON / OFF (hostile creatures, foes.h), DONE.
  * Platform-free like title.h: the caller turns its keys into TK_* (title.h), calls
  * pause_key, and does what it answers (saving, the detail, quitting are the platform's). */
 #pragma once
@@ -12,7 +12,7 @@
 #include "title.h"
 
 enum { PAUSE_RESUME, PAUSE_SAVE, PAUSE_DETAIL, PAUSE_SHADING, PAUSE_SWAY, PAUSE_VIEW, PAUSE_POSITION,
-       PAUSE_QUIT, PAUSE_OPTIONS, PAUSE_DONE };
+       PAUSE_QUIT, PAUSE_OPTIONS, PAUSE_DONE, PAUSE_MONSTERS };
 #define PAUSE_NOTHING (-1)
 #define PAUSE_TURNED (-2)     /* the other page now: draw the world again under it */
 
