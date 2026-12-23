@@ -1,0 +1,549 @@
+/* Terrane on the calculator: keys and touchpad in, the screen buffer out.
+ *
+ * Files: the world is saved next to the program as terrane_world.tns (savefile.h: written
+ * as terrane_world_new.tns first, and New world keeps the one before as
+ * terrane_world_old.tns). When it is run from a folder under /nm-test it also writes
+ * terrane_log.txt.tns there (see gamelog.h). It touches no other file.
+ *
+ * The title screen offers Continue (the saved world) and New world (survival or
+ * creative). The world is saved when you quit, and every 5 minutes while you have changed
+ * blocks since the last save.
+ *
+ *   touchpad: drag to look, click to break (hold it)     8 / 4 / 6 / 2: walk     5: jump
+ *   8 twice quickly, or shift with 8: run
+ *   enter: place     + / -: hotbar     7 / 9: turn     1 / 3: look down / up
+ *   tab: the bag and recipes (creative: every block)  in it: 8 4 6 2 or arrows, enter
+ *   x / divide: change the slot's block (creative)
+ *   ctrl: full or half detail (starts in half)     var: position
+ *   V: the camera: your eyes, behind you, in front of you
+ *   menu: pause (resume, save now, detail, shading, step sway, view, position, save
+ *         and quit)
+ *   esc: close the bag; otherwise save and quit
+ */
+#include <libndls.h>
+#include <string.h>
+#include "draw.h"
+#include "game.h"
+#include "still.h"
+#include "gamelog.h"
+#include "clock_nspire.h"
+#include "save.h"
+#include "savefile.h"
+#include "title.h"
+#include "pause.h"
+#include "screen_nspire.h"
+#include "onchip_nspire.h"
+#include <stdlib.h>
+
+/* parts a still picture is sharpened in (0: never; NO_SHARPEN) */
+#ifdef NO_SHARPEN
+#define SHARP_PARTS 0
+#elif !defined SHARP_PARTS
+#define SHARP_PARTS 8
+#endif
+
+
+static uint16_t *fb;                    /* where the next picture is drawn (screen_nspire.h) */
+static Game game;
+static GameLog glog;
+static SavePaths paths;
+static int have_paths;
+
+#define AUTOSAVE_S 300
+
+static unsigned picture;                /* behind the title this time */
+
+static void message(const char *line1, const char *line2)
+{
+    title_message(fb, picture, line1, line2);
+    screen_show();
+}
+
+static void wait_release(void)
+{
+    while (any_key_pressed())
+        msleep(10);
+}
+
+/* The log goes next to the program, and only if the program is in a test folder. */
+static void open_log(const char *self)
+{
+    static char path[256];
+    const char *slash = self ? strrchr(self, '/') : 0;
+    if (!slash || !strstr(self, "/nm-test/") || (size_t)(slash - self) + 32 > sizeof path)
+        return;
+    memcpy(path, self, (size_t)(slash - self) + 1);
+    strcpy(path + (slash - self) + 1, "terrane_log.txt.tns");
+    glog_open(&glog, path);
+}
+
+/* the key pressed this frame and not the last (bit per key in *held) */
+static int pressed(int key_down, int bit, int *held)
+{
+    const int was = *held & bit;
+    *held = key_down ? *held | bit : *held & ~bit;
+    return key_down && !was;
+}
+
+/* Title screen: TITLE_CONTINUE, TITLE_SURVIVAL, TITLE_CREATIVE or TITLE_QUIT. */
+static int title_screen(Title *t)
+{
+    int held = ~0;                      /* keys down on arrival count as already pressed */
+    int drawn = 0;                      /* drawn again only after a key */
+    for (;;) {
+        if (!drawn) {
+            title_draw(fb, t);
+            screen_show();
+            drawn = 1;
+        }
+        msleep(20);
+        const int up = isKeyPressed(KEY_NSPIRE_UP) || isKeyPressed(KEY_NSPIRE_8);
+        const int down = isKeyPressed(KEY_NSPIRE_DOWN) || isKeyPressed(KEY_NSPIRE_2);
+        const int ok = isKeyPressed(KEY_NSPIRE_ENTER) || isKeyPressed(KEY_NSPIRE_CLICK);
+        const int esc = isKeyPressed(KEY_NSPIRE_ESC);
+        int r = 0;
+        if (pressed(up, 1, &held))
+            r = title_key(t, TK_UP);
+        if (pressed(down, 2, &held))
+            r = title_key(t, TK_DOWN);
+        if (pressed(ok, 4, &held))
+            r = title_key(t, TK_OK);
+        if (pressed(esc, 8, &held))
+            r = title_key(t, TK_BACK);
+        if (r)
+            return r;
+        if ((up || down || ok || esc) && held)
+            drawn = 0;
+    }
+}
+
+/* Save the world now; returns 0 if it was saved. */
+static int save_world(const char *why)
+{
+    if (!have_paths) {
+        glog_line(&glog, clock_ms(), "%s: no folder to save in", why);
+        return -1;
+    }
+    title_notice(fb, "SAVING...");
+    screen_show();
+    const uint32_t t0 = clock_us();
+    const long size = save_size(&game);
+    uint8_t *buf = malloc((size_t)size);
+    int rc = buf ? savefile_write(&paths, buf, save_write(&game, buf)) : -4;
+    free(buf);
+    static const char *const how[] = {"", ": COULDN'T WRITE IT", ": IT READ BACK WRONG",
+                                      ": COULDN'T REPLACE THE OLD SAVE (kept as terrane_world_new)",
+                                      ": NOT ENOUGH MEMORY"};
+    glog_line(&glog, clock_ms(), "%s: saved %ld bytes, %d blocks changed, in %u ms%s", why,
+              size, world_edit_count(&game.world), (unsigned)((clock_us() - t0) / 1000u),
+              how[-rc]);
+    return rc;
+}
+
+/* The pause menu, until Resume (0) or Save and quit (1). The game stands still: nothing
+ * updates, and the screen is drawn again only after a key (the world only when what it
+ * shows changes). *saved_changes is brought up to date when the menu saves. */
+static int pause_menu(int *scale, unsigned *saved_changes)
+{
+    Pause p = {0};
+    p.full_detail = *scale == 1;
+    p.shading = render_ao;
+    const unsigned t0 = clock_rtc();
+    glog_line(&glog, clock_ms(), "paused");
+    int held = ~0, world = 1, result = -1;    /* keys down on arrival: already pressed */
+    while (result < 0) {
+        if (world) {
+            game.bag_drawn = 0;           /* (the Tab screen may be under the menu) */
+            game_draw(&game, fb, *scale);
+            pause_dim(fb);
+            world = 0;
+        }
+        pause_draw(fb, &p, &game);
+        screen_show();                  /* the next goes over this one */
+        int key = 0;
+        while (!key) {
+            msleep(20);
+            const int up = pressed(isKeyPressed(KEY_NSPIRE_8) || isKeyPressed(KEY_NSPIRE_UP), 1, &held);
+            const int down = pressed(isKeyPressed(KEY_NSPIRE_2) || isKeyPressed(KEY_NSPIRE_DOWN), 2, &held);
+            const int ok = pressed(isKeyPressed(KEY_NSPIRE_ENTER) || isKeyPressed(KEY_NSPIRE_CLICK), 4, &held);
+            const int back = pressed(isKeyPressed(KEY_NSPIRE_ESC) || isKeyPressed(KEY_NSPIRE_MENU), 8, &held);
+            key = up ? TK_UP : down ? TK_DOWN : ok ? TK_OK : back ? TK_BACK : 0;
+        }
+        switch (pause_key(&p, key)) {
+        case PAUSE_RESUME:
+            result = 0;
+            break;
+        case PAUSE_SAVE:
+            if (save_world("menu") == 0) {
+                p.message = "SAVED";
+                *saved_changes = game.changes;
+            } else {
+                p.message = "NOT SAVED!";
+            }
+            world = 1;                    /* the SAVING notice covered part of it */
+            break;
+        case PAUSE_DETAIL:
+            *scale = 3 - *scale;
+            p.full_detail = *scale == 1;
+            world = 1;
+            break;
+        case PAUSE_SHADING:
+            render_ao = !render_ao;
+            p.shading = render_ao;
+            world = 1;
+            break;
+        case PAUSE_SWAY:
+            player_bob = !player_bob;
+            world = 1;
+            break;
+        case PAUSE_VIEW:
+            game_next_view(&game);
+            world = 1;
+            break;
+        case PAUSE_POSITION:
+            game.show_info = !game.show_info;
+            world = 1;
+            break;
+        case PAUSE_QUIT:
+            result = 1;
+            break;
+        case PAUSE_TURNED:
+            world = 1;
+            break;
+        default:
+            break;
+        }
+    }
+    glog_line(&glog, clock_ms(), "%s after %u s", result ? "quit from the pause menu" : "back to the game",
+              clock_rtc() - t0);
+    wait_release();                       /* the enter that chose doesn't place a block */
+    return result;
+}
+
+/* The screen's own memory back, and what the on-chip memory held: before every way out */
+static void leave_screen(void)
+{
+    screen_stop();
+    screen_draw_in(0);
+    render_hot(0);
+    onchip_stop();
+}
+
+int main(int argc, char **argv)
+{
+    clock_start();
+    open_log(argc > 0 ? argv[0] : 0);
+    have_paths = savefile_paths(&paths, argc > 0 ? argv[0] : 0) == 0;
+    glog_line(&glog, 0, "Terrane %s, built %s %s", TERRANE_BUILD, __DATE__, __TIME__);
+    glog_line(&glog, 0, "calculator: hwtype %d%s", hwtype(), is_cx2 ? " (CX II)" : "");
+    glog_line(&glog, 0, "view %d blocks (%d standing still), starts in half detail", VIEW_MOVE, VIEW_BLOCKS);
+    if (!lcd_init(SCR_320x240_565)) {
+        glog_close(&glog, 0, "the screen wouldn't start");
+        return 1;
+    }
+    {   /* the picture and the renderer's small tables in the fast on-chip memory */
+        uint8_t *const chip = onchip_start();
+        if (chip && SCREEN_W * SCREEN_H * 2 + render_hot_size() <= ONCHIP_BYTES) {
+            screen_draw_in((uint16_t *)(void *)chip);
+            render_hot(chip + SCREEN_W * SCREEN_H * 2);
+        }
+        glog_line(&glog, 0, "%s", onchip_info());
+    }
+    fb = screen_buffer();
+    picture = clock_rtc();
+    message("GETTING READY...", "TIMING THE CLOCK");
+    clock_setup(&glog);
+    screen_start();                     /* after the clock: it times the screen's refresh */
+    glog_line(&glog, clock_ms(), "%s", screen_info());
+
+    /* the saved world, if there is one */
+    Title t = {.picture = picture};
+    uint8_t *save = 0;
+    long save_len = 0;
+    int which = 0, found = have_paths ? savefile_find(&paths, &save, &save_len, &which) : -1;
+    SaveInfo info;
+    if (found == 0 && save_check(save, save_len, &info) == 0) {
+        t.have_save = 1, t.changes = info.changes, t.saved_mode = info.mode;
+        glog_line(&glog, clock_ms(), "save read%s: version %d, %ld bytes, seed %u, %s, "
+                  "%ld blocks changed", which == 2 ? " (from strata_world)"
+                  : which ? " (from terrane_world_new)" : "", info.version,
+                  save_len, (unsigned)info.seed, info.mode ? "creative" : "survival",
+                  info.changes);
+    } else {
+        t.damaged = found == -2;
+        glog_line(&glog, clock_ms(), "%s", !have_paths ? "no folder to save in"
+                  : found == -2 ? "a save is there but DIDN'T READ RIGHT: not used" : "no save yet");
+    }
+    const int choice = title_screen(&t);
+    if (choice == TITLE_QUIT) {
+        free(save);
+        glog_close(&glog, clock_ms(), "esc on the title screen");
+        clock_restore();
+        leave_screen();
+        lcd_init(SCR_TYPE_INVALID);
+        wait_release();
+        return 0;
+    }
+    if (choice != TITLE_CONTINUE && (t.have_save || t.damaged)) {
+        const int kept = savefile_keep_old(&paths);
+        glog_line(&glog, clock_ms(), "new world: the saved one %s", kept == 0 ? "kept as terrane_world_old"
+                  : kept == 1 ? "wasn't there" : "COULDN'T BE MOVED (left as it is)");
+    }
+    message(choice == TITLE_CONTINUE ? "LOADING YOUR WORLD..." : "MAKING A NEW WORLD...",
+            "THIS TAKES A FEW SECONDS");
+    uint32_t gen0 = clock_us();
+    unsigned gen_rtc = clock_rtc();
+    int failed;
+    if (choice == TITLE_CONTINUE) {
+        failed = game_load(&game, save, save_len) != 0;
+    } else {
+        uint32_t seed = (uint32_t)clock_rtc() * 2654435761u ^ clock_us();
+        const int mode = choice == TITLE_CREATIVE ? MODE_CREATIVE : MODE_SURVIVAL;
+        glog_line(&glog, clock_ms(), "new %s world, seed %u", mode ? "creative" : "survival",
+                  (unsigned)seed);
+        failed = game_init(&game, seed, mode);
+    }
+    free(save);
+    if (!failed)                        /* the far land too, so none of it pops up in play */
+        far_update(&game.far, &game.world, FLOOR(game.player.x), FLOOR(game.player.z), FAR_ALL);
+    uint32_t gen_us = clock_catch_up(clock_us() - gen0, clock_rtc() - gen_rtc);
+    glog_line(&glog, clock_ms(), "world made in %u ms%s", (unsigned)(gen_us / 1000u),
+              failed ? ": NOT ENOUGH MEMORY" : "");
+    if (failed) {
+        glog_close(&glog, clock_ms(), "not enough memory");
+        clock_restore();
+        message("NOT ENOUGH MEMORY", "PRESS ESC");
+        while (!isKeyPressed(KEY_NSPIRE_ESC))
+            msleep(20);
+        leave_screen();
+        lcd_init(SCR_TYPE_INVALID);
+        wait_release();
+        return 1;
+    }
+
+    touchpad_info_t *pad = touchpad_getinfo();
+    int pad_w = pad && pad->width ? pad->width : 2000;
+    int had_contact = 0, last_x = 0, last_y = 0, scale = 2, ctrl_was = 0, var_was = 0;
+    int plus_was = 0, minus_was = 0, mul_was = 0, div_was = 0, keys_held = ~0, menu_was = 1;
+    int was_out = 0, was_hurt_health = game.health;
+    Still still;                        /* the picture on the screen, and sharpening it */
+    still_start(&still, SHARP_PARTS);
+    /* the sharp picture shown (no HUD, perhaps no animals), and one being made */
+    static uint16_t sharp_bufs[2][SCREEN_W * SCREEN_H];
+    uint16_t *sharp_clean = sharp_bufs[0], *sharp_work = sharp_bufs[1];
+    int draw_ms = 30;                   /* how long drawing the view took */
+    unsigned idle_frames = 0;           /* frames the picture was left as it was */
+    unsigned sharp_shown = 0;
+    unsigned second = clock_rtc(), frames = 0;
+    /* the game's step: the last frame's own time when there's a timer. (It used to be
+     * worked out once a second from the frame rate, which lagged a second behind: opening
+     * the Tab screen took frames from 111 to 9 ms while each still counted 111, so air and
+     * health ran 13 times too fast; 2026-12-20 log.) */
+    int dt = 100;
+    uint32_t step_us = 0;               /* what whole ms leave over, kept for the next frame */
+    /* checking the frame timer against the real-time clock */
+    uint64_t tick_at_second = clock_has_timer() ? clock_ticks() : 0;
+    unsigned rtc_seconds_seen = 0, tps_min = ~0u, tps_max = 0;
+    unsigned saved_changes = game.changes, saved_at = clock_rtc();
+    wait_release();                     /* the enter that chose doesn't place a block */
+    uint32_t frame_start = clock_us();  /* after it: waiting for enter to lift isn't a frame */
+    unsigned frame_rtc = clock_rtc();
+
+    for (;;) {
+        Input in = {0};
+        /* keys that act once per press: the bag, and moving about in it */
+        if (pressed(isKeyPressed(KEY_NSPIRE_ESC), 1, &keys_held)) {
+            if (!game.bag_open)
+                break;
+            in.back = 1;
+        }
+        in.bag = pressed(isKeyPressed(KEY_NSPIRE_TAB), 2, &keys_held);
+        in.ok = pressed(isKeyPressed(KEY_NSPIRE_ENTER), 4, &keys_held);
+        in.skip_time = pressed(isKeyPressed(KEY_NSPIRE_T), 128, &keys_held);
+        in.view = pressed(isKeyPressed(KEY_NSPIRE_V), 256, &keys_held);
+        in.nav_x = pressed(isKeyPressed(KEY_NSPIRE_6) || isKeyPressed(KEY_NSPIRE_RIGHT), 8, &keys_held) -
+                   pressed(isKeyPressed(KEY_NSPIRE_4) || isKeyPressed(KEY_NSPIRE_LEFT), 16, &keys_held);
+        in.nav_y = pressed(isKeyPressed(KEY_NSPIRE_2) || isKeyPressed(KEY_NSPIRE_DOWN), 32, &keys_held) -
+                   pressed(isKeyPressed(KEY_NSPIRE_8) || isKeyPressed(KEY_NSPIRE_UP), 64, &keys_held);
+        in.move_z = isKeyPressed(KEY_NSPIRE_8) - isKeyPressed(KEY_NSPIRE_2);
+        in.move_x = isKeyPressed(KEY_NSPIRE_6) - isKeyPressed(KEY_NSPIRE_4);
+        in.jump = isKeyPressed(KEY_NSPIRE_5);
+        in.place_held = isKeyPressed(KEY_NSPIRE_ENTER);
+
+        in.run = isKeyPressed(KEY_NSPIRE_SHIFT);
+        in.turn_x = isKeyPressed(KEY_NSPIRE_9) - isKeyPressed(KEY_NSPIRE_7);
+        in.turn_y = isKeyPressed(KEY_NSPIRE_3) - isKeyPressed(KEY_NSPIRE_1);
+
+        touchpad_report_t tp;
+        if (touchpad_scan(&tp) == 0) {
+            if (tp.contact && had_contact && !tp.pressed) {
+                /* dragging across the whole pad turns you half way round */
+                in.look_dx += (tp.x - last_x) * (ANGLE_STEPS / 2) / pad_w;
+                in.look_dy += (tp.y - last_y) * (ANGLE_STEPS / 2) / pad_w;
+            }
+            had_contact = tp.contact;
+            last_x = tp.x, last_y = tp.y;
+            in.break_held = tp.pressed;
+        }
+
+        int plus = isKeyPressed(KEY_NSPIRE_PLUS), minus = isKeyPressed(KEY_NSPIRE_MINUS);
+        in.hotbar_delta = (plus && !plus_was) - (minus && !minus_was);
+        plus_was = plus, minus_was = minus;
+        int mul = isKeyPressed(KEY_NSPIRE_MULTIPLY), dv = isKeyPressed(KEY_NSPIRE_DIVIDE);
+        in.block_delta = (mul && !mul_was) - (dv && !div_was);
+        mul_was = mul, div_was = dv;
+        int ctrl = isKeyPressed(KEY_NSPIRE_CTRL), var = isKeyPressed(KEY_NSPIRE_VAR);
+        if (ctrl && !ctrl_was)
+            scale = 3 - scale;
+        if (var && !var_was)
+            game.show_info = !game.show_info;
+        ctrl_was = ctrl, var_was = var;
+        const int menu = isKeyPressed(KEY_NSPIRE_MENU);
+        if (menu && !menu_was && !game.knocked_out && !game.travelling) {
+            if (pause_menu(&scale, &saved_changes))
+                break;                    /* save and quit: as Esc does */
+            menu_was = 1, keys_held = ~0;
+            still_forget(&still);         /* the menu is on the screen: draw the view again */
+            game.bag_drawn = 0;
+            frame_start = clock_us(), frame_rtc = clock_rtc();   /* the pause isn't a frame */
+            continue;
+        }
+        menu_was = menu;
+
+        uint32_t t_update = clock_us();
+        game_update(&game, &in, dt);
+        uint32_t t_draw = clock_us();
+        /* Standing still: if the picture would be the one on
+         * the screen, leave it there and nap for as long as drawing it took (clock_nap: the
+         * processor halted between the OS's ticks), so the game keeps its pace and a pause
+         * in play costs little battery. NO_STAND_STILL draws every frame as before. */
+        uint32_t key[GAME_KEYS];
+        game_picture_keys(&game, scale, key);
+#ifndef NO_STAND_STILL
+        const int plain = !game.bag_open && !game.knocked_out && !game.travelling;
+#else
+        const int plain = 0;
+#endif
+        uint32_t t_blit;
+        const int next = still_next(&still, key, plain, scale != 2 ? 0
+                                    : render_light_ready() ? STILL_READY : STILL_WAIT);
+        const int bag_still = game_bag_still(&game);       /* the Tab screen, nothing new in it */
+        if (bag_still || next != STILL_DRAW)
+            game_light_idle(&game);     /* dusk and dawn go on behind a still picture */
+        switch (bag_still ? STILL_NAP : next) {
+        case STILL_DRAW:
+            game_draw(&game, fb, scale);
+            t_blit = clock_us();
+            /* the Tab screen and the knocked-out screen are drawn over the last picture */
+            screen_show();
+            draw_ms = clampi((int)((clock_us() - t_draw) / 1000u), 1, 100);
+            break;
+        case STILL_OVER:
+            game_draw_over(&game, fb, sharp_clean, still.no_animals);
+            t_blit = clock_us();
+            screen_show();
+            idle_frames++;
+            break;
+        case STILL_SHARPEN: {
+            const int no_animals = game_draw_sharp(&game, sharp_work, still.part - 1, still.parts);
+            if (still.part == still.parts) {
+                uint16_t *t = sharp_clean;
+                sharp_clean = sharp_work, sharp_work = t;
+                still.no_animals = no_animals;
+                game_draw_over(&game, fb, sharp_clean, no_animals);
+                screen_show();
+                sharp_shown++;
+            }
+            t_blit = clock_us();
+            idle_frames++;
+            break;
+        }
+        default:
+            clock_nap(bag_still ? 15000u : (uint32_t)draw_ms * 1000u);
+            t_blit = clock_us();
+            idle_frames++;
+            break;
+        }
+        uint32_t t_end = clock_us();
+
+        frames++;
+        unsigned now = clock_rtc();
+        if (now != second) {
+            game.fps = (int)frames;
+            if (!clock_has_timer())     /* whole seconds only: share them out */
+                dt = clampi(1000 / (frames ? (int)frames : 1), 15, 250);
+            if (clock_has_timer()) {   /* keep checking the clock's speed */
+                uint64_t t = clock_ticks();
+                unsigned tps = (unsigned)(t - tick_at_second);
+                tick_at_second = t;
+                /* the first clock second started part way through, so skip it */
+                if (++rtc_seconds_seen >= 2) {
+                    tps_min = tps < tps_min ? tps : tps_min;
+                    tps_max = tps > tps_max ? tps : tps_max;
+                }
+            }
+            frames = 0;
+            second = now;
+        }
+
+        FrameTimes ft;
+        if (clock_has_timer()) {
+            ft.update_us = t_draw - t_update;
+            ft.draw_us = t_blit - t_draw;
+            ft.blit_us = t_end - t_blit;
+            ft.frame_us = t_end - frame_start;
+            /* a frame so long the timer went all the way round: the real-time clock knows */
+            uint32_t fixed = clock_catch_up(ft.frame_us, now - frame_rtc);
+            if (fixed != ft.frame_us) {
+                glog_line(&glog, clock_ms(), "the frame clock went round during a %u+ s frame",
+                          (unsigned)(fixed / 1000000u));
+                ft.frame_us = fixed;
+            }
+            /* whole ms, the fraction carried on (rounding 8.6 ms frames to 9 ran the
+             * clock 4% fast: drowning went a point every 0.965 s; 2026-12-20 log) */
+            step_us += ft.frame_us < 250000u ? ft.frame_us : 250000u;
+            dt = (int)(step_us / 1000u);
+            step_us -= (uint32_t)dt * 1000u;
+            dt = clampi(dt, 1, 250);
+        } else {                        /* whole seconds only: share them out evenly */
+            ft.update_us = ft.draw_us = ft.blit_us = 0;
+            ft.frame_us = 1000000u / (unsigned)(game.fps > 0 ? game.fps : 10);
+        }
+        frame_start = t_end;
+        frame_rtc = now;
+        glog_frame(&glog, &game, scale, clock_ms(), &ft, clock_has_timer() ? clock_us : 0);
+        if (game.health < was_hurt_health)
+            glog_line(&glog, clock_ms(), "hurt: health %d of %d", game.health, HEALTH_MAX);
+        was_hurt_health = game.health;
+        if (game.knocked_out != was_out)
+            glog_line(&glog, clock_ms(), game.knocked_out ? "knocked out" : "woke up at the start");
+        was_out = game.knocked_out;
+        if (game.changes != saved_changes && now - saved_at >= AUTOSAVE_S) {
+            save_world("autosave");
+            saved_changes = game.changes, saved_at = clock_rtc();
+            game.out_drawn = game.bag_drawn = 0;     /* the notice covered those screens */
+            still_forget(&still);        /* and the view */
+            frame_start = clock_us(), frame_rtc = clock_rtc();   /* not a slow frame */
+        }
+    }
+    const int save_failed = save_world("quit") != 0;
+    if (tps_max)
+        glog_line(&glog, clock_ms(), "frame clock check: %u to %u counts a real second (%u at the "
+                  "start)", tps_min, tps_max, (unsigned)clock_rate_hz());
+    glog_line(&glog, clock_ms(), "screen: %u pictures replaced before the screen took them up; "
+              "%u frames standing still (the picture left as it was, or sharpened: %u pictures "
+              "sharpened)", screen_skipped(), idle_frames, sharp_shown);
+    glog_close(&glog, clock_ms(), "esc pressed");
+    clock_restore();
+    game_free(&game);
+    if (save_failed) {                  /* say so plainly rather than quit quietly */
+        message("YOUR WORLD WASN'T SAVED", have_paths ? "PRESS ESC" : "NO FOLDER TO SAVE IN - PRESS ESC");
+        wait_release();
+        while (!isKeyPressed(KEY_NSPIRE_ESC))
+            msleep(20);
+    }
+    leave_screen();
+    lcd_init(SCR_TYPE_INVALID);         /* give the screen back to the OS */
+    wait_release();                     /* don't let esc reach the OS on the way out */
+    return 0;
+}

@@ -1,0 +1,57 @@
+/* The player: walking, running, jumping, swimming and bumping into blocks, and how the eyes
+ * move with it (a small bob in step, a dip on landing). */
+#pragma once
+#include "world.h"
+
+#define P_HALF   FIX_FRAC(3, 10)     /* half the body width: 0.6 blocks wide */
+#define P_HEIGHT FIX_FRAC(18, 10)    /* 1.8 blocks tall */
+#define P_EYE    FIX_FRAC(162, 100)  /* eyes 1.62 blocks above the feet */
+#define PITCH_MAX DEG(88)
+
+/* What the player asked for this frame; each platform fills it from its own keys. */
+typedef struct {
+    int move_x, move_z;      /* -1, 0, 1: strafe left/right, back/forward */
+    int jump;                /* held */
+    int run;                 /* held; two quick taps forward run as well */
+    int look_dx, look_dy;    /* turn right / look up, in angle steps (4096 a turn) */
+    int turn_x, turn_y;      /* -1, 0, 1: a turning key held (eased in and out) */
+    int break_held, place_held;
+    int hotbar_delta;        /* -1, 0, +1 */
+    int hotbar_slot;         /* 0: no change, 1-8: pick that slot */
+    int block_delta;         /* -1, 0, +1: change the block in the picked slot (creative) */
+    /* pressed this frame (not held): */
+    int bag;                 /* open or close the Tab screen */
+    int nav_x, nav_y;        /* -1, 0, 1: move its cursor (nav_y -1 is up) */
+    int ok, back;            /* Enter, Esc there (and on the knocked-out screen) */
+    int skip_time;           /* creative: move the time of day on (SKIP_TIME_MS) */
+    int view;                /* the next camera: your eyes, behind you, in front of you */
+} Input;
+
+typedef struct {
+    fix x, y, z;             /* feet, centre of the body */
+    fix vx, vy, vz;          /* blocks per second */
+    int yaw, pitch;
+    int on_ground, in_water;
+    int head_in_water;       /* the eyes are under water */
+    fix fall_top;            /* the highest y since last standing or swimming */
+    fix landed;              /* blocks fallen, set on the step that lands (0 otherwise) */
+    fix splash;              /* how fast you went into water, set on that step (0 otherwise) */
+    int running, tap_ms, fwd_was;    /* tap_ms: a second tap forward within this runs */
+    int off_ms;              /* since last standing: a jump still counts just past an edge */
+    int turn_v[2], turn_rem[2];      /* turning by key: angle steps a second, and 1/1000s */
+    int step_phase;          /* where in a stride (ANGLE_STEPS: left foot and right) */
+    fix step_amp;            /* how much of a stride: 0 standing, 1 walking */
+    fix dip, dip_v;          /* the eyes' spring: blocks from rest (landing, being hurt) */
+} Player;
+
+/* 0: the eyes keep level (no bob, no dip); for the pause menu's STEP SWAY button */
+extern int player_bob;
+
+void player_place(Player *p, const World *w, fix x, fix y, fix z);
+/* How high the eyes are above the feet now (P_EYE, bob and dip). */
+fix player_eye(const Player *p);
+/* Knock the eyes down a little (hurt): v in blocks a second. */
+void player_knock(Player *p, fix v);
+void player_update(Player *p, const World *w, const Input *in, int dt_ms);
+/* Would the body overlap block (bx,by,bz)? Used so you can't build a block inside yourself. */
+int player_overlaps(const Player *p, int bx, int by, int bz);

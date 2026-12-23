@@ -1,0 +1,143 @@
+/* The 3-D view: one ray per pixel (or per 2x2 block of pixels) stepped through the block grid.
+ * Textures are 16x16 up close, 8x8 further out and a single colour far away, with fog
+ * fading into the sky by MAX_VIEW blocks. */
+#pragma once
+#include <stdint.h>
+#include "world.h"
+
+/* How far the rays go, in blocks; the far land (far.h) begins there. A picture sharpened
+ * while standing still (a ray per pixel) sees every block with its texture to VIEW_BLOCKS.
+ * While moving, a ray per 2 x 2 pixels goes to VIEW_MOVE: past it the far land shows the
+ * same blocks a pixel at a time, which looks sharper than such rays would. */
+#ifndef VIEW_BLOCKS
+#define VIEW_BLOCKS 80
+#endif
+#ifndef VIEW_MOVE
+#define VIEW_MOVE 48
+#endif
+#define VIEW_SURE 48       /* ... at the least, in land still being made */
+
+typedef struct {
+    fix x, y, z;       /* eye position */
+    int yaw;           /* 0 looks toward +z, a quarter turn (1024) looks toward +x */
+    int pitch;         /* + looks up; keep within +-DEG(89) */
+} Camera;
+
+/* 1 (default): rays skimming over the ground jump across 16x16 patches (world.h).
+ * 0: step every block (for tests). */
+extern int render_skip_empty;
+/* 1 (the default): fill in rays between others where it can (render.c); 0: cast every ray, for tests that compare two ways of stepping pixel for pixel. */
+extern int render_fill;
+extern int render_ao;      /* corner shading (render.c) */
+extern int render_sheen;   /* water mirrors the sky (render.c) */
+extern int render_clouds;  /* clouds, whenever the sun and stars are shown */
+
+/* 2^32 / |d| from the renderer's lookup table (for tests; needs render_init). */
+uint32_t render_inverse(fix d);
+
+/* The unit vector the camera looks along. */
+void camera_forward(const Camera *c, fix *fx, fix *fy, fix *fz);
+/* Could any of a ball (centre, radius) show on the screen from c? Errs towards yes: it is
+ * for leaving out what surely can't (game_picture_key). */
+int render_ball_seen(const Camera *c, fix x, fix y, fix z, fix radius);
+
+/* Build the shaded texture tables (once; render_world calls it if needed). */
+void render_init(void);
+/* A checksum of the tables render_init builds (for tests). */
+uint32_t render_table_sum(void);
+
+/* Day and night. light: 0 (night) .. RENDER_LIGHTS - 1 (full day, the
+ * default); sun: its angle round the sky (daytime.h); sky_things: draw the sun, moon and
+ * stars (off by default, and for benchmarks). The open-air tables follow the light half
+ * a distance band per frame drawn, going round them in turn (all take about 88 ms on the
+ * calculator), so a step is drawn over 24 frames; far behind it (the time key), up to four
+ * halves a frame. A step is less than one of the screen's own, so neither it nor the bands
+ * it comes in can be seen. render_day_now rebuilds them at once (a new or loaded world). */
+#define RENDER_LIGHTS 64
+void render_set_day(int light, int sun, int sky_things);
+void render_day_now(void);
+/* How many whole bands render_world rebuilt for the light since the last call (for logs). */
+int render_day_work(void);
+/* Are the open-air tables all built for the light last set? (Not yet: frames still change.) */
+int render_day_settled(void);
+/* While a still picture stays on the screen (no view drawn): build up to n halves of the
+ * tables, the sharpened picture's too, for the light set. A light once begun is finished
+ * before a newer one is begun. */
+void render_day_idle(int n);
+/* The last light render_day_idle finished: when it changes, a still picture is due again. */
+int render_light_shown(void);
+/* Are all the tables built for one light (render_day_idle, since the last view drawn)? */
+int render_light_ready(void);
+/* Is the cave table all built? (It is built after the first frame: render.c, cave_next.) */
+int render_cave_ready(void);
+/* And the sharpened picture's, after it? */
+int render_sharp_ready(void);
+
+/* The light things stand in, 256 full, for r g b: by day and night (light as above), in the
+ * Hollow, or in a cave (all of it: caves are dark only by their fog). */
+void render_light_at(int light, int realm, int underground, int rgb[3]);
+
+/* Which realm the cave tables are lit for (REALM_SURFACE or REALM_HOLLOW, world.h): the
+ * Hollow is dimmer and violet, with its glowing blocks at full colour. A change rebuilds
+ * them at once (about 110 ms on the calculator; done while the loading screen is up). */
+void render_set_realm(int realm);
+
+/* A box to draw over the world (animals, part G): centre, half sizes along its own axes
+ * (x across, z forward) turned by yaw, and a colour; glow: not darkened by night. group:
+ * boxes with the same non-zero group are one animal, the first of them its body. tilt: turned
+ * about its own x too (+ swings what is low forward). same: drawn straight after the box
+ * before it, whatever its distance (you.c puts its own in order). */
+typedef struct {
+    fix x, y, z, hx, hy, hz;
+    int yaw, tilt;
+    uint8_t r, g, b, glow, group, same;
+    uint8_t skin, front;         /* what covers it, and its forward face (skins.h; 0 nothing) */
+    uint8_t tint, tr, tg, tb;    /* every colour of it mixed towards one, by tint / 256 */
+} RBox;
+/* Boxes for the next render_world to draw after the land. Each is drawn whole or hidden
+ * (they are small): a box on its own by whether the line from the eye to its middle is
+ * clear of blocks. In a group one line is looked along, to the body: clear, the whole animal is drawn; blocked, only the boxes that stand up above
+ * the body (a head over a ridge) are looked at, each along its own line. */
+void render_set_boxes(const RBox *boxes, int n);
+/* The far land (far.h) drawn past the rays' reach this frame and on, or 0 for none. It is
+ * drawn only out in the open on the surface (not underground or under water). */
+struct FarMap;
+void render_set_far(const struct FarMap *m);
+
+/* Where the small tables every ray looks at lie: in render_hot_size() bytes at `to` (faster
+ * memory, say), or 0: back in their own. Between frames. */
+unsigned render_hot_size(void);
+void render_hot(void *to);
+/* For the benchmark: 0 draws the far land whole, 1 only looks for the sky it would fill,
+ * 2 walks it too but puts nothing on the screen. */
+extern int render_far_part;
+/* How far rays meant to go `most` blocks (up to VIEW_BLOCKS) can go from (x, z): as far as
+ * the world is made */
+int render_view(const World *w, fix x, fix z, int most);
+/* Cracks over the open faces of block (x, y, z) in the next picture, under its boxes: how
+ * far it is broken, 1 .. CRACK_STAGES (0: none). */
+#define CRACK_STAGES 8
+void render_set_crack(int x, int y, int z, int stage);
+/* Where a point is on the screen; 0 if it isn't. */
+int render_spot(const Camera *cam, fix x, fix y, fix z, int *px, int *py);
+extern int render_boxes_drawn;      /* boxes the last frame drew */
+/* whether the last frame showed the sun, the moon or a star (so their moving matters) */
+extern int render_sky_shown;
+/* render_boxes_later set: the next picture is drawn without its boxes (render_boxes_left
+ * says so; not under water, where the tint goes over them), for render_boxes_over to put
+ * on later, over a copy of it (render_set_boxes again first): the animals can then move
+ * over a sharpened picture without drawing it again. */
+extern int render_boxes_later, render_boxes_left;
+void render_boxes_over(uint16_t *fb, const World *w, const Camera *cam);
+
+/* Draw the world into fb (320x240 RGB565). scale 1: a ray per pixel; scale 2: a ray per
+ * 2x2 block, about three times faster; near by, each pixel still gets a texel of its own.
+ * target: WIDX of the block to highlight, or -1. */
+void render_world(uint16_t *fb, const World *w, const Camera *cam, int scale, int32_t target);
+/* The same picture drawn in parts (part 0 .. parts - 1, in that order, with nothing else
+ * drawn between them): each part draws its share of the rows; the last also puts on the
+ * far land, the sky's sun and stars, the boxes and any tint. Together the parts make
+ * exactly render_world's picture. For sharpening the view while the player stands still:
+ * a ray per pixel spread over a few frames. */
+void render_world_part(uint16_t *fb, const World *w, const Camera *cam, int scale,
+                       int32_t target, int part, int parts);

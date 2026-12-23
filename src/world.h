@@ -1,0 +1,197 @@
+/* The block world. It has no edge: what is kept in memory is a window 256 x 256 blocks
+ * across and 64 high (one byte a block, 4 MB) that follows the player, made of 16 x 16
+ * chunks. Block (x, y, z) is stored at x and z modulo 256, so the window wraps round in
+ * memory; each chunk slot remembers which chunk it holds. Chunks are made from the seed
+ * as the window moves (worldgen.c), and blocks the player changed are kept apart and put
+ * back when their chunk is made again. Coordinates are world coordinates throughout. */
+#pragma once
+#include <stdint.h>
+#include "fixed.h"
+
+#define WORLD_XZ_LOG 8
+#define WORLD_XZ (1 << WORLD_XZ_LOG)     /* the window: 256 blocks east-west and north-south */
+#define WORLD_H_LOG 6
+#define WORLD_H (1 << WORLD_H_LOG)       /* 64 blocks high */
+#define WORLD_VOLUME ((uint32_t)WORLD_XZ * WORLD_XZ * WORLD_H)
+#define SEA_LEVEL 24                     /* water fills low ground up to this y */
+#define SNOW_LINE 44         /* snow lies from here up in the cold; 4 higher elsewhere */
+#define CHUNK_LOG 4
+#define CHUNK (1 << CHUNK_LOG)           /* chunks are 16 x 16 columns */
+#define SLOTS (WORLD_XZ >> CHUNK_LOG)    /* 16 x 16 chunk slots in the window */
+#define WORLD_LIMIT 30000                /* how far from 0 you can go: fixed point's range */
+
+/* Blocks are stored column by column: y changes fastest; x and z wrap round the window. */
+#define WIDX(x, y, z) ((((uint32_t)(x) & (WORLD_XZ - 1)) << (WORLD_XZ_LOG + WORLD_H_LOG)) | \
+                       (((uint32_t)(z) & (WORLD_XZ - 1)) << WORLD_H_LOG) | (uint32_t)(y))
+#define COL_IDX(x, z) (WIDX(x, 0, z) >> WORLD_H_LOG)
+#define WSTEP_X (1 << (WORLD_XZ_LOG + WORLD_H_LOG))
+#define WSTEP_Z (1 << WORLD_H_LOG)
+
+/* Height maps in square patches of columns: 1 + the highest block's y in each patch, so
+ * every block at or above it is air. Lets rays passing over the ground cross a patch in
+ * one go (render.c, which picks the size it uses). TOP_LEVELS sizes, halving from
+ * 2^PATCH_LOG: 16 x 16, 8 x 8 and 4 x 4. And cols: the same for each column by itself,
+ * which a ray asks before it reads a block (32 columns to a cache line, not half of one). */
+#ifndef PATCH_LOG
+#define PATCH_LOG 4
+#endif
+#ifndef TOP_LEVELS
+#define TOP_LEVELS 3
+#endif
+#define TOP_LOG(i) (PATCH_LOG - (i))                 /* level i's patches: 2^TOP_LOG wide */
+#define FINEST_LOG TOP_LOG(TOP_LEVELS - 1)
+#define TOP_SIZE(i) ((WORLD_XZ >> TOP_LOG(i)) * (WORLD_XZ >> TOP_LOG(i)))
+#define TOP_IDX(i, x, z) (((((uint32_t)(x) & (WORLD_XZ - 1)) >> TOP_LOG(i)) << \
+                           (WORLD_XZ_LOG - TOP_LOG(i))) | \
+                          (((uint32_t)(z) & (WORLD_XZ - 1)) >> TOP_LOG(i)))
+
+enum {
+    B_AIR, B_GRASS, B_DIRT, B_STONE, B_SAND, B_LOG, B_LEAVES, B_PLANKS, B_WATER,
+    B_COAL_ORE, B_AMBER_ORE,
+    B_GRAVEL, B_CLAY, B_SANDSTONE, B_SNOW, B_ICE, B_SLATE, B_COBBLE, B_BRICKS,
+    B_MOSSY_BRICKS, B_NEEDLES, B_IRON_ORE, B_COPPER_ORE, B_CRYSTAL_ORE,
+    /* part A */
+    B_MUD, B_PEAT, B_DRY_GRASS, B_RED_SAND, B_SCREE, B_PACKED_SNOW, B_PACKED_ICE, B_CHALK,
+    B_RED_ROCK, B_OCHRE_ROCK, B_CREAM_ROCK, B_BASALT, B_MARBLE, B_FLINT, B_PALE_LOG,
+    B_PALE_LEAVES, B_SAVANNA_LOG, B_SAVANNA_LEAVES, B_RAIN_LOG, B_RAIN_LEAVES,
+    B_AMBER_LEAVES, B_RUST_LEAVES, B_REEDS, B_BERRY_BUSH, B_THORN, B_GLASS, B_CLAY_TILES,
+    B_LANTERN, B_CHEST,
+    /* part F: the Hollow */
+    B_CINDER, B_GLOAM, B_GLOW_MOSS, B_GLOWCAP_STALK, B_GLOWCAP, B_GLOWWATER, B_BONE,
+    B_RIFT_STONE, B_UMBRITE_ORE, B_RUIN_BRICKS,
+    /* villages. A door is two blocks, one on the other */
+    B_PATH, B_WHEAT, B_HAY, B_DARK_PLANKS, B_SAVANNA_PLANKS, B_DOOR, B_DOOR_TOP, B_BOOKSHELF,
+    B_WORKBENCH, B_FURNACE, B_BELL, B_PLASTER, B_AWNING,
+    B_COUNT
+};
+
+/* Texture for each block's top, sides and bottom (TEX_* from assets.h). */
+extern const uint8_t BLOCK_TEX[B_COUNT][3];
+extern const char *const BLOCK_NAMES[B_COUNT];
+/* How long a block takes to break by hand, in tenths of a second (0: it can't be
+ * broken). For survival; tools will divide it. */
+extern const uint8_t BLOCK_HARDNESS[B_COUNT];
+
+/* The blocks the player changed in one chunk, kept while the chunk is out of the window. */
+typedef struct {
+    int32_t cx, cz;
+    uint16_t n, cap;
+    uint16_t *at;      /* (x & 15) << 10 | (z & 15) << 6 | y */
+    uint8_t *block;
+} ChunkEdits;
+
+typedef struct {
+    uint8_t *blocks;   /* WORLD_VOLUME bytes */
+    uint8_t *tops[TOP_LEVELS]; /* height maps, TOP_SIZE(i) bytes, kept up to date by world_set */
+    uint8_t *cols;     /* each column's height, at COL_IDX: a WIDX without its y */
+    uint32_t seed;
+    int top;           /* no block at or above this y: rays above it heading up see sky */
+    /* which chunk each slot holds: slot (cx & 15, cz & 15); NO_CHUNK while it holds none */
+    int32_t slot_cx[SLOTS][SLOTS], slot_cz[SLOTS][SLOTS];
+    ChunkEdits *edits;
+    int n_edits, cap_edits;
+    uint32_t chunks_made;  /* counts up as chunks are made, for the log */
+    int spawn_x, spawn_z;  /* where worldgen started the world */
+    int hand_built;        /* a test world: world_stream leaves it as it is */
+    int half;              /* a chunk is half made (worldgen.c, world_stream): finish it next */
+    int realm;             /* which world the window holds: REALM_SURFACE or REALM_HOLLOW */
+    ChunkEdits *other;     /* the other realm's changes, kept while this one is in use */
+    int n_other, cap_other;
+} World;
+enum { REALM_SURFACE, REALM_HOLLOW };
+#define NO_CHUNK INT32_MIN
+
+/* 0 on success, -1 if the memory could not be had. The world starts as all air, holding
+ * chunks 0..15 x 0..15 (blocks 0..255), as hand-built test worlds expect. */
+int world_alloc(World *w);
+void world_free(World *w);
+/* Back to that: all air, chunks 0..15 x 0..15, no changes kept, not streamed (tests). */
+void world_clear(World *w);
+
+static inline int chunk_of(int x) { return x >> CHUNK_LOG; }   /* rounds down */
+
+/* Is column (x, z) in the window, its chunk made? */
+static inline int world_loaded(const World *w, int x, int z)
+{
+    const int cx = chunk_of(x), cz = chunk_of(z);
+    return w->slot_cx[cx & (SLOTS - 1)][cz & (SLOTS - 1)] == cx &&
+           w->slot_cz[cx & (SLOTS - 1)][cz & (SLOTS - 1)] == cz;
+}
+
+/* Outside the window: air; below the world: stone. */
+static inline uint8_t world_get(const World *w, int x, int y, int z)
+{
+    if (y >= WORLD_H || !world_loaded(w, x, z))
+        return B_AIR;
+    if (y < 0)
+        return B_STONE;
+    return w->blocks[WIDX(x, y, z)];
+}
+
+/* Does nothing outside the window. world_set is for building (tests, generation);
+ * world_edit is the player's change, also kept for when the chunk is made again. */
+void world_set(World *w, int x, int y, int z, uint8_t b);
+void world_edit(World *w, int x, int y, int z, uint8_t b);
+
+/* Remember a change to block (x, y, z) without making it now (a saved world being read
+ * back: worldgen_chunk puts it in when it makes the chunk). Returns -1 if memory ran out
+ * or y is outside the world. */
+int world_remember(World *w, int x, int y, int z, uint8_t b);
+
+/* Has the player changed block (x, y, z) in this realm (even back to what it was)? */
+int world_edited(const World *w, int x, int y, int z);
+
+/* Put the player's changes in chunk (cx, cz) back (its slot already holds it). */
+void world_apply_edits(World *w, int cx, int cz);
+/* Is there ground (rock, earth, sand or snow, not trees, buildings, water or ice) over
+ * block (x, y, z)? Then it is underground, and the renderer draws a shorter view that
+ * fades into darkness. */
+int world_underground(const World *w, int x, int y, int z);
+
+/* Swap to the other realm's changes and flip w->realm. The window still holds the old
+ * realm's blocks: make it again (worldgen_at) before it is used. */
+void world_swap_realm(World *w);
+
+/* How many blocks the player has changed, in both realms. */
+int world_edit_count(const World *w);
+
+/* After writing w->blocks directly (tests): rebuild all the height maps and top. */
+void world_refresh(World *w);
+/* After writing one chunk's blocks directly: rebuild its height map patches. */
+void world_refresh_chunk(World *w, int cx, int cz);
+
+/* Water and the Hollow's glowwater: you swim in them and walk through them. */
+static inline int block_liquid(uint8_t b) { return b == B_WATER || b == B_GLOWWATER; }
+/* Blocks you can aim at: all but air, water and glowwater. */
+static inline int block_firm(uint8_t b) { return b != B_AIR && !block_liquid(b); }
+static inline int block_door(uint8_t b) { return b == B_DOOR || b == B_DOOR_TOP; }
+/* Blocks you bump into: you walk through doors and standing wheat. */
+static inline int block_solid(uint8_t b) { return block_firm(b) && !block_door(b) && b != B_WHEAT; }
+/* Trees and plants: logs, leaves, needles, reeds, bushes, thorn stalks. */
+static inline int block_plant(uint8_t b)
+{
+    switch (b) {
+    case B_LOG: case B_LEAVES: case B_NEEDLES: case B_PALE_LOG: case B_PALE_LEAVES:
+    case B_SAVANNA_LOG: case B_SAVANNA_LEAVES: case B_RAIN_LOG: case B_RAIN_LEAVES:
+    case B_AMBER_LEAVES: case B_RUST_LEAVES: case B_REEDS: case B_BERRY_BUSH: case B_THORN:
+        return 1;
+    default:
+        return 0;
+    }
+}
+
+typedef struct {
+    int hit;           /* 0: nothing within reach */
+    int x, y, z;       /* the block hit */
+    int nx, ny, nz;    /* the face hit, as an outward step: the place spot is x+nx, ... */
+    fix dist;
+} Pick;
+
+/* The first solid block along a ray from (ox,oy,oz) in direction d (unit length),
+ * within max_dist. Water is looked through. */
+Pick world_pick(const World *w, fix ox, fix oy, fix oz, fix dx, fix dy, fix dz, fix max_dist);
+
+/* A fingerprint of every block, for checking that two worlds are the same. */
+uint32_t world_checksum(const World *w);
+/* The same for one chunk (it must be in the window). */
+uint32_t world_chunk_checksum(const World *w, int cx, int cz);

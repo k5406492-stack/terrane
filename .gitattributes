@@ -1,0 +1,6 @@
+# Built and run inside Ubuntu: keep Linux line endings
+*.sh text eol=lf
+*.c text eol=lf
+*.h text eol=lf
+Makefile text eol=lf
+*.cmd text eol=crlf

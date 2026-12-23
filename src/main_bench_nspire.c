@@ -1,0 +1,985 @@
+/* Terrane's renderer benchmark on the calculator: draws fixed views with each renderer,
+ * times them with the frame clock (clock_nspire.h), checks they draw the same picture,
+ * and exits. Takes about half a minute; esc stops it early.
+ *
+ * Files: when it is run from a folder under /nm-test, it writes terrane_bench_log.txt.tns
+ * (terrane_bench2_log.txt.tns when built with 2 x 2 patches: make bench2) next to itself; from anywhere else it writes nothing. It touches no other file.
+ *
+ * RENDERERS can hold copies of render.c built with other settings and renamed (the
+ * Makefile's rename) to compare with the game's; benchmarks 1-4 compared jumps, flights
+ * and shading that way. Each copy has its own light tables,
+ * 6.3 MB with 64 textures, so with three copies the benchmark ran out of memory before
+ * the world was made; now it has only the game's. A renderer whose name starts with ~
+ * draws a different picture on purpose (measuring only) and is left out of the picture
+ * check.
+ *
+ * Then a tour of the biomes: the world window moves to a spot in each (timing the 256
+ * chunks it makes there) and the game's renderer draws four views, one each way.
+ *
+ * Then what the game has gained since: start-up
+ * split into the world, the light tables and the first frame; chunks made one at a time;
+ * a night view and a light change; full detail; a cave; under water; six animals close; a
+ * trip to the Hollow and two views there. A speed check at the start and the end (a fixed
+ * sum, and a walk through the world's memory) says whether the calculator ran at its
+ * usual speed: on 2026-12-21 one run went 1.38 times slower for no reason in the program.
+ */
+#include <libndls.h>
+#include <string.h>
+#include "clock_nspire.h"
+#include "draw.h"
+#include "game.h"
+#include "gamelog.h"
+#include "worldgen.h"
+#include "daytime.h"
+#include "animals.h"
+#include "screen_nspire.h"
+#include "onchip_nspire.h"
+#include <stdio.h>
+
+
+typedef void RenderFn(uint16_t *fb, const World *w, const Camera *c, int scale, int32_t target);
+#ifdef BENCH_VARIANT
+/* a trial renderer (the Makefile's VARIANT): render.c built again and renamed */
+void rw_var(uint16_t *fb, const World *w, const Camera *c, int scale, int32_t target);
+#endif
+static const struct {
+    const char *name;
+    RenderFn *draw;
+} RENDERERS[] = {{"game", render_world},
+#ifdef BENCH_VARIANT
+                 {BENCH_VARIANT, rw_var},
+#endif
+};
+#define NRENDERERS ((int)(sizeof RENDERERS / sizeof RENDERERS[0]))
+
+/* From the spawn point: views from the game logs (looking down a little, and level), two
+ * more quarter turns, and from 18 blocks up looking down (the bench's "high") and level. */
+static const struct {
+    int yaw, pitch, up;
+} VIEWS[] = {
+    {45, -9, 0},    {284, -13, 0},  {277, 0, 0},    {45, 0, 0},    {135, -12, 0},
+    {225, -12, 0},  {45, -25, 18},  {225, -25, 18}, {277, 0, 18},
+};
+#define NVIEWS ((int)(sizeof VIEWS / sizeof VIEWS[0]))
+/* One spot well inside each biome for the seed below (found on the PC: the same biome
+ * 21 blocks all round, on land where the biome has land). */
+static const struct {
+    int x, z;
+} TOUR[REGIONS] = {
+    [REGION_TEMPERATE] = {-176, -400}, [REGION_DRY] = {-224, -160}, [REGION_COLD] = {-16, -16},
+    [REGION_MARSH] = {32, 192},        [REGION_SAVANNA] = {1568, 176},
+    [REGION_RAINFOREST] = {96, 192},   [REGION_AUTUMN] = {256, -528},
+    [REGION_PALE_WOODS] = {-144, 560}, [REGION_HIGHLANDS] = {-224, -32},
+    [REGION_CANYON] = {192, 16},       [REGION_COAST] = {-192, 64},
+};
+#define SEED 20261218u
+#if TOP_LEVELS == 4
+#define LOG_NAME "terrane_bench2_log.txt.tns"
+#else
+#define LOG_NAME "terrane_bench_log.txt.tns"
+#endif
+#define FRAMES 6                        /* timed frames per view and renderer */
+#define ROUNDS 2                        /* everything twice, to see how steady it is */
+
+static uint16_t fb_own[SCREEN_W * SCREEN_H];
+static uint16_t *fb = fb_own;
+static Game game;
+static GameLog glog;
+
+static void message(const char *line1, const char *line2)
+{
+    draw_fill(fb, 0, 0, SCREEN_W, SCREEN_H, RGB(110, 160, 235));
+    draw_label(fb, "TERRANE", 60, 5, RGB(255, 255, 255));
+    draw_label(fb, line1, 120, 2, RGB(255, 250, 220));
+    if (line2)
+        draw_label(fb, line2, 145, 1, RGB(255, 250, 220));
+    lcd_blit(fb, SCR_320x240_565);
+}
+
+static void wait_release(void)
+{
+    while (any_key_pressed())
+        msleep(10);
+}
+
+static void open_log(const char *self)
+{
+    static char path[256];
+    const char *slash = self ? strrchr(self, '/') : 0;
+    if (!slash || !strstr(self, "/nm-test/") || (size_t)(slash - self) + 32 > sizeof path)
+        return;
+    memcpy(path, self, (size_t)(slash - self) + 1);
+    strcpy(path + (slash - self) + 1, LOG_NAME);
+    glog_open(&glog, path);
+}
+
+/* the game renderer's picture, to count the pixels a ~ renderer draws differently */
+static uint16_t fb_game[SCREEN_W * SCREEN_H];
+
+static unsigned pixels_differing(void)
+{
+    unsigned n = 0;
+    for (int i = 0; i < SCREEN_W * SCREEN_H; i++)
+        n += fb[i] != fb_game[i];
+    return n;
+}
+
+static uint32_t picture_sum(void)
+{
+    uint32_t s = 0;
+    for (int i = 0; i < SCREEN_W * SCREEN_H; i++)
+        s = s * 31 + fb[i];
+    return s;
+}
+
+/* ms with a tenth, from us */
+#define MS(us) (unsigned)((us) / 1000), (unsigned)((us) % 1000 / 100)
+
+/* On-chip memory: a frame drawn and shown with everything in ordinary memory, with the hot
+ * tables on the chip, and with the picture there too, looking four ways, twice over. The
+ * pictures must be the same. Then the tables and the picture go there for good (as in the
+ * game); onchip_end puts everything back. */
+static void onchip_trial(const Camera *c)
+{
+    uint8_t *const chip = onchip_start();
+    glog_line(&glog, clock_ms(), "%s", onchip_info());
+    if (!chip)
+        return;
+    uint32_t us[3] = {0}, show[3] = {0}, sum[3] = {0};
+    screen_start();
+    for (int round = 0; round < 2; round++)
+        for (int way = 0; way < 3; way++) {
+            render_hot(way ? chip + sizeof fb_own : 0);
+            screen_draw_in(way == 2 ? (uint16_t *)(void *)chip : 0);
+            uint16_t *const buf = screen_buffer();
+            for (int v = 0; v < 4; v++) {
+                Camera cam = *c;
+                cam.yaw = (cam.yaw + v * (ANGLE_STEPS / 4)) & ANGLE_MASK;
+                render_world(buf, &game.world, &cam, 2, -1);
+                for (int f = 0; f < 6; f++) {
+                    const uint32_t a = clock_us();
+                    render_world(buf, &game.world, &cam, 2, -1);
+                    const uint32_t b = clock_us();
+                    screen_show();
+                    show[way] += clock_us() - b, us[way] += b - a;
+                }
+                for (int i = 0; i < SCREEN_W * SCREEN_H; i++)
+                    sum[way] = sum[way] * 31 + buf[i];
+            }
+        }
+    screen_stop();
+    glog_line(&glog, clock_ms(), "on-chip memory: a frame drawn %u us and shown %u; hot tables (%u bytes) there "
+              "%u and %u; the picture there too %u and %u%s", (unsigned)(us[0] / 48), (unsigned)(show[0] / 48),
+              render_hot_size(), (unsigned)(us[1] / 48), (unsigned)(show[1] / 48), (unsigned)(us[2] / 48),
+              (unsigned)(show[2] / 48), sum[0] == sum[1] && sum[0] == sum[2] ? "" : " (THE PICTURES DIFFER)");
+    screen_draw_in(0);
+    fb = (uint16_t *)(void *)chip;
+}
+
+static void onchip_end(void)
+{
+    render_hot(0);
+    fb = fb_own;
+    onchip_stop();
+}
+
+/* Frames shown by copying (lcd_blit, as the game did) against
+ * frames shown from buffers of our own (screen_nspire.c), the same view drawn each way,
+ * twice over. The screen's own address must be back afterwards. */
+static void screen_trial(const Camera *c)
+{
+    enum { N = 24 };
+    uint32_t copy_us = 0, flip_us = 0, show_us = 0, blit_us = 0;
+    int flips = 0;
+#if defined __arm__ && defined _TINSPIRE
+    const uint32_t base0 = *(volatile uint32_t *)0xC0000010;
+#endif
+    for (int round = 0; round < 2; round++) {
+        uint32_t a = clock_us();
+        for (int f = 0; f < N; f++) {
+            render_world(fb, &game.world, c, 2, -1);
+            const uint32_t s0 = clock_us();
+            lcd_blit(fb, SCR_320x240_565);
+            blit_us += clock_us() - s0;
+        }
+        copy_us += clock_us() - a;
+        flips = screen_start();
+        uint16_t *buf = screen_buffer();
+        a = clock_us();
+        for (int f = 0; f < N; f++) {
+            render_world(buf, &game.world, c, 2, -1);
+            const uint32_t s0 = clock_us();
+            screen_show();
+            show_us += clock_us() - s0;
+        }
+        flip_us += clock_us() - a;
+        screen_stop();
+    }
+    glog_line(&glog, clock_ms(), "%s", screen_info());
+#if defined __arm__ && defined _TINSPIRE
+    const int back = *(volatile uint32_t *)0xC0000010 == base0;
+#else
+    const int back = 1;
+#endif
+    glog_line(&glog, clock_ms(), "screen: a frame drawn and copied %u.%u ms (copying %u us); drawn, "
+              "turned and shown whole %u.%u ms (turning %u us); %u not taken up; the screen's "
+              "address %s", MS(copy_us / (2 * N)), (unsigned)(blit_us / (2 * N)), MS(flip_us / (2 * N)),
+              (unsigned)(show_us / (2 * N)), screen_skipped(), back ? "put back" : "NOT PUT BACK");
+    (void)flips;
+}
+
+/* What memory costs, for choosing how things are laid out: a read, a line of 32 bytes
+ * further each time or a page further, and writing a picture in halves, words and copied. */
+static void memory_check(void)
+{
+    const uint8_t *b = game.world.blocks;
+    uint32_t sum = 0, us[7];
+#define TIME(i, body) { const uint32_t a = clock_us(); body us[i] = clock_us() - a; }
+    TIME(0, for (uint32_t i = 0, k = 0; k < 65536; k++, i = (i + 32) & (WORLD_VOLUME - 1)) sum += b[i];)
+    TIME(1, for (uint32_t i = 0, k = 0; k < 65536; k++, i = (i + 1024 + 32) & (WORLD_VOLUME - 1)) sum += b[i];)
+    TIME(2, for (uint32_t i = 0, k = 0; k < 65536; k++, i = (i + 4096 + 32) & (WORLD_VOLUME - 1)) sum += b[i];)
+    TIME(3, for (uint32_t i = 0, k = 0; k < 65536; k++, i = (i + 16384 + 64) & (WORLD_VOLUME - 1)) sum += b[i];)
+    static uint16_t line[SCREEN_W];
+    TIME(4, for (int r = 0; r < SCREEN_H; r++) for (int i = 0; i < SCREEN_W; i++) ((volatile uint16_t *)fb)[r * SCREEN_W + i] = (uint16_t)i;)
+    TIME(5, for (int r = 0; r < SCREEN_H; r++) for (int i = 0; i < SCREEN_W / 2; i++) ((volatile uint32_t *)(void *)fb)[r * SCREEN_W / 2 + i] = (uint32_t)i;)
+    TIME(6, for (int r = 0; r < SCREEN_H; r++) memcpy(fb + r * SCREEN_W, line, sizeof line);)
+#undef TIME
+    glog_line(&glog, clock_ms(), "memory: 65536 reads 32 bytes apart %u.%u ms, 1 KB %u.%u, 4 KB %u.%u, 16 KB %u.%u; a "
+              "picture written in halves %u.%u, words %u.%u, copied %u.%u ms (%u)", MS(us[0]), MS(us[1]), MS(us[2]),
+              MS(us[3]), MS(us[4]), MS(us[5]), MS(us[6]), (unsigned)sum);
+}
+
+/* The CX II's on-chip memory (256 KB at 0xA4000000), only read: how quick it is, and
+ * whether anything in it changes while the benchmark runs (part by part, 16 KB each; the
+ * first two hold the exception vectors, the OS's sleep code and the MMU's table). */
+static void onchip_check(const char *when)
+{
+#if defined __arm__ && defined _TINSPIRE
+    static uint32_t before[16];
+    static int have;
+    uint32_t ttb, us[2];
+    __asm__ volatile("mrc p15, 0, %0, c2, c0, 0" : "=r"(ttb));
+    const uint32_t desc = ((const volatile uint32_t *)(ttb & ~0x3FFFu))[0xA40];
+    if ((desc & 0xFFF00003u) != 0xA4000002u) {
+        glog_line(&glog, clock_ms(), "on-chip memory %s: not mapped one to one (%08x, table %08x)", when,
+                  (unsigned)desc, (unsigned)ttb);
+        return;
+    }
+    const uint8_t *const m = (const uint8_t *)0xA4000000u;
+    uint32_t sum = 0;
+    for (int k = 0; k < 2; k++) {
+        const uint32_t a = clock_us();
+        for (uint32_t i = 0, n = 0; n < 65536; n++, i = (i + 32) & (k ? 0x1FFFFu : 0x3FFFFu))
+            sum += k ? game.world.blocks[i] : m[i];
+        us[k] = clock_us() - a;
+    }
+    unsigned changed = 0, empty = 0;
+    for (int part = 0; part < 16; part++) {
+        const uint32_t *p = (const uint32_t *)(const void *)(m + part * 16384);
+        uint32_t s = 0, any = 0;
+        for (int i = 0; i < 4096; i++)
+            s = (s << 5 | s >> 27) ^ p[i], any |= p[i];
+        changed |= (unsigned)(have && s != before[part]) << part;
+        empty |= (unsigned)!any << part;
+        before[part] = s;
+    }
+    glog_line(&glog, clock_ms(), "on-chip memory %s: 65536 reads 32 bytes apart %u.%u ms (ordinary memory %u.%u); "
+              "parts %s: %04x; all zero: %04x; section %08x, table at %08x (%u)", when, MS(us[0]), MS(us[1]),
+              have ? "changed since the start" : "(first look)", changed, empty, (unsigned)desc,
+              (unsigned)ttb, (unsigned)sum);
+    have = 1;
+#else
+    (void)when;
+#endif
+}
+
+/* The speed check: a fixed sum (the processor alone) and a walk through 4 MB of the world
+ * a cache line at a time (the memory). Same work every run, so the same times. */
+static void speed_check(const char *when)
+{
+    uint32_t a = clock_us(), x = 1;
+    for (int i = 0; i < 400000; i++)
+        x = (x * 1664525u + 1013904223u) ^ (x >> 7);
+    const uint32_t cpu = clock_us() - a;
+    a = clock_us();
+    uint32_t sum = 0;
+    const uint8_t *b = game.world.blocks;
+    for (int pass = 0; pass < 2; pass++)
+        for (long i = 0; i < (long)WORLD_VOLUME; i += 32)
+            sum += b[i];
+    const uint32_t mem = clock_us() - a;
+    glog_line(&glog, clock_ms(), "speed check %s: sum %u.%u ms, memory %u.%u ms  (%08x %u)", when,
+              MS(cpu), MS(mem), (unsigned)x, (unsigned)sum);
+}
+
+/* Time one view: a frame to warm the caches, then FRAMES timed; boxes (or none) each frame. */
+static uint32_t time_view(const Camera *cam, int scale, const RBox *boxes, int nboxes)
+{
+    if (boxes)
+        render_set_boxes(boxes, nboxes);
+    render_world(fb, &game.world, cam, scale, -1);
+    const uint32_t a = clock_us();
+    for (int f = 0; f < FRAMES; f++) {
+        if (boxes)
+            render_set_boxes(boxes, nboxes);
+        render_world(fb, &game.world, cam, scale, -1);
+    }
+    const uint32_t us = (clock_us() - a) / FRAMES;
+    lcd_blit(fb, SCR_320x240_565);
+    return us;
+}
+
+static Camera look(fix x, fix y, fix z, int yaw, int pitch)
+{
+    game.player.x = x, game.player.y = y, game.player.z = z;
+    game.player.yaw = DEG(yaw) & ANGLE_MASK, game.player.pitch = DEG(pitch);
+    return game_camera(&game);
+}
+
+static int esc(void) { return isKeyPressed(KEY_NSPIRE_ESC); }
+
+static void finish(const char *why)
+{
+    onchip_end();
+    glog_close(&glog, clock_ms(), why);
+    clock_restore();
+    game_free(&game);
+    lcd_init(SCR_TYPE_INVALID);
+    wait_release();
+}
+
+int main(int argc, char **argv)
+{
+    clock_start();
+    open_log(argc > 0 ? argv[0] : 0);
+    glog_line(&glog, 0, "Terrane benchmark %s, built %s %s", TERRANE_BUILD, __DATE__, __TIME__);
+    glog_line(&glog, 0, "calculator: hwtype %d%s", hwtype(), is_cx2 ? " (CX II)" : "");
+    if (!lcd_init(SCR_320x240_565)) {
+        glog_close(&glog, 0, "the screen wouldn't start");
+        return 1;
+    }
+    message("BENCHMARK", "TIMING THE CLOCK");
+    clock_setup(&glog);
+    if (!clock_has_timer()) {
+        glog_line(&glog, 0, "no frame clock: nothing to measure with");
+        finish("no frame clock");
+        return 1;
+    }
+    message("BENCHMARK", "MAKING THE WORLD");
+    uint32_t t_world = clock_us();
+    if (game_init(&game, SEED, MODE_CREATIVE)) {
+        finish("not enough memory");
+        return 1;
+    }
+    t_world = clock_us() - t_world;
+    speed_check("at the start");
+    onchip_check("at the start");
+    memory_check();
+    {   /* start-up, as Continue or New world: the world, the tables, the first frame */
+        uint32_t t_tables = clock_us();
+        render_init();
+        t_tables = clock_us() - t_tables;
+        const Camera c0 = game_camera(&game);
+        uint32_t t_first = clock_us();
+        render_world(fb, &game.world, &c0, 2, -1);
+        t_first = clock_us() - t_first;
+        glog_line(&glog, clock_ms(), "start-up: world %u ms (%u chunks), light tables %u ms, "
+                  "first frame %u.%u ms", (unsigned)(t_world / 1000), (unsigned)game.world.chunks_made,
+                  (unsigned)(t_tables / 1000), MS(t_first));
+    }
+    {   /* the far land (far.h), all of it at once here (the game makes it over its first
+         * few seconds); every view from here on draws it */
+        const uint32_t a = clock_us();
+        far_update(&game.far, &game.world, FLOOR(game.player.x), FLOOR(game.player.z),
+                   FAR_ALL);
+        glog_line(&glog, clock_ms(), "far land: %u cells made in %u ms", game.far.made,
+                  (unsigned)((clock_us() - a) / 1000));
+        render_set_far(&game.far);
+    }
+    glog_line(&glog, clock_ms(), "view %d blocks, half detail, rays fly over %d x %d patches, "
+              "%d frames per view and renderer, %d rounds", VIEW_MOVE, 1 << FINEST_LOG,
+              1 << FINEST_LOG, FRAMES, ROUNDS);
+
+    uint32_t t0 = clock_us();
+    for (int i = 0; i < 10; i++)
+        lcd_blit(fb, SCR_320x240_565);
+    glog_line(&glog, clock_ms(), "copying to the screen: %u us", (unsigned)((clock_us() - t0) / 10));
+    {
+        const Camera c1 = game_camera(&game);
+        screen_trial(&c1);
+        onchip_trial(&c1);
+    }
+
+    const Player start = game.player;
+    uint64_t total_us[NRENDERERS] = {0};
+    uint32_t worst_us[NRENDERERS] = {0};
+    int mismatches = 0;
+    for (int round = 0; round < ROUNDS; round++)
+        for (int v = 0; v < NVIEWS; v++) {
+            game.player = start;
+            game.player.yaw = DEG(VIEWS[v].yaw) & ANGLE_MASK;
+            game.player.pitch = DEG(VIEWS[v].pitch);
+            game.player.y += FIX(VIEWS[v].up);
+            const Camera cam = game_camera(&game);
+            uint32_t ms[NRENDERERS], sum0 = 0;
+            unsigned differ[NRENDERERS] = {0};
+            int same = 1;
+            for (int r = 0; r < NRENDERERS; r++) {
+                if (isKeyPressed(KEY_NSPIRE_ESC)) {
+                    finish("esc pressed");
+                    return 0;
+                }
+                RENDERERS[r].draw(fb, &game.world, &cam, 2, -1);  /* warm the caches */
+                uint32_t a = clock_us();
+                for (int f = 0; f < FRAMES; f++)
+                    RENDERERS[r].draw(fb, &game.world, &cam, 2, -1);
+                uint32_t us = (clock_us() - a) / FRAMES;
+                total_us[r] += us;
+                if (us > worst_us[r])
+                    worst_us[r] = us;
+                ms[r] = us;
+                uint32_t s = picture_sum();
+                if (r == 0)
+                    sum0 = s, memcpy(fb_game, fb, sizeof fb_game);
+                else if (RENDERERS[r].name[0] == '~')
+                    differ[r] = pixels_differing();
+                else if (s != sum0)
+                    same = 0;
+                lcd_blit(fb, SCR_320x240_565);
+            }
+            mismatches += !same;
+            char line[160];
+            int n = 0;
+            for (int r = 0; r < NRENDERERS; r++)
+                n += sprintf(line + n, differ[r] ? "%s%s %u.%u ms (%u px differ)" : "%s%s %u.%u ms",
+                             r ? ", " : "", RENDERERS[r].name, (unsigned)(ms[r] / 1000),
+                             (unsigned)(ms[r] % 1000 / 100), differ[r]);
+            glog_line(&glog, clock_ms(), "round %d, %s facing %d, %s %d: %s%s", round + 1,
+                      VIEWS[v].up ? "18 up," : "spawn,", VIEWS[v].yaw,
+                      VIEWS[v].pitch < 0 ? "down" : VIEWS[v].pitch ? "up" : "level",
+                      VIEWS[v].pitch < 0 ? -VIEWS[v].pitch : VIEWS[v].pitch, line,
+                      same ? "" : "  PICTURES DIFFER");
+            glog_flush(&glog);
+        }
+    for (int r = 0; r < NRENDERERS; r++) {
+        uint32_t avg = (uint32_t)(total_us[r] / (NVIEWS * ROUNDS));
+        glog_line(&glog, clock_ms(), "%s: average %u.%u ms drawing, worst view %u.%u ms",
+                  RENDERERS[r].name, (unsigned)(avg / 1000), (unsigned)(avg % 1000 / 100),
+                  (unsigned)(worst_us[r] / 1000), (unsigned)(worst_us[r] % 1000 / 100));
+    }
+    glog_line(&glog, clock_ms(), "pictures: %s", mismatches ? "SOME DIFFER" : "all the same");
+
+    /* the biome tour */
+    uint32_t tour_worst = 0, tour_total = 0, var_total = 0, var_worst = 0;
+    unsigned var_differ = 0;
+    (void)var_total, (void)var_worst, (void)var_differ;
+    for (int b = 0; b < REGIONS; b++) {
+        message("BENCHMARK", worldgen_region_name(b));
+        const int x = TOUR[b].x, z = TOUR[b].z;
+        const uint32_t made0 = game.world.chunks_made, a = clock_us();
+        world_stream(&game.world, x, z, SLOTS * SLOTS);
+        const uint32_t gen_us = clock_us() - a, made = game.world.chunks_made - made0;
+        far_update(&game.far, &game.world, x, z, FAR_ALL);     /* (not timed) */
+        int g = world_ground(&game.world, x, z);
+        if (g < SEA_LEVEL)
+            g = SEA_LEVEL;
+        game.player = start;
+        game.player.x = FIX(x) + FIX_ONE / 2, game.player.z = FIX(z) + FIX_ONE / 2;
+        game.player.y = FIX(g + 1);
+        uint32_t ms[4], worst = 0, sum = 0, vms[4], vsum = 0, vworst = 0;
+        unsigned vdiffer = 0;
+        int vsame = 1;
+        (void)vms, (void)vsum, (void)vworst, (void)vdiffer, (void)vsame;
+        for (int v = 0; v < 4; v++) {
+            if (isKeyPressed(KEY_NSPIRE_ESC)) {
+                finish("esc pressed");
+                return 0;
+            }
+            game.player.yaw = DEG(45 + 90 * v) & ANGLE_MASK;
+            game.player.pitch = DEG(-10);
+            const Camera cam = game_camera(&game);
+            render_world(fb, &game.world, &cam, 2, -1);
+            uint32_t t = clock_us();
+            for (int f = 0; f < FRAMES; f++)
+                render_world(fb, &game.world, &cam, 2, -1);
+            ms[v] = (clock_us() - t) / FRAMES;
+            sum += ms[v];
+            worst = ms[v] > worst ? ms[v] : worst;
+#ifdef BENCH_VARIANT
+            const uint32_t sum_game = picture_sum();
+            memcpy(fb_game, fb, sizeof fb_game);
+            rw_var(fb, &game.world, &cam, 2, -1);        /* the trial renderer, same view */
+            t = clock_us();
+            for (int f = 0; f < FRAMES; f++)
+                rw_var(fb, &game.world, &cam, 2, -1);
+            vms[v] = (clock_us() - t) / FRAMES;
+            vsum += vms[v];
+            vworst = vms[v] > vworst ? vms[v] : vworst;
+            if (BENCH_VARIANT[0] == '~')
+                vdiffer += pixels_differing();
+            else
+                vsame &= picture_sum() == sum_game;
+#endif
+            lcd_blit(fb, SCR_320x240_565);
+        }
+        tour_total += sum / 4;
+        tour_worst = worst > tour_worst ? worst : tour_worst;
+        const int here = worldgen_region(SEED, x, z);
+        glog_line(&glog, clock_ms(), "%s at %d %d (ground %d)%s: %u chunks in %u ms; "
+                  "drawing %u.%u %u.%u %u.%u %u.%u ms, average %u.%u",
+                  worldgen_region_name(b), x, z, g, here == b ? "" : "  NOT THIS BIOME",
+                  (unsigned)made, (unsigned)(gen_us / 1000),
+                  (unsigned)(ms[0] / 1000), (unsigned)(ms[0] % 1000 / 100),
+                  (unsigned)(ms[1] / 1000), (unsigned)(ms[1] % 1000 / 100),
+                  (unsigned)(ms[2] / 1000), (unsigned)(ms[2] % 1000 / 100),
+                  (unsigned)(ms[3] / 1000), (unsigned)(ms[3] % 1000 / 100),
+                  (unsigned)(sum / 4 / 1000), (unsigned)(sum / 4 % 1000 / 100));
+#ifdef BENCH_VARIANT
+        var_total += vsum / 4;
+        var_worst = vworst > var_worst ? vworst : var_worst;
+        var_differ += vdiffer;
+        glog_line(&glog, clock_ms(), "  %s: %u.%u %u.%u %u.%u %u.%u ms, average %u.%u%s",
+                  BENCH_VARIANT, MS(vms[0]), MS(vms[1]), MS(vms[2]), MS(vms[3]), MS(vsum / 4),
+                  vsame ? "" : "  PICTURES DIFFER");
+        if (BENCH_VARIANT[0] == '~')
+            glog_line(&glog, clock_ms(), "    %u px differ in the 4 views", vdiffer);
+#endif
+        glog_flush(&glog);
+    }
+    glog_line(&glog, clock_ms(), "biomes: average %u.%u ms drawing, worst view %u.%u ms",
+              (unsigned)(tour_total / REGIONS / 1000),
+              (unsigned)(tour_total / REGIONS % 1000 / 100), (unsigned)(tour_worst / 1000),
+              (unsigned)(tour_worst % 1000 / 100));
+#ifdef BENCH_VARIANT
+    glog_line(&glog, clock_ms(), "biomes, %s: average %u.%u ms drawing, worst view %u.%u ms",
+              BENCH_VARIANT, MS(var_total / REGIONS), MS(var_worst));
+    if (BENCH_VARIANT[0] == '~')
+        glog_line(&glog, clock_ms(), "biomes, %s: %u px differ in %d views (of %d px each)",
+                  BENCH_VARIANT, var_differ, 4 * REGIONS, SCREEN_W * SCREEN_H);
+#endif
+    glog_flush(&glog);
+
+    /* ---- since part C ---- */
+    World *w = &game.world;
+    const int sx = FLOOR(start.x), sz = FLOOR(start.z);
+
+    /* chunks a frame's share at a time, as when walking: back from the coast to the spawn.
+     * Since 1e a frame makes half a chunk, or a whole one within 64 blocks of the player
+     * (here the first 81, as the window is moved a long way at once) */
+    /* the far land back at the spawn, a frame's share at a time, as the game makes it */
+    message("BENCHMARK", "FAR LAND");
+    {
+        unsigned frames = 0;
+        uint32_t worst = 0;
+        uint64_t all = 0;
+        for (;;) {
+            const uint32_t a = clock_us();
+            const int made = far_update(&game.far, &game.world, sx, sz, FAR_BUDGET);
+            const uint32_t us = clock_us() - a;
+            if (!made)
+                break;
+            frames++, all += us, worst = us > worst ? us : worst;
+        }
+        glog_line(&glog, clock_ms(), "far land a frame's share (budget %d) at a time, back at "
+                  "the spawn: %u frames, average %u.%u ms, worst %u.%u ms", FAR_BUDGET, frames,
+                  MS(frames ? (uint32_t)(all / frames) : 0), MS(worst));
+    }
+    message("BENCHMARK", "CHUNKS ONE AT A TIME");
+    {
+        uint32_t whole = 0, halves = 0, worst_whole = 0, worst_half = 0;
+        uint64_t t_whole = 0, t_half = 0;
+        for (;;) {
+            const uint32_t made0 = w->chunks_made;
+            const int busy0 = world_stream_busy(w);
+            const uint32_t a = clock_us();
+            world_stream(w, sx, sz, 1);
+            const uint32_t us = clock_us() - a;
+            const int busy = world_stream_busy(w);
+            if (w->chunks_made == made0 && !busy)
+                break;
+            if (busy0 || busy)
+                halves++, t_half += us, worst_half = us > worst_half ? us : worst_half;
+            else
+                whole++, t_whole += us, worst_whole = us > worst_whole ? us : worst_whole;
+            if (esc()) {
+                finish("esc pressed");
+                return 0;
+            }
+        }
+        glog_line(&glog, clock_ms(), "chunks one at a time: %u whole (near), average %u.%u ms, "
+                  "worst %u.%u ms; %u halves (%u chunks), average %u.%u ms, worst %u.%u ms",
+                  (unsigned)whole, MS(whole ? (uint32_t)(t_whole / whole) : 0), MS(worst_whole),
+                  (unsigned)halves, (unsigned)(halves / 2),
+                  MS(halves ? (uint32_t)(t_half / halves) : 0), MS(worst_half));
+    }
+
+    /* night: a light change (all 12 bands at once), then views with the stars out */
+    /* the far land's share of drawing, in this same build: the spawn views drawn without
+     * it, with only its look for the sky, and whole */
+    message("BENCHMARK", "FAR LAND'S SHARE");
+    {
+        uint32_t t[4] = {0};
+        /* the maps whole: the finest one reads the chunks made since */
+        far_update(&game.far, &game.world, FLOOR(start.x), FLOOR(start.z), FAR_ALL);
+        for (int v = 0; v < NVIEWS && !esc(); v++) {
+            const Camera c = look(start.x, start.y + FIX(VIEWS[v].up), start.z, VIEWS[v].yaw,
+                                  VIEWS[v].pitch);
+            uint32_t us[4];
+            for (int part = 0; part < 4; part++) {
+                render_set_far(part == 0 ? 0 : &game.far);
+                render_far_part = part == 3 ? 0 : part;
+                us[part] = time_view(&c, 2, 0, 0);
+                t[part] += us[part];
+            }
+            glog_line(&glog, clock_ms(), "  far land's share, %s facing %d, %d: without %u.%u, "
+                      "sky look only %u.%u, walked %u.%u, whole %u.%u ms",
+                      VIEWS[v].up ? "18 up," : "spawn,", VIEWS[v].yaw, VIEWS[v].pitch, MS(us[0]),
+                      MS(us[1]), MS(us[2]), MS(us[3]));
+        }
+        render_far_part = 0;
+        render_set_far(&game.far);
+        glog_line(&glog, clock_ms(), "far land's share at the spawn: without %u.%u, sky look "
+                  "only %u.%u, walked %u.%u, whole %u.%u ms", MS(t[0] / NVIEWS),
+                  MS(t[1] / NVIEWS), MS(t[2] / NVIEWS), MS(t[3] / NVIEWS));
+        glog_flush(&glog);
+    }
+    /* sharpening a still picture (main_game_nspire.c): a ray per pixel in 8 parts, a part
+     * a frame; each part should cost no more than an ordinary frame */
+    message("BENCHMARK", "SHARPENING");
+    {
+        uint32_t worst = 0, sum = 0, whole_sum = 0;
+        for (int v = 0; v < NVIEWS && !esc(); v++) {
+            const Camera c = look(start.x, start.y + FIX(VIEWS[v].up), start.z, VIEWS[v].yaw,
+                                  VIEWS[v].pitch);
+            render_world(fb, &game.world, &c, 2, -1);
+            uint32_t part_us[8], all = 0, vw = 0;
+            for (int p = 0; p < 8; p++) {
+                const uint32_t a = clock_us();
+                render_world_part(fb, &game.world, &c, 1, -1, p, 8);
+                part_us[p] = clock_us() - a;
+                all += part_us[p];
+                vw = part_us[p] > vw ? part_us[p] : vw;
+            }
+            lcd_blit(fb, SCR_320x240_565);
+            sum += all, whole_sum += all;
+            worst = vw > worst ? vw : worst;
+            glog_line(&glog, clock_ms(), "  sharpening, %s facing %d, %d: 8 parts %u.%u ms in all, "
+                      "the slowest %u.%u ms (%u.%u %u.%u %u.%u %u.%u %u.%u %u.%u %u.%u %u.%u)",
+                      VIEWS[v].up ? "18 up," : "spawn,", VIEWS[v].yaw, VIEWS[v].pitch, MS(all), MS(vw),
+                      MS(part_us[0]), MS(part_us[1]), MS(part_us[2]), MS(part_us[3]), MS(part_us[4]),
+                      MS(part_us[5]), MS(part_us[6]), MS(part_us[7]));
+        }
+        (void)whole_sum;
+        /* a sharp picture shown again with the animals and the HUD over it (each frame an
+         * animal moves in view while the player stands still) */
+        {
+            static uint16_t sharp[SCREEN_W * SCREEN_H];
+            memcpy(sharp, fb, sizeof sharp);
+            const uint32_t a = clock_us();
+            for (int f = 0; f < 20; f++)
+                game_draw_over(&game, fb, sharp, 1);
+            glog_line(&glog, clock_ms(), "  a sharp picture shown again, animals and HUD over it: "
+                      "%u.%u ms", MS((clock_us() - a) / 20));
+        }
+        glog_line(&glog, clock_ms(), "sharpening at the spawn: 8 parts %u.%u ms in all on average, "
+                  "a part %u.%u ms on average, the slowest part %u.%u ms", MS(sum / NVIEWS),
+                  MS(sum / NVIEWS / 8), MS(worst));
+        glog_flush(&glog);
+    }
+    message("BENCHMARK", "NIGHT");
+    {
+        const uint32_t midnight = (NIGHT_MS + DAWN_MS) / 2;
+        uint32_t a = clock_us();
+        render_set_day(day_light(midnight, RENDER_LIGHTS), day_sun(midnight), 1);
+        render_day_now();
+        const uint32_t relight = clock_us() - a;
+        Camera c = look(start.x, start.y, start.z, 45, -9);
+        const uint32_t n1 = time_view(&c, 2, 0, 0);
+        c = look(start.x, start.y, start.z, 277, 10);
+        const uint32_t n2 = time_view(&c, 2, 0, 0);
+        a = clock_us();
+        render_set_day(RENDER_LIGHTS - 1, 0, 0);
+        render_day_now();
+        const uint32_t back = clock_us() - a;
+        glog_line(&glog, clock_ms(), "night: light change %u ms (back to day %u ms); spawn facing 45 "
+                  "down 9: %u.%u ms; facing 277 up 10, stars: %u.%u ms", (unsigned)(relight / 1000),
+                  (unsigned)(back / 1000), MS(n1), MS(n2));
+    }
+
+    /* full detail: a ray a pixel */
+    message("BENCHMARK", "FULL DETAIL");
+    {
+        static const int fv[3][2] = {{45, -9}, {277, 0}, {225, -12}};
+        uint32_t us[3];
+        for (int v = 0; v < 3; v++) {
+            const Camera c = look(start.x, start.y, start.z, fv[v][0], fv[v][1]);
+            us[v] = time_view(&c, 1, 0, 0);
+        }
+        glog_line(&glog, clock_ms(), "full detail at the spawn: facing 45 down 9 %u.%u ms, facing 277 "
+                  "level %u.%u ms, facing 225 down 12 %u.%u ms", MS(us[0]), MS(us[1]), MS(us[2]));
+    }
+    if (esc()) {
+        finish("esc pressed");
+        return 0;
+    }
+
+    /* a cave: the nearest roomy one to the spawn (4 blocks of air, rock well above) */
+    message("BENCHMARK", "A CAVE");
+    {
+        int cx = 0, cy = -1, cz = 0;
+        for (int r = 0; r < 100 && cy < 0; r++)
+            for (int x = sx - r; x <= sx + r && cy < 0; x++)
+                for (int z = sz - r; z <= sz + r && cy < 0; z++) {
+                    if (x != sx - r && x != sx + r && z != sz - r && z != sz + r)
+                        continue;
+                    const int gr = world_ground(w, x, z);
+                    for (int y = 3; y < gr - 8; y++)
+                        if (block_solid(world_get(w, x, y - 1, z)) && world_get(w, x, y, z) == B_AIR &&
+                            world_get(w, x, y + 3, z) == B_AIR && world_get(w, x + 3, y + 1, z) == B_AIR &&
+                            world_get(w, x, y + 1, z + 3) == B_AIR) {
+                            cx = x, cy = y, cz = z;
+                            break;
+                        }
+                }
+        if (cy < 0) {
+            glog_line(&glog, clock_ms(), "cave: none found near the spawn");
+        } else {
+            Camera c = look(FIX(cx) + FIX_ONE / 2, FIX(cy), FIX(cz) + FIX_ONE / 2, 30, -5);
+            const uint32_t a = time_view(&c, 2, 0, 0);
+            c = look(FIX(cx) + FIX_ONE / 2, FIX(cy), FIX(cz) + FIX_ONE / 2, 210, -5);
+            const uint32_t b = time_view(&c, 2, 0, 0);
+            glog_line(&glog, clock_ms(), "cave at %d %d %d: facing 30 %u.%u ms, facing 210 %u.%u ms",
+                      cx, cy, cz, MS(a), MS(b));
+        }
+    }
+
+    /* under water: the nearest sea at least 4 deep, the eye 2 under the top */
+    message("BENCHMARK", "UNDER WATER");
+    {
+        int wx = 0, wz = 0, found = 0;
+        for (int r = 0; r < 100 && !found; r++)
+            for (int x = sx - r; x <= sx + r && !found; x++)
+                for (int z = sz - r; z <= sz + r && !found; z++)
+                    if ((x == sx - r || x == sx + r || z == sz - r || z == sz + r) &&
+                        world_get(w, x, SEA_LEVEL - 1, z) == B_WATER &&
+                        world_get(w, x, SEA_LEVEL - 4, z) == B_WATER)
+                        wx = x, wz = z, found = 1;
+        if (!found) {
+            glog_line(&glog, clock_ms(), "under water: no sea found near the spawn");
+        } else {
+            const fix ey = FIX(SEA_LEVEL - 2) - P_EYE;
+            Camera c = look(FIX(wx) + FIX_ONE / 2, ey, FIX(wz) + FIX_ONE / 2, 45, -10);
+            const uint32_t a = time_view(&c, 2, 0, 0);
+            c = look(FIX(wx) + FIX_ONE / 2, ey, FIX(wz) + FIX_ONE / 2, 225, 0);
+            const uint32_t b = time_view(&c, 2, 0, 0);
+            glog_line(&glog, clock_ms(), "under water at %d %d: facing 45 down 10 %u.%u ms, facing 225 "
+                      "level %u.%u ms", wx, wz, MS(a), MS(b));
+        }
+    }
+
+    /* six animals 3-10 blocks ahead, against the same view without them */
+    message("BENCHMARK", "STANDING STILL");
+    /* part 3: the game's loop for 3 s with no keys, as main_game_nspire.c runs it: a frame
+     * whose picture would be the one on the screen naps instead (clock_nap: the first try,
+     * with msleep, never finished). Once with the animals about, once with none (nothing
+     * moves but the sun). */
+    for (int calm = 0; calm < 2; calm++) {
+        Input none = {0};               /* where the biome tour ended: its world all made */
+        game.player.yaw = DEG(45), game.player.pitch = -DEG(9);
+        const int was_off = game.clock_off;
+        const uint32_t day_was = game.day_ms;
+        game.clock_off = 0;
+        int settle = 0;                 /* first let the window round the player fill in, */
+        for (int quiet = 0; settle < 3000 && quiet < 30; settle++) {   /* and the player land */
+            const uint32_t made = game.world.chunks_made;
+            const fix y = game.player.y;
+            game_update(&game, &none, 30);
+            quiet = game.world.chunks_made == made && game.player.y == y ? quiet + 1 : 0;
+        }
+        uint32_t shown = 0, busy = 0, t = clock_us(), step = 0;
+        int have = 0, draw_ms = 30, frames = 0, drawn = 0, dt = 30;
+        const uint32_t t0 = t;
+        unsigned halts0;
+        uint32_t napped0;
+        clock_nap_counts(&halts0, &napped0);
+        while (clock_us() - t0 < 3000000u && !esc()) {
+            if (calm)
+                for (int i = 0; i < ANIMALS_MAX; i++)
+                    game.animals.a[i].alive = 0;
+            game_update(&game, &none, dt);
+            const uint32_t a = clock_us(), key = game_picture_key(&game, 2);
+            if (have && key == shown) {
+                clock_nap((uint32_t)draw_ms * 1000u);
+            } else {
+                game_draw(&game, fb, 2);
+                lcd_blit(fb, SCR_320x240_565);
+                shown = key, have = 1, drawn++;
+                draw_ms = clampi((int)((clock_us() - a) / 1000u), 1, 100);
+                busy += clock_us() - a;
+            }
+            frames++;
+            const uint32_t now = clock_us();
+            step += now - t, t = now;
+            dt = clampi((int)(step / 1000u), 1, 250), step -= (uint32_t)dt * 1000u;
+        }
+        const uint32_t all = clock_us() - t0;
+        unsigned halts;
+        uint32_t napped;
+        clock_nap_counts(&halts, &napped);
+        glog_line(&glog, clock_ms(), "standing still (part 3), %s (after %d updates for the "
+                  "world): %d frames in %u ms, %d drawn, %d left as they were; drawing busy %u%% "
+                  "of the time, halted %u%% (%u halts)", calm ? "no animals" : "animals about",
+                  settle, frames, (unsigned)(all / 1000u), drawn, frames - drawn,
+                  (unsigned)(busy / (all / 100u)), (unsigned)((napped - napped0) / (all / 100u)),
+                  halts - halts0);
+        game.clock_off = was_off, game.day_ms = day_was;     /* as the later views expect */
+        if (esc())
+            break;
+    }
+    glog_flush(&glog);
+
+    message("BENCHMARK", "ANIMALS");
+    {
+        const Camera c = look(start.x, start.y, start.z, 45, -9);
+        const uint32_t none = time_view(&c, 2, 0, 0);
+        animals_reset(&game.animals, 1);
+        /* the whole picture, from the eyes and from behind you, and the cracks of a block */
+        {
+            const Player kept = game.player;
+            uint32_t us[4];
+            int drawn = 0;
+            game.player = start, game.view = CAM_EYES;
+            game.player.pitch = -DEG(30);
+            for (int k = 0; k < 4; k++) {
+                game.view = k == 1 ? CAM_BEHIND : CAM_EYES, game.view_out = game.view_over = FIX_ONE;
+                game_update(&game, &(Input){0}, 1);
+                const uint32_t a = clock_us();
+                for (int f = 0; f < 10; f++) {
+                    if (k == 3) {
+                        const Camera e = game_camera(&game);
+                        render_set_crack(game.target.x, game.target.y, game.target.z, CRACK_STAGES);
+                        render_boxes_over(fb, w, &e);
+                    } else if (k == 2) {
+                        const Camera e = game_camera(&game);
+                        render_boxes_over(fb, w, &e);
+                    } else {
+                        game_draw(&game, fb, 2);
+                    }
+                }
+                us[k] = (clock_us() - a) / 10;
+                drawn = k == 1 ? render_boxes_drawn : drawn;
+            }
+            glog_line(&glog, clock_ms(), "seen from outside: the picture from the eyes %u.%u ms, from behind "
+                      "%u.%u ms (%d boxes); a block's cracks %u.%u ms", MS(us[0]), MS(us[1]),
+                      drawn, MS(us[3] - us[2]));
+            game.view = CAM_EYES, game.view_out = 0;
+            game.player = kept;
+        }
+        const fix fx = fsin(game.player.yaw), fz = fcos(game.player.yaw);
+        for (int k = 0; k < ANIMALS_MAX; k++) {
+            const int across = (k % 3) - 1, ahead = 3 + k * 7 / 5;
+            const fix x = start.x + fz * across * 2 + fx * ahead;
+            const fix z = start.z - fx * across * 2 + fz * ahead;
+            int y = FLOOR(start.y) + 1;
+            while (y < WORLD_H - 2 && block_solid(world_get(w, FLOOR(x), y, FLOOR(z))))
+                y++;
+            while (y > 1 && !block_solid(world_get(w, FLOOR(x), y - 1, FLOOR(z))))
+                y--;
+            static const uint8_t KIND[] = {A_COW, A_PIG, A_SHEEP, A_CHICKEN, A_TUMBLER, A_SHELLBACK};
+            animals_put(&game.animals, KIND[k % 6], x, FIX(y), z, game.player.yaw + DEG(60 * k));
+        }
+        static RBox boxes[ANIMALS_MAX * ANIMAL_BOXES];
+        const int nb = animals_boxes(&game.animals, boxes, ANIMALS_MAX * ANIMAL_BOXES);
+        const uint32_t with = time_view(&c, 2, boxes, nb);
+        glog_line(&glog, clock_ms(), "animals: spawn facing 45 down 9, none %u.%u ms, 6 close %u.%u ms "
+                  "(%d boxes drawn)", MS(none), MS(with), render_boxes_drawn);
+        animals_reset(&game.animals, 1);
+    }
+    glog_flush(&glog);
+    if (esc()) {
+        finish("esc pressed");
+        return 0;
+    }
+
+    /* the Hollow: the trip (the window made again there, the cave table relit), two views */
+    message("BENCHMARK", "THE HOLLOW");
+    {
+        game.player = start;
+        const uint32_t a = clock_us();
+        game_travel(&game);
+        const uint32_t trip = clock_us() - a;
+        const Player at = game.player;
+        Camera c = game_camera(&game);
+        uint32_t first = clock_us();       /* builds the cave table if it isn't (1c) */
+        render_world(fb, &game.world, &c, 2, -1);
+        first = clock_us() - first;
+        c = look(at.x, at.y, at.z, 30, -5);
+        const uint32_t v1 = time_view(&c, 2, 0, 0);
+        c = look(at.x, at.y, at.z, 200, -8);
+        const uint32_t v2 = time_view(&c, 2, 0, 0);
+        glog_line(&glog, clock_ms(), "the Hollow: trip %u ms, first frame there %u ms; at %d %d %d "
+                  "facing 30 %u.%u ms, facing 200 %u.%u ms", (unsigned)(trip / 1000),
+                  (unsigned)(first / 1000), FLOOR(at.x), FLOOR(at.y), FLOOR(at.z), MS(v1), MS(v2));
+    }
+    /* ---- ponds: the slowest views of the first game after the plan (2026-12-21, world
+     * 605544043) and a quick one ---- */
+    if (!esc()) {
+        message("BENCHMARK", "PONDS");
+        game_free(&game);
+        if (game_init(&game, 605544043u, MODE_CREATIVE)) {
+            finish("not enough memory for the pond world");
+            return 1;
+        }
+        game.clock_off = 1;
+        world_stream(&game.world, 42, 52, SLOTS * SLOTS);
+        far_update(&game.far, &game.world, 42, 52, FAR_ALL);
+        render_set_far(&game.far);
+        static const struct { int x, y, z, yaw, pitch; } POND[] = {
+            {44, 32, 57, 169, -32}, {44, 30, 52, 177, -27}, {44, 28, 48, 158, -8},
+            {44, 27, 44, 178, -12}, {41, 34, 70, 112, 4},
+        };
+        uint32_t total[NRENDERERS] = {0};
+        unsigned differ = 0;
+        for (int v = 0; v < (int)(sizeof POND / sizeof POND[0]) && !esc(); v++) {
+            const Camera c = look(FIX(POND[v].x) + FIX_ONE / 2,
+                                  FIX(POND[v].y) + FIX_ONE / 2 - P_EYE,
+                                  FIX(POND[v].z) + FIX_ONE / 2, POND[v].yaw, POND[v].pitch);
+            uint32_t us[NRENDERERS];
+            for (int k = 0; k < NRENDERERS; k++) {
+                RENDERERS[k].draw(fb, &game.world, &c, 2, -1);
+                const uint32_t a = clock_us();
+                for (int f = 0; f < FRAMES; f++)
+                    RENDERERS[k].draw(fb, &game.world, &c, 2, -1);
+                us[k] = (clock_us() - a) / FRAMES;
+                total[k] += us[k];
+                if (k == 0)
+                    memcpy(fb_game, fb, sizeof fb_game);
+                else
+                    differ += pixels_differing();
+                lcd_blit(fb, SCR_320x240_565);
+            }
+            glog_line(&glog, clock_ms(), "pond view %d at %d %d %d facing %d up %d: game %u.%u ms"
+#ifdef BENCH_VARIANT
+                      ", %s %u.%u ms", v + 1, POND[v].x, POND[v].y, POND[v].z, POND[v].yaw,
+                      POND[v].pitch, MS(us[0]), BENCH_VARIANT, MS(us[NRENDERERS - 1]));
+#else
+                      , v + 1, POND[v].x, POND[v].y, POND[v].z, POND[v].yaw, POND[v].pitch,
+                      MS(us[0]));
+#endif
+        }
+        const int n = (int)(sizeof POND / sizeof POND[0]);
+        glog_line(&glog, clock_ms(), "ponds: game average %u.%u ms"
+#ifdef BENCH_VARIANT
+                  ", %s %u.%u ms; %u px differ", MS(total[0] / n), BENCH_VARIANT,
+                  MS(total[NRENDERERS - 1] / n), differ);
+#else
+                  , MS(total[0] / n));
+#endif
+        glog_flush(&glog);
+    }
+    speed_check("at the end");
+    onchip_end();
+    onchip_check("at the end");
+    finish("done");
+    return 0;
+}

@@ -1,0 +1,720 @@
+#include "village.h"
+#include "worldgen.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define SIDE (1 << VILLAGE_LOG)
+#define SHARE (1 << VILLAGE_CELL)
+#define UNEVEN_MOST 17                    /* no village where the ground goes up and down this much */
+
+static uint32_t vhash(uint32_t a, uint32_t b, uint32_t c)
+{
+    uint32_t h = a * 0x9E3779B1u ^ b * 0x85EBCA77u ^ c * 0xC2B2AE3Du;
+    h ^= h >> 15, h *= 0x2C1B3C6Du, h ^= h >> 12, h *= 0x297A2D39u, h ^= h >> 15;
+    return h;
+}
+
+/* ---- areas kept as they are (worldgen.h) ---- */
+
+typedef struct { int16_t x, z; } Area;
+static Area *kept;
+static int n_kept, cap_kept;
+unsigned village_age;
+
+static int is_kept(int ax, int az)
+{
+    for (int i = 0; i < n_kept; i++)
+        if (kept[i].x == ax && kept[i].z == az)
+            return 1;
+    return 0;
+}
+
+int worldgen_keep_land(int ax, int az)
+{
+    if (is_kept(ax, az))
+        return 0;
+    if (n_kept == cap_kept) {
+        const int cap = cap_kept ? 2 * cap_kept : 32;
+        Area *a = realloc(kept, (size_t)cap * sizeof *a);
+        if (!a)
+            return -1;
+        kept = a, cap_kept = cap;
+    }
+    kept[n_kept].x = (int16_t)ax, kept[n_kept].z = (int16_t)az, n_kept++;
+    village_age++;
+    return 0;
+}
+
+void worldgen_free_land(void)
+{
+    free(kept);
+    kept = 0, n_kept = cap_kept = 0;
+    village_age++;
+}
+
+int worldgen_kept_land(void) { return n_kept; }
+void worldgen_kept_area(int i, int *ax, int *az) { *ax = kept[i].x, *az = kept[i].z; }
+
+/* ---- where, and what of ---- */
+
+typedef struct {
+    uint8_t wall, wall_2;                 /* what most houses' walls are of, and the others' */
+    uint8_t base, post, roof, floor, path, leaf;
+    uint8_t flat;                         /* flat roofs with a parapet, not pitched ones */
+} Style;
+enum { S_MEADOW, S_AUTUMN, S_COLD, S_PALE, S_DRY, S_SAVANNA, S_RAIN, S_HIGH, STYLES };
+static const Style STYLE[STYLES] = {
+    [S_MEADOW] = {B_PLASTER, B_PLANKS, B_COBBLE, B_LOG, B_PLANKS, B_PLANKS, B_PATH, B_LEAVES, 0},
+    [S_AUTUMN] = {B_PLANKS, B_PLASTER, B_COBBLE, B_LOG, B_DARK_PLANKS, B_PLANKS, B_PATH, B_AMBER_LEAVES, 0},
+    [S_COLD] = {B_PLANKS, B_COBBLE, B_COBBLE, B_LOG, B_DARK_PLANKS, B_DARK_PLANKS, B_PATH, B_NEEDLES, 0},
+    [S_PALE] = {B_PLASTER, B_CHALK, B_COBBLE, B_PALE_LOG, B_DARK_PLANKS, B_PLANKS, B_PATH, B_PALE_LEAVES, 0},
+    [S_DRY] = {B_SANDSTONE, B_CREAM_ROCK, B_SANDSTONE, B_SANDSTONE, B_SANDSTONE, B_CREAM_ROCK, B_SANDSTONE, 0, 1},
+    [S_SAVANNA] = {B_SAVANNA_PLANKS, B_PLASTER, B_COBBLE, B_SAVANNA_LOG, B_SAVANNA_PLANKS, B_PLANKS, B_PATH, B_SAVANNA_LEAVES, 0},
+    [S_RAIN] = {B_PLANKS, B_PLASTER, B_MOSSY_BRICKS, B_RAIN_LOG, B_PLANKS, B_PLANKS, B_PATH, B_RAIN_LEAVES, 0},
+    [S_HIGH] = {B_COBBLE, B_PLANKS, B_COBBLE, B_LOG, B_DARK_PLANKS, B_DARK_PLANKS, B_PATH, B_NEEDLES, 0},
+};
+
+static int style_of(int region)
+{
+    switch (region) {
+    case REGION_AUTUMN: return S_AUTUMN;
+    case REGION_COLD: return S_COLD;
+    case REGION_PALE_WOODS: return S_PALE;
+    case REGION_DRY: case REGION_CANYON: return S_DRY;
+    case REGION_SAVANNA: return S_SAVANNA;
+    case REGION_RAINFOREST: return S_RAIN;
+    case REGION_HIGHLANDS: return S_HIGH;
+    default: return S_MEADOW;
+    }
+}
+
+/* How much area (ax, az) would have to be cut and filled for a village: how far its ground
+ * goes up and down, water counting more; `limit` or over if it is that much or no place for
+ * one at all. Its middle height in *y. */
+static int unevenness(uint32_t seed, int ax, int az, int limit, int *y, int *region)
+{
+    static const int8_t at[5] = {2, 0, 4, 1, 3};       /* the middle and the corners first */
+    int least = WORLD_H, most = 0, sum = 0, much = 0;
+    for (int i = 0; i < 5; i++)
+        for (int k = 0; k < 5; k++) {
+            int r;
+            const int h = worldgen_land(seed, ax * SIDE + 1 + at[i] * 15, az * SIDE + 1 + at[k] * 15, &r);
+            least = h < least ? h : least, most = h > most ? h : most, sum += h;
+            if (i + k == 0)
+                *region = r;
+            much = most - least + (least < SEA_LEVEL ? 2 * (SEA_LEVEL - least) : 0);
+            if (r == REGION_MARSH || most > SNOW_LINE + 2 || much >= limit)
+                return limit;
+        }
+    *y = clampi((sum + 12) / 25, SEA_LEVEL + 2, SNOW_LINE - 5);
+    return much;
+}
+
+static void lay_out(Village *v, uint32_t seed, int ax, int az)
+{
+    v->x0 = ax * SIDE, v->z0 = az * SIDE;
+    v->h = vhash(seed + 401, (uint32_t)ax, (uint32_t)az);
+    v->style = style_of(v->region);
+    v->turn = (int)(v->h & 7);
+    static const uint8_t kinds[VILLAGE_PLOTS] = {PLOT_STORE, PLOT_FORGE, PLOT_FIELD, PLOT_FIELD, PLOT_YARD, PLOT_YARD,
+                                                 PLOT_LIBRARY, PLOT_TOWER, PLOT_HOME, PLOT_HOME, PLOT_HOME, PLOT_HOME};
+    memcpy(v->kind, kinds, sizeof kinds);
+    for (int i = VILLAGE_PLOTS - 1; i > 0; i--) {      /* shuffled */
+        const int k = (int)(vhash(v->h, 17, (uint32_t)i) % (uint32_t)(i + 1));
+        const uint8_t t = v->kind[i];
+        v->kind[i] = v->kind[k], v->kind[k] = t;
+    }
+}
+
+const Village *village_in_area(uint32_t seed, int ax, int az)
+{
+    /* each share's village, once found, is kept: 8 x 8 shares, the far land's reach and more */
+    static struct { Village v; uint32_t seed; unsigned age; int cx, cz, has, known; } seen[8][8];
+    const int cx = ax >> VILLAGE_CELL, cz = az >> VILLAGE_CELL;
+    __typeof__(&seen[0][0]) e = &seen[cx & 7][cz & 7];
+    if (!e->known || e->cx != cx || e->cz != cz || e->seed != seed || e->age != village_age) {
+        e->known = 1, e->cx = cx, e->cz = cz, e->seed = seed, e->age = village_age, e->has = 0;
+        const uint32_t q = vhash(seed + 400, (uint32_t)cx, (uint32_t)cz);
+        int best = UNEVEN_MOST;
+        for (uint32_t i = 0; i < SHARE * SHARE; i++) {     /* the levellest of its areas, more or less */
+            const uint32_t k = (q + i * (2 * (q >> 8 & 7) + 1)) % (SHARE * SHARE);
+            const int x = cx * SHARE + (int)(k % SHARE), z = cz * SHARE + (int)(k / SHARE);
+            const int extra = (int)(vhash(q, k, 5) % 5);
+            int y = 0, region = 0;
+            if (best <= extra || is_kept(x, z))
+                continue;
+            const int much = unevenness(seed, x, z, best - extra, &y, &region) + extra;
+            if (much < best) {
+                best = much, e->has = 1, e->v.y = y, e->v.region = region;
+                lay_out(&e->v, seed, x, z);
+            }
+        }
+    }
+    return e->has && e->v.x0 == ax * SIDE && e->v.z0 == az * SIDE ? &e->v : 0;
+}
+
+const Village *village_near(uint32_t seed, int x, int z, const Village *not)
+{
+    const Village *best = 0;
+    int32_t best_d = 0;
+    const int cx = x >> (VILLAGE_LOG + VILLAGE_CELL), cz = z >> (VILLAGE_LOG + VILLAGE_CELL);
+    for (int i = -1; i <= 1; i++)
+        for (int k = -1; k <= 1; k++)
+            for (int a = 0; a < SHARE * SHARE; a++) {
+                const Village *v = village_in_area(seed, (cx + i) * SHARE + a % SHARE, (cz + k) * SHARE + a / SHARE);
+                if (!v || v == not)
+                    continue;
+                const int32_t dx = v->x0 + SIDE / 2 - x, dz = v->z0 + SIDE / 2 - z, d = dx * dx + dz * dz;
+                if (!best || d < best_d)
+                    best = v, best_d = d;
+            }
+    return best;
+}
+
+int village_ground(const Village *v, int x, int z, int h)
+{
+    const int u = x - v->x0, w = z - v->z0;
+    int d = 0;                            /* how far outside the level part */
+    d = VILLAGE_FROM - u > d ? VILLAGE_FROM - u : d, d = u - VILLAGE_TO > d ? u - VILLAGE_TO : d;
+    d = VILLAGE_FROM - w > d ? VILLAGE_FROM - w : d, d = w - VILLAGE_TO > d ? w - VILLAGE_TO : d;
+    return d >= VILLAGE_FROM ? h : (h * d + v->y * (VILLAGE_FROM - d) + VILLAGE_FROM / 2) / VILLAGE_FROM;
+}
+
+/* ---- the plan: in (u, w), 0 .. 63 each way, turned and mirrored by v->turn ---- */
+
+static void plan_to_world(const Village *v, int u, int w, int *x, int *z)
+{
+    const int a = v->turn & 2 ? SIDE - 1 - u : u, b = v->turn & 4 ? SIDE - 1 - w : w;
+    *x = v->x0 + (v->turn & 1 ? b : a), *z = v->z0 + (v->turn & 1 ? a : b);
+}
+
+static void world_to_plan(const Village *v, int x, int z, int *u, int *w)
+{
+    const int a = v->turn & 1 ? z - v->z0 : x - v->x0, b = v->turn & 1 ? x - v->x0 : z - v->z0;
+    *u = v->turn & 2 ? SIDE - 1 - a : a, *w = v->turn & 4 ? SIDE - 1 - b : b;
+}
+
+#define MID 32
+#define PLOT 7                            /* a plot: 7 wide along the street, 7 deep */
+/* each plot's front corner, and which way is in from the street (0: -w, 1: +w, 2: -u, 3: +u) */
+static const uint8_t PLOTS[VILLAGE_PLOTS][3] = {
+    {9, 29, 0}, {19, 29, 0}, {39, 29, 0}, {49, 29, 0}, {9, 35, 1}, {19, 35, 1}, {39, 35, 1}, {49, 35, 1},
+    {29, 10, 2}, {29, 48, 2}, {35, 10, 3}, {35, 48, 3},
+};
+
+/* du along the street, dv in from the front, of plot i to the plan */
+static void plot_to_plan(int i, int du, int dv, int *u, int *w)
+{
+    const int way = PLOTS[i][2];
+    *u = PLOTS[i][0] + (way < 2 ? du : way == 2 ? -dv : dv);
+    *w = PLOTS[i][1] + (way >= 2 ? du : way == 0 ? -dv : dv);
+}
+
+/* the plot (u, w) is on, and where in it; -1 none */
+static int plan_plot(int u, int w, int *du, int *dv)
+{
+    for (int i = 0; i < VILLAGE_PLOTS; i++) {
+        const int a = u - PLOTS[i][0], b = w - PLOTS[i][1], way = PLOTS[i][2];
+        *du = way < 2 ? a : b, *dv = way == 0 ? -b : way == 1 ? b : way == 2 ? -a : a;
+        if ((unsigned)*du < PLOT && (unsigned)*dv < PLOT)
+            return i;
+    }
+    return -1;
+}
+
+/* a plot's house: how wide and deep, how far in from the plot's corner, and its roof */
+enum { ROOF_ALONG, ROOF_FRONT, ROOF_HIP, ROOF_FLAT, ROOF_TOWER };  /* gables at the sides, at the front, none */
+typedef struct { int wide, deep, in, roof; } House;
+#define TOWER_H 9
+
+static House house_of(const Village *v, int i)
+{
+    const uint32_t q = vhash(v->h, 31, (uint32_t)i);
+    House p = {PLOT, PLOT, 0, ROOF_ALONG};
+    if (v->kind[i] == PLOT_HOME) {
+        p.wide = q % 3 == 0 ? 5 : 7, p.deep = q / 3 % 2 ? 5 : 7;
+        const int k = (int)(q / 6 % 4);
+        p.roof = k == 0 ? ROOF_HIP : k == 1 ? ROOF_FRONT : ROOF_ALONG;
+    } else if (v->kind[i] == PLOT_LIBRARY) {
+        p.roof = ROOF_FRONT;
+    }
+    if (STYLE[v->style].flat)
+        p.roof = ROOF_FLAT;
+    if (v->kind[i] == PLOT_TOWER)
+        p.wide = p.deep = 5, p.roof = ROOF_TOWER;
+    p.in = (PLOT - p.wide) / 2;
+    return p;
+}
+
+/* How high the roof is over (du, dv) of the plot (its eaves reach one block out all round):
+ * 0 no roof there. */
+static int roof_at(int kind, const House *p, int du, int dv)
+{
+    const int u = du - p->in, a = u < p->wide - 1 - u ? u : p->wide - 1 - u;
+    const int b = dv < p->deep - 1 - dv ? dv : p->deep - 1 - dv;
+    const int out = p->roof < ROOF_FLAT ? -1 : 0;
+    if (a < out || b < out)
+        return 0;
+    if (kind == PLOT_STORE && dv < 0)
+        return 0;                         /* (its awning is there) */
+    switch (p->roof) {
+    case ROOF_ALONG: return 4 + b;
+    case ROOF_FRONT: return 4 + a;
+    case ROOF_HIP: return 4 + (a < b ? a : b);
+    case ROOF_FLAT: return 4;
+    default: return TOWER_H;
+    }
+}
+
+/* is (u, w) a street or the square? Their edges are worn: a block of grass here, one of path
+ * there */
+static int plan_path(const Village *v, int u, int w)
+{
+    const int a = abs(u - MID), b = abs(w - MID);
+    if (a <= 5 && b <= 5)
+        return a + b <= 8;                /* the square, its corners cut */
+    for (int i = 0; i < VILLAGE_PLOTS; i++) {      /* a step from each door to the street */
+        int pu, pw;
+        plot_to_plan(i, PLOT / 2, -1, &pu, &pw);
+        if (pu == u && pw == w)
+            return 1;
+    }
+    if (a > 2 && b > 2)
+        return 0;
+    const int across = a < b ? a : b, along = a < b ? b : a;
+    if (along > 25 || across == 0)
+        return along <= 25;
+    const uint32_t q = vhash(v->h, 53, (uint32_t)(u * SIDE + w));
+    return across == 1 ? q % 7 != 0 : q % 6 == 0;
+}
+
+int village_clear(const Village *v, int x, int z)
+{
+    const int u = x - v->x0, w = z - v->z0;
+    return u >= 5 && u <= SIDE - 6 && w >= 5 && w <= SIDE - 6;
+}
+
+int village_plot_no(const Village *v, int x, int z)
+{
+    int u, w, du, dv;
+    world_to_plan(v, x, z, &u, &w);
+    return plan_plot(u, w, &du, &dv);
+}
+
+int village_plot(const Village *v, int x, int z)
+{
+    const int i = village_plot_no(v, x, z);
+    return i < 0 ? -1 : v->kind[i];
+}
+
+int village_door(const Village *v, int i, int *x, int *z)
+{
+    if (v->kind[i] > PLOT_FORGE)
+        return 0;
+    int u, w;
+    plot_to_plan(i, PLOT / 2, -1, &u, &w);
+    plan_to_world(v, u, w, x, z);
+    return 1;
+}
+
+int village_indoors(const Village *v, int i, int *x, int *z)
+{
+    if (v->kind[i] > PLOT_LIBRARY)
+        return 0;
+    int u, w;
+    plot_to_plan(i, PLOT / 2, 2, &u, &w);
+    plan_to_world(v, u, w, x, z);
+    return 1;
+}
+
+/* a ring round the well, each in sight of the next */
+static const int8_t RING[8][2] = {{4, 0}, {3, 3}, {0, 4}, {-3, 3}, {-4, 0}, {-3, -3}, {0, -4}, {3, -3}};
+
+void village_spot(const Village *v, int i, int *x, int *z, int *look_x, int *look_z)
+{
+    int u, w, lu = MID, lw = MID;
+    if (i < VILLAGE_PLOTS) {                    /* before a plot, looking at it */
+        plot_to_plan(i, PLOT / 2, -1, &u, &w);
+        plot_to_plan(i, PLOT / 2, PLOT / 2, &lu, &lw);
+    } else {
+        u = MID + RING[i - VILLAGE_PLOTS][0], w = MID + RING[i - VILLAGE_PLOTS][1];
+    }
+    plan_to_world(v, u, w, x, z), plan_to_world(v, lu, lw, look_x, look_z);
+}
+
+/* can folk walk over (u, w)? Not over plots */
+static int open_at(int u, int w)
+{
+    const int a = abs(u - MID), b = abs(w - MID);
+    int du, dv;
+    if ((a <= 2 && b <= 2) || (a == 5 && b == 5))
+        return 0;                               /* the well, the lamps and the bell */
+    const int i = plan_plot(u, w, &du, &dv);
+    return i < 0;
+}
+
+static int open_line(int u, int w, int gu, int gw)
+{
+    const int a = abs(gu - u), b = abs(gw - w), n = 2 * (a > b ? a : b);
+    for (int i = 1; i < n; i++)                 /* from middle to middle of columns */
+        if (!open_at((512 * u + 256 + 512 * (gu - u) / n * i) >> 9, (512 * w + 256 + 512 * (gw - w) / n * i) >> 9))
+            return 0;
+    return 1;
+}
+
+void village_walk(const Village *v, int x, int z, int gx, int gz, int *nx, int *nz)
+{
+    int u, w, gu, gw, best = 1 << 20;
+    world_to_plan(v, x, z, &u, &w), world_to_plan(v, gx, gz, &gu, &gw);
+    *nx = gx, *nz = gz;
+    int du, dv;
+    const int i = plan_plot(u, w, &du, &dv);
+    if (i >= 0) {                               /* on a plot: to its middle line, then out in front */
+        plot_to_plan(i, PLOT / 2, du == PLOT / 2 ? -1 : dv, &u, &w);
+        plan_to_world(v, u, w, nx, nz);
+        return;
+    }
+    if (open_line(u, w, gu, gw))
+        return;
+    for (int k = 0; k < 8; k++) {               /* else by the ring's best column in sight */
+        const int ru = MID + RING[k][0], rw = MID + RING[k][1];
+        const int a = abs(ru - u) + abs(rw - w), b = abs(gu - ru) + abs(gw - rw);
+        const int far = a + b + (open_line(ru, rw, gu, gw) ? 0 : 8);
+        if (a > 1 && far < best && open_line(u, w, ru, rw))
+            best = far, plan_to_world(v, ru, rw, nx, nz);
+    }
+}
+
+int village_style(const Village *v) { return v->style; }
+void village_middle(const Village *v, int *x, int *z) { plan_to_world(v, MID, MID, x, z); }
+
+const char *village_name(const Village *v)
+{
+    static const char *const first[16] = {"AMBER", "BRACKEN", "CINDER", "DUSK", "ELDER", "FENNEL", "GORSE", "HAZEL",
+                                          "IVY", "JUNIPER", "LANTERN", "MARROW", "NETTLE", "OTTER", "PEBBLE", "QUILL"};
+    static const char *const last[8] = {"WICK", "STEAD", "FOLD", "MERE", "COMBE", "DELL", "REACH", "HOLLOW"};
+    static char name[24];
+    snprintf(name, sizeof name, "%s%s", first[v->h >> 8 & 15], last[v->h >> 12 & 7]);
+    return name;
+}
+
+/* ---- building ---- */
+
+typedef struct {
+    const Village *v;
+    const Style *s;
+    uint8_t *blocks;
+    int x0, z0, i, in;                    /* the chunk; the plot, and the house's place in it */
+} Site;
+
+static void set_world(const Site *t, int x, int y, int z, uint8_t b)
+{
+    if ((unsigned)(x - t->x0) < CHUNK && (unsigned)(z - t->z0) < CHUNK && (unsigned)y < WORLD_H)
+        t->blocks[WIDX(x, y, z)] = b;
+}
+
+static void set_plan(const Site *t, int u, int dy, int w, uint8_t b)
+{
+    int x, z;
+    plan_to_world(t->v, u, w, &x, &z);
+    set_world(t, x, t->v->y + dy, z, b);
+}
+
+static void put(const Site *t, int du, int dy, int dv, uint8_t b)
+{
+    int u, w;
+    plot_to_plan(t->i, du + t->in, dv, &u, &w);
+    set_plan(t, u, dy, w, b);
+}
+
+/* The shell all buildings share: a floor, log posts at the corners, walls on a stone base
+ * (front 0: none in front), and the roof, its gables filled. */
+static void shell(const Site *t, const House *p, int front, uint8_t wall, uint8_t roof)
+{
+    const Style *s = t->s;
+    const int wide = p->wide, deep = p->deep, kind = t->v->kind[t->i];
+    for (int u = 0; u < wide; u++)
+        for (int d = 0; d < deep; d++) {
+            const int side = u == 0 || u == wide - 1, end = d == 0 || d == deep - 1;
+            put(t, u, 0, d, side || end ? s->base : s->floor);
+            const int top = roof_at(kind, p, u + p->in, d);
+            for (int y = 1; y <= 9; y++) {
+                const int up = y < top && (side || end) && (d || front || y > 3);
+                put(t, u, y, d, !up ? B_AIR : y <= 3 && side && end ? s->post : y == 1 ? s->base : wall);
+            }
+        }
+    for (int u = -1; u <= wide; u++)
+        for (int d = -1; d <= deep; d++) {
+            const int y = roof_at(kind, p, u + p->in, d);
+            if (y)
+                put(t, u, y, d, roof);
+            if (y && p->roof == ROOF_FLAT && (u == 0 || u == wide - 1 || d == 0 || d == deep - 1) && (u + d) % 2 == 0)
+                put(t, u, 5, d, s->post);
+        }
+}
+
+static void door(const Site *t, int u)
+{
+    put(t, u, 1, 0, B_DOOR), put(t, u, 2, 0, B_DOOR_TOP);
+}
+
+/* the lantern hung under the middle of the roof */
+static void hang_lantern(const Site *t, const House *p)
+{
+    put(t, p->wide / 2, roof_at(t->v->kind[t->i], p, p->in + p->wide / 2, p->deep / 2) - 1, p->deep / 2, B_LANTERN);
+}
+
+static void build_home(const Site *t, const House *p)
+{
+    const int wide = p->wide, deep = p->deep, mid = wide / 2, back = deep - 1;
+    const uint32_t q = vhash(t->v->h, 77, (uint32_t)t->i);
+    shell(t, p, 1, q >> 8 & 3 ? t->s->wall : t->s->wall_2, t->s->roof);
+    door(t, mid);
+    if (wide == 7)
+        put(t, 1, 2, 0, B_GLASS), put(t, 5, 2, 0, B_GLASS);
+    put(t, 0, 2, deep / 2, B_GLASS), put(t, wide - 1, 2, deep / 2, B_GLASS);
+    put(t, mid, 2, back, B_GLASS);
+    if (p->roof == ROOF_FRONT && wide == 7)
+        put(t, mid, 4, 0, B_GLASS);
+    hang_lantern(t, p);
+    if (q % 4)                                                  /* three in four have a chest */
+        put(t, 1, 1, back - 1, B_CHEST);
+    put(t, wide - 2, 1, back - 1, q >> 4 & 1 ? B_WORKBENCH : B_FURNACE);
+    if (wide == 7 && deep == 7)
+        put(t, wide - 2, 1, back - 2, q >> 4 & 1 ? B_FURNACE : B_WORKBENCH);
+}
+
+static void build_library(const Site *t, const House *p)
+{
+    shell(t, p, 1, t->s->wall_2, t->s->roof);
+    door(t, 3);
+    put(t, 1, 2, 0, B_GLASS), put(t, 5, 2, 0, B_GLASS), put(t, 3, 4, 0, B_GLASS);
+    for (int d = 2; d <= 4; d++)
+        put(t, 0, 2, d, B_GLASS), put(t, 6, 2, d, B_GLASS);
+    for (int u = 1; u <= 5; u++)                                /* books along the back */
+        for (int y = 1; y <= 3; y++)
+            if (u != 3 || y == 3)
+                put(t, u, y, 5, B_BOOKSHELF);
+    put(t, 3, 1, 5, B_CHEST), put(t, 3, 2, 6, B_GLASS);
+    put(t, 1, 1, 3, B_WORKBENCH);
+    hang_lantern(t, p);
+}
+
+/* a stone tower with a parapet, narrow windows and a lantern on top */
+static void build_tower(const Site *t, const House *p)
+{
+    const uint8_t stone = t->s->base;
+    for (int u = 0; u < 5; u++)
+        for (int d = 0; d < 5; d++) {
+            const int edge = u == 0 || u == 4 || d == 0 || d == 4;
+            put(t, u, 0, d, stone);
+            for (int y = 1; y < TOWER_H; y++)
+                put(t, u, y, d, edge ? stone : B_AIR);
+            put(t, u, TOWER_H, d, stone);
+            put(t, u, TOWER_H + 1, d, edge && (u + d) % 2 == 0 ? stone : B_AIR);
+        }
+    door(t, 2);
+    for (int y = 2; y <= 6; y += y == 2 ? 3 : 1)
+        put(t, 0, y, 2, B_GLASS), put(t, 4, y, 2, B_GLASS), put(t, 2, y, 4, B_GLASS);
+    put(t, 2, 5, 0, B_GLASS), put(t, 2, 6, 0, B_GLASS);
+    put(t, 2, 1, 3, t->s->roof), put(t, 1, 1, 3, B_BOOKSHELF), put(t, 3, 1, 3, B_BOOKSHELF);
+    put(t, 2, TOWER_H + 1, 2, B_LANTERN);
+    hang_lantern(t, p);
+}
+
+static void build_store(const Site *t, const House *p)
+{
+    shell(t, p, 0, t->s->wall_2, t->s->roof);
+    for (int u = 1; u < PLOT - 1; u++)                          /* the counter, a way in */
+        if (u != PLOT / 2)
+            put(t, u, 1, 0, B_PLANKS);
+    for (int u = 0; u < PLOT; u++)                              /* a striped awning */
+        put(t, u, 3, -1, B_AWNING);
+    put(t, 0, 2, 3, B_GLASS), put(t, 6, 2, 3, B_GLASS);
+    put(t, 1, 1, 5, B_CHEST), put(t, 5, 1, 5, B_CHEST);
+    put(t, 2, 1, 5, B_HAY), put(t, 2, 2, 5, B_HAY), put(t, 4, 1, 5, B_HAY);
+    put(t, 1, 1, 4, B_BERRY_BUSH), put(t, 5, 1, 3, B_WORKBENCH);
+    hang_lantern(t, p);
+}
+
+static void build_forge(const Site *t, const House *p)
+{
+    shell(t, p, 0, B_COBBLE, t->s->roof);
+    for (int u = 1; u < PLOT - 1; u++)
+        for (int d = 1; d < PLOT - 1; d++)
+            put(t, u, 0, d, B_COBBLE);
+    for (int y = 1; y <= 9; y++)                                /* the chimney */
+        put(t, 3, y, 6, B_COBBLE);
+    put(t, 2, 1, 5, B_FURNACE), put(t, 3, 1, 5, B_FURNACE), put(t, 4, 1, 5, B_FURNACE);    /* the hearth */
+    put(t, 2, 2, 5, B_COBBLE), put(t, 3, 2, 5, B_LANTERN), put(t, 4, 2, 5, B_COBBLE);
+    put(t, 2, 3, 5, B_COBBLE), put(t, 3, 3, 5, B_COBBLE), put(t, 4, 3, 5, B_COBBLE);
+    put(t, 2, 1, 2, B_BASALT);                                  /* the block it is beaten on */
+    put(t, 5, 0, 2, B_WATER);                                   /* a trough */
+    put(t, 1, 1, 5, B_CHEST);
+    put(t, 5, 1, 5, B_WORKBENCH);
+}
+
+/* what grows in row dv of field i: wheat, and berries in half of the second one */
+static uint8_t crop(const Village *v, int i, int dv)
+{
+    int first = 0;
+    while (v->kind[first] != PLOT_FIELD)
+        first++;
+    return i != first && dv > 3 ? B_BERRY_BUSH : B_WHEAT;
+}
+
+static void build_field(const Site *t)
+{
+    for (int u = 0; u < PLOT; u++)
+        for (int d = 0; d < PLOT; d++) {
+            const int edge = u == 0 || u == PLOT - 1 || d == 0 || d == PLOT - 1;
+            put(t, u, 0, d, edge ? t->s->post : d == 3 ? B_WATER : B_PEAT);
+            put(t, u, 1, d, edge || d == 3 ? B_AIR : crop(t->v, t->i, d));
+            put(t, u, 2, d, B_AIR);
+        }
+    put(t, 0, 1, 6, t->s->post), put(t, 0, 2, 6, B_LANTERN);
+}
+
+static void build_yard(const Site *t)
+{
+    const uint32_t q = vhash(t->v->h, 99, (uint32_t)t->i);
+    if (q % 2 && t->s->leaf) {                                  /* a tree with seats under it */
+        for (int y = 3; y <= 5; y++)
+            for (int u = 1; u <= 5; u++)
+                for (int d = 1; d <= 5; d++) {
+                    const int a = abs(u - 3), b = abs(d - 3);
+                    if (y == 5 ? a + b <= 1 : a + b <= 3)
+                        put(t, u, y, d, t->s->leaf);
+                }
+        for (int y = 1; y <= 4; y++)
+            put(t, 3, y, 3, t->s->post);
+        put(t, 1, 1, 2, B_PLANKS), put(t, 1, 1, 3, B_PLANKS);
+        return;
+    }
+    for (int u = 1; u <= 4; u++)                                /* stacked hay and a lamp */
+        for (int d = 3; d <= 5; d++) {
+            if (u < 4 || d > 3)
+                put(t, u, 1, d, B_HAY);
+            if (u < 4 && d > 3 && (u > 1 || d == 5))
+                put(t, u, 2, d, B_HAY);
+        }
+    put(t, 2, 3, 5, B_HAY);
+    put(t, 5, 1, 1, t->s->post), put(t, 5, 2, 1, B_LANTERN);
+}
+
+/* the well in the middle of the square: a stone rim round the water, a roof on four posts
+ * with a lantern under it */
+#define WELL_H 4
+static void build_well(const Site *t)
+{
+    for (int a = -2; a <= 2; a++)
+        for (int b = -2; b <= 2; b++) {
+            const int rim = abs(a) == 2 || abs(b) == 2, corner = abs(a) == 2 && abs(b) == 2;
+            set_plan(t, MID + a, -1, MID + b, t->s->base);
+            set_plan(t, MID + a, 0, MID + b, rim ? t->s->base : B_WATER);
+            set_plan(t, MID + a, 1, MID + b, rim ? t->s->base : B_WATER);
+            for (int y = 2; y < WELL_H; y++)
+                set_plan(t, MID + a, y, MID + b, corner ? t->s->post : B_AIR);
+            set_plan(t, MID + a, WELL_H, MID + b, t->s->base);
+        }
+    set_plan(t, MID, WELL_H - 1, MID, B_LANTERN);
+}
+
+void village_build(const Village *v, uint8_t *blocks, int x0, int z0, uint8_t h[CHUNK][CHUNK])
+{
+    const Style *s = &STYLE[v->style];
+    Site t = {v, s, blocks, x0, z0, 0, 0};
+    /* the streets and the square, on the ground wherever it is */
+    for (int lx = 0; lx < CHUNK; lx++)
+        for (int lz = 0; lz < CHUNK; lz++) {
+            int u, w;
+            world_to_plan(v, x0 + lx, z0 + lz, &u, &w);
+            if (plan_path(v, u, w)) {
+                uint8_t *const col = blocks + WIDX(x0 + lx, 0, z0 + lz);
+                col[h[lx][lz]] = s->path;
+                for (int y = h[lx][lz] + 1; y < h[lx][lz] + 4; y++)
+                    col[y] = B_AIR;
+            }
+        }
+    for (int i = 0; i < VILLAGE_PLOTS; i++) {
+        int a[2], b[2];                             /* is any of it (its eaves too) in the chunk? */
+        for (int k = 0; k < 2; k++) {
+            int u, w;
+            plot_to_plan(i, k ? PLOT : -1, k ? PLOT : -1, &u, &w);
+            plan_to_world(v, u, w, &a[k], &b[k]);
+        }
+        if ((a[0] > a[1] ? a[0] : a[1]) < x0 || (a[0] < a[1] ? a[0] : a[1]) >= x0 + CHUNK ||
+            (b[0] > b[1] ? b[0] : b[1]) < z0 || (b[0] < b[1] ? b[0] : b[1]) >= z0 + CHUNK)
+            continue;
+        const House p = house_of(v, i);
+        t.i = i, t.in = v->kind[i] <= PLOT_FORGE ? p.in : 0;
+        switch (v->kind[i]) {
+        case PLOT_HOME: build_home(&t, &p); break;
+        case PLOT_LIBRARY: build_library(&t, &p); break;
+        case PLOT_TOWER: build_tower(&t, &p); break;
+        case PLOT_STORE: build_store(&t, &p); break;
+        case PLOT_FORGE: build_forge(&t, &p); break;
+        case PLOT_FIELD: build_field(&t); break;
+        default: build_yard(&t); break;
+        }
+    }
+    build_well(&t);
+    /* a bell and three lamps at the square's corners, lamps at the streets' ends */
+    static const int8_t round[4][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+    for (int k = 0; k < 4; k++) {
+        const int du = round[k][0], dw = round[k][1];
+        const int cu = MID + (k & 1 ? 5 : -5), cw = MID + (k & 2 ? 5 : -5);
+        set_plan(&t, cu, 1, cw, k ? s->post : s->base), set_plan(&t, cu, 2, cw, k ? s->post : B_BELL);
+        if (k)
+            set_plan(&t, cu, 3, cw, B_LANTERN);
+        const int eu = MID + du * 23 + dw * 2, ew = MID + dw * 23 + du * 2;
+        set_plan(&t, eu, 1, ew, s->post), set_plan(&t, eu, 2, ew, B_LANTERN);
+    }
+}
+
+/* the plot whose eaves or awning (u, w) is under, one block round it; -1 none */
+static int near_plot(int u, int w, int *du, int *dv)
+{
+    for (int i = 0; i < VILLAGE_PLOTS; i++) {
+        const int a = u - PLOTS[i][0], b = w - PLOTS[i][1], way = PLOTS[i][2];
+        *du = way < 2 ? a : b, *dv = way == 0 ? -b : way == 1 ? b : way == 2 ? -a : a;
+        if (*du >= -1 && *du <= PLOT && *dv >= -1 && *dv <= PLOT)
+            return i;
+    }
+    return -1;
+}
+
+int village_far(const Village *v, int x, int z, int *ground, int *top)
+{
+    const Style *s = &STYLE[v->style];
+    int u, w, du, dv;
+    world_to_plan(v, x, z, &u, &w);
+    *top = 0;
+    if (plan_path(v, u, w))
+        *ground = s->path;
+    if (abs(u - MID) <= 2 && abs(w - MID) <= 2) {
+        *top = s->base;
+        return WELL_H;
+    }
+    const int i = near_plot(u, w, &du, &dv);
+    if (i < 0)
+        return 0;
+    const int kind = v->kind[i], on = (unsigned)du < PLOT && (unsigned)dv < PLOT;
+    if (kind == PLOT_FIELD && on) {
+        const int edge = du == 0 || du == PLOT - 1 || dv == 0 || dv == PLOT - 1;
+        *ground = edge ? s->post : dv == 3 ? B_WATER : B_PEAT;
+        *top = edge || dv == 3 ? 0 : crop(v, i, dv);
+        return *top != 0;
+    }
+    if (kind >= PLOT_FIELD)
+        return 0;
+    const House p = house_of(v, i);
+    if (kind == PLOT_STORE && dv == -1 && (unsigned)du < PLOT) {
+        *top = B_AWNING;
+        return 3;
+    }
+    const int y = roof_at(kind, &p, du, dv);
+    *top = y ? kind == PLOT_TOWER ? s->base : s->roof : 0;
+    return y;
+}
