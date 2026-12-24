@@ -56,7 +56,7 @@ void draw_item(uint16_t *fb, int item, int x, int y)
     const uint16_t *t = item_icon(item);
     if (!t) {
         if (item_is_block(item))
-            draw_cube(fb, item, x, y);
+            draw_cube(fb, item_cube(item), x, y);
         return;
     }
     for (int ty = 0; ty < 16; ty++) {
@@ -156,6 +156,42 @@ void ui_hearts(uint16_t *fb, int x, int y, int n, int look)
                     continue;
                 const int in = left >= 2 || (left == 1 && px < 5);
                 fb[(y + py) * SCREEN_W + x + px] = *a == 'k' ? edge : !in ? empty : *a == 'l' ? light : full;
+            }
+    }
+}
+
+void ui_row(uint16_t *fb, int x, int y, int n, int what)
+{
+    /* k outline, r itself, l its light, b the bone */
+    static const char *const art[2] = {
+        "...kkkk.."
+        "..krrrrk."
+        ".krlrrrrk"
+        ".krrrrrrk"
+        ".krrrrrk."
+        ".kbkkkk.."
+        "kbbk....."
+        "kkk......",
+        ".kk...kk."
+        "krrkkkrrk"
+        "krlrrrrrk"
+        ".krlrrrk."
+        ".krrrrrk."
+        ".krrrrrk."
+        ".krrrrrk."
+        "..kkkkk.."};
+    static const uint16_t COL[2][3] = {{RGB(176, 104, 52), RGB(232, 168, 104), RGB(236, 226, 204)},
+                                       {RGB(190, 194, 206), RGB(250, 252, 255), 0}};
+    const uint16_t edge = RGB(26, 18, 16), empty = RGB(64, 52, 52);
+    for (int i = 0; i < 10; i++) {
+        const int left = n - 2 * i, at = what == ROW_FOOD ? x + 72 - 8 * i : x + 8 * i;
+        const char *a = art[what];
+        for (int py = 0; py < 8; py++)
+            for (int px = 0; px < 9; px++, a++) {
+                if (*a == '.')
+                    continue;
+                const int in = left >= 2 || (left == 1 && (what == ROW_FOOD ? px > 3 : px < 5));
+                fb[(y + py) * SCREEN_W + at + px] = *a == 'k' ? edge : !in ? empty : COL[what][*a == 'l' ? 1 : *a == 'b' ? 2 : 0];
             }
     }
 }

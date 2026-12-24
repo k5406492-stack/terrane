@@ -12,12 +12,12 @@
 typedef struct {
     int move_x, move_z;      /* -1, 0, 1: strafe left/right, back/forward */
     int jump;                /* held */
-    int run;                 /* held; two quick taps forward run as well */
+    int sneak;               /* held: slowly, and over no edge (flying: down; on a ladder: hold on) */
     int look_dx, look_dy;    /* turn right / look up, in angle steps (4096 a turn) */
     int turn_x, turn_y;      /* -1, 0, 1: a turning key held (eased in and out) */
     int break_held, place_held;
     int hotbar_delta;        /* -1, 0, +1 */
-    int hotbar_slot;         /* 0: no change, 1-8: pick that slot */
+    int hotbar_slot;         /* 0: no change, 1-9: pick that slot */
     int block_delta;         /* -1, 0, +1: change the block in the picked slot (creative) */
     /* pressed this frame (not held): */
     int bag;                 /* open or close the Tab screen */
@@ -32,6 +32,7 @@ typedef struct {
     fix vx, vy, vz;          /* blocks per second */
     int yaw, pitch;
     int on_ground, in_water;
+    int in_lava;             /* (in_water too, then) */
     int head_in_water;       /* the eyes are under water */
     fix fall_top;            /* the highest y since last standing or swimming */
     fix landed;              /* blocks fallen, set on the step that lands (0 otherwise) */
@@ -43,6 +44,13 @@ typedef struct {
     fix step_amp;            /* how much of a stride: 0 standing, 1 walking */
     int chill_ms;            /* chilled (a rimewisp): slower for this long */
     fix dip, dip_v;          /* the eyes' spring: blocks from rest (landing, being hurt) */
+    int can_fly, flying;     /* creative: two quick jumps start and stop it */
+    int up_ms, up_was;       /* a second jump within this flies */
+    int on_ladder;
+    int sneaking, jumped;    /* jumped: jumps since the last update */
+    fix duck;                /* how much lower the eyes are for it */
+    int hungry;              /* too hungry to run */
+    int slowed;              /* (drawing a bow, eating) */
 } Player;
 
 /* 0: the eyes keep level (no bob, no dip); for the pause menu's STEP SWAY button */
@@ -58,3 +66,5 @@ void player_push(Player *p, fix vx, fix vy, fix vz);
 void player_update(Player *p, const World *w, const Input *in, int dt_ms);
 /* Would the body overlap block (bx,by,bz)? Used so you can't build a block inside yourself. */
 int player_overlaps(const Player *p, int bx, int by, int bz);
+/* The same for the parts of shaped block b there that you bump into (shapes.h). */
+int player_in_shape(const Player *p, const World *w, int bx, int by, int bz, uint8_t b);

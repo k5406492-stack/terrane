@@ -15,6 +15,17 @@ typedef int32_t fix;
 static inline fix fmul(fix a, fix b) { return (fix)(((int64_t)a * b) >> FIX_SHIFT); }
 static inline fix fdiv(fix a, fix b) { return (fix)((int64_t)a * FIX_ONE / b); }
 
+static inline fix fsqrt(fix a)            /* (rounded down; a below 0 counts as 0) */
+{
+    uint64_t v = a > 0 ? (uint64_t)a << FIX_SHIFT : 0, r = 0;
+    for (uint64_t b = (uint64_t)1 << 46; b; b >>= 2)
+        if (v >= r + b)
+            v -= r + b, r = (r >> 1) + b;
+        else
+            r >>= 1;
+    return (fix)r;
+}
+
 /* Angles: 4096 steps per full turn. */
 #define ANGLE_STEPS 4096
 #define ANGLE_MASK (ANGLE_STEPS - 1)

@@ -9,7 +9,7 @@
 ENGINE = src/assets.c src/draw.c src/world.c src/worldgen.c src/render.c src/player.c src/game.c \
          src/gamelog.c src/ticker.c src/save.c src/savefile.c src/title.c src/title_art.c src/items.c src/bag.c src/ui.c src/icons.c \
          src/daytime.c src/water.c src/animals.c src/foes.c src/pause.c src/far.c src/still.c \
-         src/hand.c src/chips.c src/you.c src/chests.c src/village.c src/turn.c src/skins.c
+         src/hand.c src/chips.c src/you.c src/chests.c src/village.c src/turn.c src/skins.c src/shapes.c src/sprites.c src/furnace.c src/drops.c src/growth.c src/weather.c src/arrows.c src/spark.c src/textures.c
 HELLO  = src/assets.c src/draw.c src/hello_draw.c
 HDRS   = $(wildcard src/*.h)
 # (the checkout is shared with Windows git: match its line-ending and file-mode view)
@@ -53,9 +53,9 @@ build/terrane.elf: $(ENGINE:src/%.c=build/nspire/%.o) build/nspire/clock_nspire.
 # adds 3.8 MB of light tables; see main_bench_nspire.c)
 rename = -Drender_world=rw_$(1) -Drender_init=ri_$(1) -Drender_inverse=rinv_$(1) \
          -Dcamera_forward=cf_$(1) -Drender_skip_empty=rse_$(1) -Drender_table_sum=rts_$(1) \
-         -Drender_set_day=rsd_$(1) -Drender_set_realm=rsr_$(1) -Drender_day_now=rdn_$(1) \
+         -Drender_set_day=rsd_$(1) -Drender_set_storm=rsts_$(1) -Drender_set_realm=rsr_$(1) -Drender_day_now=rdn_$(1) \
          -Drender_day_work=rdw_$(1) -Drender_cave_ready=rcr_$(1) -Drender_set_boxes=rsb_$(1) -Drender_set_crack=rscr_$(1) -Drender_spot=rspot_$(1) \
-         -Drender_boxes_drawn=rbd_$(1) -Drender_fill=rfill_$(1) -Drender_ao=rao_$(1) -Drender_sheen=rsheen_$(1) -Drender_clouds=rcl_$(1) \
+         -Drender_boxes_drawn=rbd_$(1) -Drender_shapes_drawn=rshd_$(1) -Drender_set_sprites=rss_$(1) -Drender_fill=rfill_$(1) -Drender_ao=rao_$(1) -Drender_sheen=rsheen_$(1) -Drender_clouds=rcl_$(1) \
          -Drender_day_settled=rdset_$(1) -Drender_ball_seen=rbs_$(1) -Drender_set_far=rsfar_$(1) -Drender_world_part=rwp_$(1) -Drender_sky_shown=rss_$(1) -Drender_boxes_later=rbl_$(1) -Drender_boxes_left=rbleft_$(1) -Drender_boxes_over=rbo_$(1) -Drender_view=rview_$(1) -Drender_far_part=rfpart_$(1) -Drender_light_at=rla_$(1) -Drender_sharp_ready=rsr2_$(1) \
          -Drender_day_idle=rdi_$(1) -Drender_light_shown=rls_$(1) -Drender_light_ready=rlr_$(1) -Drender_hot=rhot_$(1) -Drender_hot_size=rhsz_$(1)
 

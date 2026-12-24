@@ -17,7 +17,7 @@
 #define STONE_PULL FIX(12)
 
 /* how one moves and strikes */
-enum { S_BITES, S_LEAPS, S_THROWS, S_BURSTS, S_SHOOTS, S_SWOOPS, S_HOPS, S_SWIMS };
+enum { S_BITES, S_LEAPS, S_THROWS, S_BURSTS, S_SHOOTS, S_SWOOPS, S_HOPS, S_SWIMS, S_RULES };
 
 static const struct {
     const char *name;
@@ -36,41 +36,51 @@ static const struct {
 #define PACE(w, r) FIX_FRAC(w, 10), FIX_FRAC(r, 10)
     [F_ZOMBIE] = {"ZOMBIE", S_BITES, 20, 3, 16, 32, 5, 12, 22, 16, 1, 1, 84, 150, 1, 600, 1100,
                   PACE(8, 23), DEG(170), B_WHEAT, 1, 2, I_IRON},
-    [F_SKELETON] = {"SKELETON", S_THROWS, 16, 3, 17, 32, 5, 12, 22, 16, 1, 1, 40, 88, 1, 900, 1500,
-                    PACE(9, 24), DEG(240), B_BONE, 1, 2, I_COAL},
-    [F_SPIDER] = {"SPIDER", S_LEAPS, 14, 2, 18, 15, 9, 0, 0, 16, 1, 2, 0, 0, 0, 420, 1300,
+    [F_SKELETON] = {"SKELETON", S_THROWS, 20, 3, 17, 32, 5, 12, 22, 16, 1, 1, 40, 88, 1, 900, 1500,
+                    PACE(9, 24), DEG(240), I_BONES, 1, 2, I_COAL},
+    [F_SPIDER] = {"SPIDER", S_LEAPS, 16, 2, 18, 15, 9, 0, 0, 16, 1, 2, 0, 0, 0, 420, 1300,
                   PACE(12, 40), DEG(300), I_COPPER, 1, 1, I_AMBER},
-    [F_SLIME] = {"SLIME", S_HOPS, 14, 3, 14, 15, 8, 0, 0, 16, 1, 1, 0, 0, 0, 0, 1700,
-                 PACE(14, 28), DEG(300), B_CLAY, 1, 2, I_CRYSTAL},
-    [F_WITCH] = {"WITCH", S_THROWS, 18, 3, 15, 34, 5, 0, 20, 16, 1, 1, 15, 150, 0, 900, 2300,
+    [F_SLIME] = {"SLIME", S_HOPS, 16, 4, 14, 15, 8, 0, 0, 16, 1, 1, 0, 0, 0, 0, 1700,
+                 PACE(14, 28), DEG(300), I_SLIMEBALL, 1, 2, I_CRYSTAL},
+    [F_WITCH] = {"WITCH", S_THROWS, 26, 4, 15, 34, 5, 0, 20, 16, 1, 1, 15, 150, 0, 900, 2300,
                  PACE(8, 22), DEG(220), B_GLASS, 1, 3, B_LANTERN},
-    [F_MUMMY] = {"MUMMY", S_BITES, 28, 4, 15, 32, 5, 12, 22, 16, 2, 1, 78, 145, 1, 700, 1300,
+    [F_MUMMY] = {"MUMMY", S_BITES, 20, 3, 15, 32, 5, 12, 22, 16, 2, 1, 78, 145, 1, 700, 1300,
                  PACE(7, 19), DEG(150), I_COPPER, 1, 2, I_AMBER},
-    [F_FROST] = {"FROST SKELETON", S_THROWS, 16, 2, 17, 32, 5, 12, 22, 16, 1, 1, 40, 88, 1, 900, 1600,
-                 PACE(9, 24), DEG(240), B_BONE, 1, 2, B_PACKED_ICE},
-    [F_GLOOMWING] = {"GLOOMWING", S_SWOOPS, 8, 2, 18, 12, 8, 0, 0, 16, 1, 0, 0, 0, 0, 350, 2600,
+    [F_FROST] = {"FROST SKELETON", S_THROWS, 20, 3, 17, 32, 5, 12, 22, 16, 1, 1, 40, 88, 1, 900, 1600,
+                 PACE(9, 24), DEG(240), I_BONES, 1, 2, B_PACKED_ICE},
+    [F_GLOOMWING] = {"GLOOMWING", S_SWOOPS, 20, 2, 18, 12, 8, 0, 0, 16, 1, 0, 0, 0, 0, 350, 2600,
                      PACE(14, 42), DEG(330), B_BERRY_BUSH, 1, 2, I_AMBER},
-    [F_WRAITH] = {"WRAITH", S_BITES, 16, 4, 16, 34, 5, 0, 20, 16, 1, 1, 30, 140, 1, 650, 1200,
+    [F_WRAITH] = {"WRAITH", S_BITES, 40, 7, 16, 34, 5, 0, 20, 16, 1, 1, 30, 140, 1, 650, 1200,
                   PACE(9, 26), DEG(240), I_AMBER, 1, 1, I_CRYSTAL},
-    [F_PUFFCAP] = {"PUFFCAP", S_BURSTS, 12, 10, 14, 24, 7, 0, 0, 16, 1, 1, 0, 0, 0, 1500, 0,
-                   PACE(7, 26), DEG(200), B_GLOWCAP, 1, 1, I_COAL},
-    [F_CAVE_SPIDER] = {"CAVE SPIDER", S_LEAPS, 8, 2, 15, 15, 9, 0, 0, 10, 1, 2, 0, 0, 0, 380, 1100,
+    [F_PUFFCAP] = {"PUFFCAP", S_BURSTS, 20, 43, 14, 24, 7, 0, 0, 16, 1, 1, 0, 0, 0, 1500, 0,
+                   PACE(7, 26), DEG(200), I_POWDER, 1, 2, B_GLOWCAP},
+    [F_CAVE_SPIDER] = {"CAVE SPIDER", S_LEAPS, 12, 2, 15, 15, 9, 0, 0, 10, 1, 2, 0, 0, 0, 380, 1100,
                        PACE(12, 43), DEG(330), I_COAL, 1, 2, I_CRYSTAL},
-    [F_SEA_ZOMBIE] = {"SEA ZOMBIE", S_SWIMS, 16, 3, 14, 32, 5, 12, 22, 16, 1, 0, 86, 86, 1, 0, 1700,
+    [F_SEA_ZOMBIE] = {"SEA ZOMBIE", S_SWIMS, 20, 3, 14, 32, 5, 12, 22, 16, 1, 0, 86, 86, 1, 0, 1700,
                       PACE(8, 26), DEG(240), I_COPPER, 1, 1, I_CRYSTAL},
-    [F_KNIGHT] = {"BONE KNIGHT", S_BITES, 24, 5, 16, 32, 5, 12, 22, 17, 2, 1, 20, 150, 1, 600, 1200,
-                  PACE(9, 27), DEG(220), B_BONE, 1, 3, I_UMBRITE},
-    [F_MAGMA] = {"MAGMA SLIME", S_HOPS, 18, 4, 14, 15, 8, 0, 0, 17, 1, 1, 0, 0, 0, 0, 1800,
+    [F_KNIGHT] = {"BONE KNIGHT", S_BITES, 20, 8, 16, 32, 5, 12, 22, 17, 2, 1, 20, 150, 1, 600, 1200,
+                  PACE(9, 27), DEG(220), I_BONES, 1, 3, I_UMBRITE},
+    [F_MAGMA] = {"MAGMA SLIME", S_HOPS, 16, 6, 14, 15, 8, 0, 0, 17, 1, 1, 0, 0, 0, 0, 1800,
                  PACE(14, 26), DEG(300), I_COAL, 1, 3, I_UMBRITE},
-    [F_GLARELING] = {"GLARELING", S_SHOOTS, 12, 3, 20, 26, 7, 0, 0, 16, 1, 0, 0, 0, 0, 900, 2000,
+    [F_GLARELING] = {"GLARELING", S_SHOOTS, 20, 5, 20, 26, 7, 0, 0, 16, 1, 0, 0, 0, 0, 900, 2000,
                      PACE(7, 22), DEG(260), I_AMBER, 1, 2, I_CRYSTAL},
-    [F_STONEGRIM] = {"STONEGRIM", S_BITES, 40, 7, 16, 40, 10, 12, 30, 16, 4, 1, 12, 140, 0, 900, 1500,
+    [F_STONEGRIM] = {"STONEGRIM", S_BITES, 50, 9, 16, 40, 10, 12, 30, 16, 4, 1, 12, 140, 0, 900, 1500,
                      PACE(6, 18), DEG(120), I_UMBRITE, 1, 2, I_UMBRITE},
+    [F_KING] = {"GLOAM KING", S_RULES, 250, 8, 40, 52, 9, 0, 34, 16, 8, 1, 14, 158, 0, 950, 1300,
+                PACE(8, 28), DEG(170), I_CROWN, 1, 1, I_CROWN},
+    [F_CINDER] = {"CINDER WISP", S_SHOOTS, 20, 5, 22, 25, 7, 0, 0, 16, 1, 0, 0, 0, 0, 800, 2600,
+                  PACE(8, 24), DEG(260), I_EMBER_ROD, 1, 1, I_EMBER_ROD},
+    [F_DRIFTER] = {"DRIFTER", S_SHOOTS, 10, 6, 36, 18, 7, 0, 0, 48, 2, 0, 0, 0, 0, 1000, 2800,
+                   PACE(6, 13), DEG(110), I_POWDER, 1, 2, I_QUARTZ},
+    [F_TUSKER] = {"TUSKER", S_BITES, 20, 5, 16, 32, 5, 12, 22, 16, 1, 1, 22, 145, 0, 600, 1100,
+                  PACE(9, 27), DEG(220), I_PORK, 1, 2, I_GOLD},
+    [F_RAIDER] = {"RAIDER", S_THROWS, 24, 4, 17, 32, 5, 12, 22, 16, 1, 1, 52, 88, 0, 1100, 1700,
+                  PACE(9, 24), DEG(230), I_ARROW, 1, 3, I_AMBER},
 #undef PACE
 };
 
 const char *foe_name(int kind) { return KINDS[kind].name; }
-int foe_health(const Foe *f) { return f->small ? 5 : KINDS[f->kind].hp; }
+int foe_health(const Foe *f) { return f->small ? 4 : KINDS[f->kind].hp; }
 
 static uint32_t rnd(Foes *z)
 {
@@ -92,7 +102,7 @@ void foes_reset(Foes *z, uint32_t seed)
         z->f[i].alive = 0;
     for (int i = 0; i < SHOTS_MAX; i++)
         z->s[i].ms = 0;
-    z->blow = (Blow){0};
+    z->blow = (Blow){0}, z->blast = 0;
     z->spawn_ms = -FIRST_WAIT_MS;
     z->rng = seed * 2654435761u + 77;
 }
@@ -151,6 +161,8 @@ static int foot_at(const World *w, int x, int z, int y_hi, int y_lo, int high, i
     for (int y = y_hi; y >= y_lo && y > 0; y--) {
         if (!is_open(w, x, y, z) || (!wet && block_liquid(world_get(w, x, y, z))))
             continue;
+        if (world_get(w, x, y - 1, z) == S_FENCE)
+            return -1;                               /* nobody climbs a fence */
         if (!block_solid(world_get(w, x, y - 1, z)) && !(wet && block_liquid(world_get(w, x, y, z))))
             continue;
         int room = 1;
@@ -283,11 +295,13 @@ static void hit_you(Foes *z, const Foe *f, int points, fix push, fix up)
 }
 
 /* what each shoots or throws: how fast, how much it falls */
-static fix shot_speed(int kind) { return FIX(kind == F_GLARELING ? 8 : kind == F_WITCH ? 9 : 15); }
-static fix shot_pull(int kind) { return kind == F_GLARELING ? 0 : STONE_PULL; }
+static int burns(int kind) { return kind == F_KING || kind == F_CINDER || kind == F_DRIFTER; }
+static fix shot_speed(int kind) { return FIX(kind == F_DRIFTER ? 10 : kind == F_CINDER ? 9 : kind == F_GLARELING ? 8 : kind == F_WITCH || kind == F_KING ? 9 : 15); }
+static fix shot_pull(int kind) { return kind == F_GLARELING || burns(kind) ? 0 : STONE_PULL; }
+static int shot_bite(int kind) { return kind == F_KING ? 4 : KINDS[kind].bite; }
 
 /* one goes from it at your chest */
-static void shoot(Foes *z, const Foe *f, const Prey *you)
+static void shoot_at(Foes *z, const Foe *f, const Prey *you, int aside)
 {
     Shot *s = 0;
     for (int i = 0; i < SHOTS_MAX && !s; i++)
@@ -296,22 +310,25 @@ static void shoot(Foes *z, const Foe *f, const Prey *you)
     if (!s)
         return;
     const fix dx = you->x - f->x, dz = you->z - f->z, fast = shot_speed(f->kind);
-    const int to = heading(dx, dz);
+    int to = heading(dx, dz);
     fix d = fmul(dx, fsin(to)) + fmul(dz, fcos(to));
     d = d < FIX_ONE ? FIX_ONE : d;
+    to = (to + aside) & ANGLE_MASK;
     const fix t = fdiv(d, fast), y = f->y + tall_of(f) * 2 / 3;
     s->x = f->x + fsin(to) / 2, s->y = y, s->z = f->z + fcos(to) / 2;
     s->vx = fmul(fsin(to), fast), s->vz = fmul(fcos(to), fast);
     s->vy = fdiv(you->y + you->eye * 2 / 3 - y, t) + fmul(shot_pull(f->kind), t) / 2;
-    s->ms = 2600, s->kind = f->kind;
+    s->ms = f->kind == F_DRIFTER ? 4200 : 2600, s->kind = f->kind;
 }
+static void shoot(Foes *z, const Foe *f, const Prey *you) { shoot_at(z, f, you, 0); }
 
 static void burst_colour(int kind, int *r, int *g, int *b)
 {
     static const uint8_t C[F_KINDS][3] = {
         {104, 138, 84}, {212, 208, 194}, {66, 56, 60}, {116, 196, 92}, {120, 214, 96}, {206, 190, 146},
         {188, 226, 244}, {140, 120, 150}, {104, 112, 132}, {226, 190, 110}, {60, 84, 100}, {84, 146, 128},
-        {84, 80, 92}, {236, 120, 40}, {180, 110, 250}, {92, 86, 102}};
+        {84, 80, 92}, {236, 120, 40}, {180, 110, 250}, {92, 86, 102}, {226, 84, 200},
+        {255, 164, 52}, {240, 214, 206}, {214, 140, 118}, {150, 60, 52}};
     *r = C[kind][0], *g = C[kind][1], *b = C[kind][2];
 }
 
@@ -330,12 +347,14 @@ static void burst(Foes *z, Foe *f, const World *w, const Prey *you, Chips *chips
     fix d = fmul(dx, fsin(to)) + fmul(dz, fcos(to));
     d = d > size_of(dy) ? d : size_of(dy);
     puff(f, chips, 16);
-    const fix reach = FIX_FRAC(42, 10);
+    const fix reach = FIX(6);
     if (d < reach && in_view(w, f->x, f->y + FIX_ONE, f->z, you)) {
         f->yaw = to;
-        const int points = FLOOR(fdiv(reach - d, FIX(3)) * KINDS[f->kind].bite);
+        const fix near = FIX_ONE - d / 6;            /* (the genre's own sum) */
+        const int points = FLOOR((fmul(near, near) + near) / 2 * 42) + 1;
         hit_you(z, f, clampi(points, 1, KINDS[f->kind].bite), FIX(6), FIX(5));
     }
+    z->blast = 1, z->blast_x = FLOOR(f->x), z->blast_y = FLOOR(f->y + FIX_ONE / 2), z->blast_z = FLOOR(f->z);
     f->alive = 0;
 }
 
@@ -356,7 +375,7 @@ static void shots_update(Foes *z, const World *w, const Prey *you, Chips *chips,
                              size_of(s->z - you->z) < FIX_FRAC(7, 16) && s->y > you->y - FIX_ONE / 8 &&
                              s->y < you->y + you->eye + FIX_ONE / 4;
             if (hits) {
-                z->blow.points += KINDS[s->kind].bite;
+                z->blow.points += shot_bite(s->kind);
                 z->blow.vx = s->vx / 3, z->blow.vz = s->vz / 3, z->blow.vy = FIX(2);
                 z->blow.by = s->kind;
                 if (s->kind == F_FROST || s->kind == F_WITCH)
@@ -366,6 +385,8 @@ static void shots_update(Foes *z, const World *w, const Prey *you, Chips *chips,
                 block_solid(world_get(w, FLOOR(s->x), FLOOR(s->y), FLOOR(s->z)))) {
                 chips_puff(chips, s->x - fmul(s->vx, t), s->y - fmul(s->vy, t), s->z - fmul(s->vz, t),
                            FIX_ONE / 16, r, g, b, 5);
+                if (s->kind == F_DRIFTER && !z->blast)
+                    z->blast = 2, z->blast_x = FLOOR(s->x - fmul(s->vx, t)), z->blast_y = FLOOR(s->y - fmul(s->vy, t)), z->blast_z = FLOOR(s->z - fmul(s->vz, t));
                 s->ms = 0;
             }
         }
@@ -445,7 +466,7 @@ static fix on_foot(Foes *z, Foe *f, const World *w, const Prey *you, const Aim *
     if (f->mood == M_WIND) {
         if (style == S_BURSTS) {
             f->puff = FIX_ONE - FIX(f->ms) / KINDS[f->kind].wind;
-            if (a->d > FIX_FRAC(44, 10) || !after)
+            if (a->d > FIX(7) || !after)
                 f->mood = M_HUNT;
             else if (!f->ms)
                 burst(z, f, w, you, chips);
@@ -502,7 +523,7 @@ static fix on_foot(Foes *z, Foe *f, const World *w, const Prey *you, const Aim *
     if (!f->dodge_ms)
         f->want = a->to;
     if (style == S_BURSTS) {
-        if (a->d < FIX_FRAC(23, 10) && size_of(a->dy) < FIX(2) && f->seen)
+        if (a->d < FIX(3) && size_of(a->dy) < FIX(3) && f->seen)
             f->mood = M_WIND, f->ms = KINDS[f->kind].wind;
         return run;
     }
@@ -587,14 +608,14 @@ static fix ground_under(const World *w, const Foe *f)
 static void in_the_air(Foes *z, Foe *f, const World *w, const Prey *you, const Aim *a, int after, int dt)
 {
     const fix t = FIX_FRAC(dt, 1000), run = KINDS[f->kind].run;
-    const int swoops = KINDS[f->kind].style == S_SWOOPS;
+    const int swoops = KINDS[f->kind].style == S_SWOOPS, big = f->kind == F_DRIFTER;
     fix fast = 0, high;
     int way = f->yaw;
     f->ms = f->ms > dt ? f->ms - dt : 0;
     f->beat = (f->beat + dt * (swoops ? f->mood == M_ACT ? 5 : 10 : 2)) & ANGLE_MASK;
     if (!after) {
         f->mood = M_ROAM, fast = roam(z, f, dt), way = f->yaw;
-        high = ground_under(w, f) + (swoops ? FIX(3) : FIX_FRAC(12, 10));
+        high = ground_under(w, f) + (swoops ? FIX(3) : big ? FIX(7) : FIX_FRAC(12, 10));
     } else if (swoops) {
         if (f->mood == M_ROAM || (f->mood == M_REST && !f->ms))
             f->ms = f->mood == M_ROAM ? 1200 : 0, f->mood = M_HUNT;
@@ -626,19 +647,21 @@ static void in_the_air(Foes *z, Foe *f, const World *w, const Prey *you, const A
         if (f->mood == M_ROAM)
             f->mood = M_HUNT, f->ms = 900;
         f->want = a->to;
-        high = you->y + FIX_FRAC(9, 10);
+        high = you->y + (big ? FIX(6) : f->kind == F_CINDER ? FIX(2) : FIX_FRAC(9, 10));
         if (f->mood == M_WIND) {
             if (!f->ms) {
                 shoot(z, f, you);
+                if (f->kind == F_CINDER)
+                    shoot_at(z, f, you, DEG(9)), shoot_at(z, f, you, -DEG(9));
                 f->mood = M_HUNT, f->ms = KINDS[f->kind].rest;
                 f->side ^= rnd(z) & 1;
             }
         } else {
-            if (!f->ms && f->seen && a->off < DEG(20) && a->d < FIX(15))
+            if (!f->ms && f->seen && a->off < DEG(20) && a->d < FIX(big ? 32 : 15))
                 f->mood = M_WIND, f->ms = KINDS[f->kind].wind;
-            if (a->d < FIX(5))
+            if (a->d < FIX(big ? 12 : 5))
                 way = (a->to + DEG(180)) & ANGLE_MASK, fast = run;
-            else if (a->d > FIX(9) || !f->seen)
+            else if (a->d > FIX(big ? 22 : 9) || !f->seen)
                 way = a->to, fast = run;
             else
                 way = (a->to + (f->side ? DEG(90) : -DEG(90))) & ANGLE_MASK, fast = KINDS[f->kind].walk;
@@ -688,6 +711,116 @@ static void in_the_water(Foes *z, Foe *f, const World *w, const Prey *you, const
     }
 }
 
+/* ---- the gloam king ---- */
+
+int foes_king(const Foes *z)
+{
+    for (int i = 0; i < FOES_MAX; i++)
+        if (z->f[i].alive && z->f[i].kind == F_KING && !z->f[i].dying_ms)
+            return i;
+    return -1;
+}
+
+int foes_call(Foes *z, const World *w, const Prey *you, Chips *chips)
+{
+    if (foes_king(z) >= 0)
+        return -1;
+    for (int k = 0; k < 60; k++) {               /* in front of you if there is room, some way off */
+        const int ang = you->yaw + (k & 1 ? 1 : -1) * DEG(6) * (k / 2), d = 9 - k % 4;
+        const fix x = you->x + fsin(ang) * d, zz = you->z + fcos(ang) * d;
+        const int y = foot_at(w, FLOOR(x), FLOOR(zz), FLOOR(you->y) + 4, FLOOR(you->y) - 6, 4, 0);
+        if (y < 0 || !in_view(w, x, FIX(y) + FIX(2), zz, you))
+            continue;
+        for (int i = 0; foes_count(z) > FOES_MAX - 3 && i < FOES_MAX; i++)
+            z->f[i].alive = 0;                   /* the others give way */
+        const int at = foes_put(z, F_KING, x, FIX(y), zz, heading(you->x - x, you->z - zz));
+        if (at >= 0) {
+            Foe *f = &z->f[at];
+            f->mood = M_REST, f->ms = 1600, f->seen = 1, f->lost_ms = 0, f->cast_ms = 3500, f->call_ms = 12000, f->blink_ms = 6000;
+            puff(f, chips, 20);
+        }
+        return at;
+    }
+    return -1;
+}
+
+void foes_shove(Foes *z, int i, int level)
+{
+    Foe *f = &z->f[i];
+    if (f->alive && KINDS[f->kind].weight < 8)
+        f->vx += f->vx / 2 * level, f->vz += f->vz / 2 * level;
+}
+
+/* what it does when its arms come down */
+static void king_acts(Foes *z, Foe *f, const World *w, const Prey *you, const Aim *a, Chips *chips)
+{
+    if (f->act == 1) {                           /* the ground shakes: whoever stands on it near by is thrown */
+        for (int k = 0; k < 5; k++)
+            chips_puff(chips, f->x + fsin(DEG(72) * k) * 2, f->y + FIX_ONE / 4, f->z + fcos(DEG(72) * k) * 2, FIX_ONE / 2, 150, 120, 176, 4);
+        if (a->d < FIX_FRAC(52, 10) && !you->aloft && a->dy < FIX_FRAC(3, 2) && a->dy > -FIX_FRAC(3, 2) &&
+            in_view(w, f->x, f->y + FIX(2), f->z, you)) {
+            const int yaw = f->yaw;
+            f->yaw = a->to;
+            hit_you(z, f, a->d < FIX(3) ? KINDS[F_KING].bite : 5, FIX(9), FIX(6));
+            f->yaw = yaw;
+        }
+    } else if (f->act == 2) {
+        for (int k = -1; k <= 1; k++)
+            shoot_at(z, f, you, k * DEG(13));
+    } else {
+        for (int k = 0; k < 2; k++) {            /* one on each side of it */
+            const int ang = f->yaw + (k ? DEG(90) : -DEG(90));
+            const fix x = f->x + fsin(ang) * 2, zz = f->z + fcos(ang) * 2;
+            const int y = foot_at(w, FLOOR(x), FLOOR(zz), FLOOR(f->y) + 2, FLOOR(f->y) - 3, 3, 0);
+            const int i = y < 0 ? -1 : foes_put(z, k ? F_KNIGHT : F_MAGMA, x, FIX(y), zz, f->yaw);
+            if (i >= 0)
+                z->f[i].seen = 1, z->f[i].lost_ms = 0, puff(&z->f[i], chips, 5);
+        }
+    }
+}
+
+static fix rule(Foes *z, Foe *f, const World *w, const Prey *you, const Aim *a, Chips *chips, int dt)
+{
+    const int angry = f->hp * 2 < KINDS[F_KING].hp;
+    f->ms = f->ms > dt ? f->ms - dt : 0;
+    f->cast_ms = f->cast_ms > dt ? f->cast_ms - dt : 0;
+    f->call_ms = f->call_ms > dt ? f->call_ms - dt : 0;
+    f->blink_ms = f->blink_ms > dt ? f->blink_ms - dt : 0;
+    if (!f->dodge_ms)
+        f->want = a->to;
+    if (f->mood == M_WIND) {
+        if (!f->ms) {
+            king_acts(z, f, w, you, a, chips);
+            f->mood = M_REST, f->ms = angry ? 700 : KINDS[F_KING].rest;
+        }
+        return 0;
+    }
+    if (f->mood == M_REST && f->ms)
+        return 0;
+    f->mood = M_HUNT;
+    if (!f->blink_ms && (f->lost_ms > 4000 || a->d > FIX(20))) {      /* you hide: it comes to you */
+        blink(z, f, w, you, chips);
+        f->blink_ms = 5000, f->mood = M_REST, f->ms = 900;
+        return 0;
+    }
+    if (f->seen) {
+        const int wind = angry ? 650 : KINDS[F_KING].wind;
+        if (!f->call_ms && foes_count(z) < 2) {
+            f->mood = M_WIND, f->act = 3, f->ms = wind, f->call_ms = 24000;
+            return 0;
+        }
+        if (a->d < FIX_FRAC(38, 10) && size_of(a->dy) < FIX(2) && (f->cast_ms || f->act == 2)) {
+            f->mood = M_WIND, f->act = 1, f->ms = wind;
+            return 0;
+        }
+        if (!f->cast_ms && a->off < DEG(20)) {
+            f->mood = M_WIND, f->act = 2, f->ms = wind, f->cast_ms = angry ? 3000 : 5000;
+            return 0;
+        }
+    }
+    return a->d < FIX(3) && f->seen ? 0 : angry ? KINDS[F_KING].run * 5 / 4 : KINDS[F_KING].run;
+}
+
 static void step(Foes *z, Foe *f, const World *w, const Prey *you, Chips *chips, int dt)
 {
     const int style = KINDS[f->kind].style;
@@ -705,7 +838,8 @@ static void step(Foes *z, Foe *f, const World *w, const Prey *you, Chips *chips,
                   in_view(w, f->x, f->y + tall_of(f) * 3 / 4, f->z, you);
     }
     f->lost_ms = f->seen ? 0 : f->lost_ms < 60000 ? f->lost_ms + dt : 60000;
-    const int after = f->lost_ms < FORGET_MS;
+    const int after = f->lost_ms < FORGET_MS && (f->kind != F_TUSKER || f->cross);
+    f->call_ms = f->kind == F_TUSKER && f->call_ms > 0 ? f->call_ms - dt : f->call_ms;
     f->dodge_ms = f->dodge_ms > dt ? f->dodge_ms - dt : 0;
 
     if (style == S_SWIMS) {
@@ -713,7 +847,7 @@ static void step(Foes *z, Foe *f, const World *w, const Prey *you, Chips *chips,
     } else if (floats(style)) {
         in_the_air(z, f, w, you, &a, after, dt);
     } else {
-        const fix fast = on_foot(z, f, w, you, &a, after, chips, dt);
+        const fix fast = style == S_RULES ? rule(z, f, w, you, &a, chips, dt) : on_foot(z, f, w, you, &a, after, chips, dt);
         if (!f->alive)
             return;                                     /* (burst) */
         if (f->air)
@@ -753,31 +887,17 @@ static int wild(uint8_t b)
     case B_MUD: case B_PEAT: case B_SCREE: case B_CHALK: case B_RED_ROCK: case B_OCHRE_ROCK: case B_CREAM_ROCK:
     case B_BASALT: case B_MARBLE: case B_FLINT: case B_COAL_ORE: case B_AMBER_ORE: case B_IRON_ORE:
     case B_COPPER_ORE: case B_CRYSTAL_ORE: case B_CINDER: case B_GLOAM: case B_GLOW_MOSS: case B_BONE:
-    case B_UMBRITE_ORE: case B_RUIN_BRICKS:
+    case B_UMBRITE_ORE: case B_RUIN_BRICKS: case B_EMBER_ROCK: case B_ASH_SAND: case B_EMBER_MOSS: case B_EMBER_BRICKS:
+    case B_SPARK_ORE: case B_GOLD_ORE: case B_QUARTZ_ORE:
         return 1;
     default:
         return 0;
     }
 }
 
-static int lamp_near(const World *w, int x, int y, int z)
-{
-    for (int dx = -LAMP_NEAR; dx <= LAMP_NEAR; dx++)
-        for (int dz = -LAMP_NEAR; dz <= LAMP_NEAR; dz++) {
-            if (!world_loaded(w, x + dx, z + dz))
-                continue;
-            const uint8_t *col = &w->blocks[WIDX(x + dx, 0, z + dz)];
-            const int hi = y + 5 < WORLD_H ? y + 5 : WORLD_H - 1;
-            for (int k = y > 4 ? y - 4 : 0; k <= hi; k++)
-                if (col[k] == B_LANTERN)
-                    return 1;
-        }
-    return 0;
-}
-
 static int in_a_village(const World *w, int x, int z)
 {
-    if (w->realm == REALM_HOLLOW || w->hand_built)
+    if (w->realm != REALM_SURFACE || w->hand_built)
         return 0;
     static const int8_t round[5][2] = {{0, 0}, {6, 0}, {-6, 0}, {0, 6}, {0, -6}};
     for (int k = 0; k < 5; k++) {
@@ -794,6 +914,13 @@ static int kind_for(const World *w, uint8_t ground, int under, int y, uint32_t r
 {
     if (w->realm == REALM_HOLLOW)
         LIST(F_KNIGHT, F_GLARELING, F_MAGMA, F_KNIGHT, F_GLARELING, F_MAGMA, F_STONEGRIM, F_WRAITH);
+    if (w->realm == REALM_EMBER) {
+        if (ground == B_EMBER_BRICKS)
+            LIST(F_CINDER, F_CINDER, F_KNIGHT, F_MAGMA, F_CINDER);
+        if (ground == B_EMBER_MOSS)
+            LIST(F_TUSKER, F_TUSKER, F_DRIFTER, F_MAGMA, F_TUSKER);
+        LIST(F_TUSKER, F_MAGMA, F_DRIFTER, F_TUSKER, F_MAGMA, F_DRIFTER, F_SKELETON);
+    }
     if (under && y < 16)
         LIST(F_ZOMBIE, F_SKELETON, F_CAVE_SPIDER, F_MAGMA, F_SLIME, F_KNIGHT, F_CAVE_SPIDER, F_STONEGRIM);
     if (under)
@@ -807,7 +934,7 @@ static int kind_for(const World *w, uint8_t ground, int under, int y, uint32_t r
         LIST(F_SLIME, F_WITCH, F_SLIME, F_ZOMBIE, F_PUFFCAP);
     case B_GRASS: case B_DIRT: case B_DRY_GRASS:
         LIST(F_ZOMBIE, F_SKELETON, F_SPIDER, F_ZOMBIE, F_PUFFCAP, F_ZOMBIE, F_SKELETON, F_SPIDER, F_GLOOMWING, F_WRAITH,
-             F_WITCH);
+             F_WITCH, F_RAIDER, F_RAIDER);
     default:
         LIST(F_ZOMBIE, F_SKELETON, F_SPIDER, F_SKELETON, F_GLOOMWING);
     }
@@ -834,7 +961,9 @@ static void try_water(Foes *z, const World *w, const Prey *you)
 
 static void try_spawn(Foes *z, const World *w, const Prey *you)
 {
-    const int px = FLOOR(you->x), py = FLOOR(you->y), pz = FLOOR(you->z), hollow = w->realm == REALM_HOLLOW;
+    if (foes_king(z) >= 0)
+        return;                                         /* (it calls its own) */
+    const int px = FLOOR(you->x), py = FLOOR(you->y), pz = FLOOR(you->z), hollow = w->realm != REALM_SURFACE;      /* (or the ember) */
     if (you->in_water && !hollow)
         try_water(z, w, you);
     const int below = !hollow && world_underground(w, px, py + 1, pz);
@@ -855,15 +984,23 @@ static void try_spawn(Foes *z, const World *w, const Prey *you)
             continue;
         const int kind = kind_for(w, world_get(w, x, y - 1, zz), under, y, rnd(z) >> 8);
         const fix fx = FIX(x) + FIX_ONE / 2, fz = FIX(zz) + FIX_ONE / 2;
+        if (kind == F_DRIFTER) {                        /* up where there is room for it */
+            int room = 1;
+            for (int c = 0; c < 45 && room; c++)
+                room = is_open(w, x + c % 3 - 1, y + 5 + c / 9, zz + c / 3 % 3 - 1);
+            if (room && foes_count(z) < most)
+                foes_put(z, kind, fx, FIX(y + 6), fz, (int)(rnd(z) & ANGLE_MASK));
+            continue;
+        }
         if (KINDS[kind].tall * KINDS[kind].size > 34 * 16 && foot_at(w, x, zz, y, y, 3, 0) < 0)
             continue;
         if ((below || hollow || d < 20) && in_view(w, fx, FIX(y) + FIX_FRAC(3, 2), fz, you) &&
             size_of(turn_to(you->yaw, heading(fx - you->x, fz - you->z))) < DEG(75))
             continue;                                   /* it would come out of nothing before your eyes */
-        if (lamp_near(w, x, y, zz) || in_a_village(w, x, zz))
+        if (world_lit_near(w, x, y, zz, LAMP_NEAR) || in_a_village(w, x, zz))
             continue;
         foes_put(z, kind, fx, FIX(y), fz, (int)(rnd(z) & ANGLE_MASK));
-        if ((kind == F_ZOMBIE || kind == F_CAVE_SPIDER) && foes_count(z) < FOES_MOST && rnd(z) & 1) {   /* two of them */
+        if ((kind == F_ZOMBIE || kind == F_CAVE_SPIDER || kind == F_TUSKER) && foes_count(z) < FOES_MOST && rnd(z) & 1) {   /* two of them */
             const int y2 = foot_at(w, x + 2, zz + 1, y + 1, y - 2, 2, 0);
             if (y2 > 0)
                 foes_put(z, kind, fx + FIX(2), FIX(y2), fz + FIX_ONE, (int)(rnd(z) & ANGLE_MASK));
@@ -874,7 +1011,7 @@ static void try_spawn(Foes *z, const World *w, const Prey *you)
 
 void foes_update(Foes *z, const World *w, const Prey *you, Chips *chips, int dt)
 {
-    z->blow = (Blow){0};
+    z->blow = (Blow){0}, z->blast = 0;
     if (!you->prey) {
         for (int i = 0; i < FOES_MAX; i++)
             z->f[i].alive = 0;
@@ -907,7 +1044,7 @@ void foes_update(Foes *z, const World *w, const Prey *you, Chips *chips, int dt)
             const int x = FLOOR(f->x), y = FLOOR(f->y), zz = FLOOR(f->z);
             const int sun = w->realm == REALM_SURFACE && !you->night && KINDS[f->kind].style != S_SWIMS &&
                             !world_underground(w, x, y + 1, zz);
-            if ((sun && rnd(z) % 4u == 0) || (f->lost_ms > 40000 && (dx > FIX(26) || dz > FIX(26)))) {
+            if ((sun && rnd(z) % 4u == 0) || (f->lost_ms > 40000 && f->kind != F_KING && (dx > FIX(26) || dz > FIX(26)))) {
                 f->dying_ms = DYING_MS;
                 puff(f, chips, 4);
                 if (sun && KINDS[f->kind].undead)       /* it goes up in flames */
@@ -935,6 +1072,9 @@ int foes_strike(Foes *z, int i, int points, fix px, fix pz, Chips *chips, int *i
     f->hp -= points, f->hit_ms = HIT_MS;
     f->seen = 1, f->lost_ms = 0, f->look_ms = 300;
     puff(f, chips, 3);
+    for (int k = 0; k < FOES_MAX && f->kind == F_TUSKER; k++)       /* they stand by each other */
+        if (z->f[k].alive && z->f[k].kind == F_TUSKER && size_of(z->f[k].x - f->x) < FIX(14) && size_of(z->f[k].z - f->z) < FIX(14))
+            z->f[k].cross = 1, z->f[k].seen = 1, z->f[k].lost_ms = 0;
     f->blink_ms = f->blink_ms < 500 ? f->blink_ms : 500;            /* (a wraith struck is soon gone) */
     const int firm = points >= FIRM;
     if (f->mood == M_WIND && firm && weight < 4 && style != S_BURSTS)
@@ -947,7 +1087,7 @@ int foes_strike(Foes *z, int i, int points, fix px, fix pz, Chips *chips, int *i
         f->vx = fmul(fsin(from), FIX(6)), f->vz = fmul(fcos(from), FIX(6));
         if (f->mood == M_ACT)
             f->mood = M_REST, f->ms = KINDS[f->kind].rest;
-    } else {
+    } else if (style != S_RULES) {                      /* (nothing moves the king) */
         leap(f, from, (firm ? FIX(6) : FIX(3)) / weight, weight < 4 && firm ? FIX_FRAC(40, 10) : FIX_FRAC(15, 10));
     }
     if (f->hp > 0)
@@ -955,6 +1095,14 @@ int foes_strike(Foes *z, int i, int points, fix px, fix pz, Chips *chips, int *i
     z->slain++;
     f->dying_ms = DYING_MS;
     puff(f, chips, 8);
+    if (style == S_RULES) {                             /* and all who came with it fall */
+        puff(f, chips, 12);
+        for (int k = 0; k < FOES_MAX; k++)
+            if (z->f[k].alive && !z->f[k].dying_ms)
+                z->f[k].dying_ms = DYING_MS;
+        for (int k = 0; k < SHOTS_MAX; k++)
+            z->s[k].ms = 0;
+    }
     if (style == S_HOPS && !f->small) {                 /* it falls in two */
         for (int k = 0; k < 2; k++) {
             const int side = from + (k ? DEG(90) : -DEG(90));
@@ -971,6 +1119,20 @@ int foes_strike(Foes *z, int i, int points, fix px, fix pz, Chips *chips, int *i
         return 1;                                       /* (two of them: half as often each) */
     *item = rnd(z) % 5u == 0 ? KINDS[f->kind].rare : KINDS[f->kind].drop;
     *n = *item == KINDS[f->kind].drop ? rnd_in(z, KINDS[f->kind].least, KINDS[f->kind].most) : 1;
+    return 1;
+}
+
+int foes_barter(Foes *z, int i, int *item, int *n)
+{
+    static const struct { uint8_t item, least, most; } GIVES[] = {
+        {I_QUARTZ, 4, 9}, {0, 1, 1}, {I_STRING, 3, 8}, {I_POWDER, 2, 4}, {I_ARROW, 6, 16}, {I_IRON, 2, 5},
+        {I_LEATHER, 2, 6}, {I_EMBER_ROD, 1, 1}, {I_COAL, 6, 12}, {I_LIGHTER, 1, 1}, {I_CRYSTAL, 1, 2}, {I_SPARK_DUST, 5, 12}};
+    Foe *f = &z->f[i];
+    if (!f->alive || f->dying_ms || f->kind != F_TUSKER || f->cross || f->call_ms > 0)
+        return 0;
+    const int k = rnd_in(z, 0, (int)(sizeof GIVES / sizeof *GIVES) - 1);
+    *item = k == 1 ? ITEM_OF(B_OBSIDIAN) : GIVES[k].item, *n = rnd_in(z, GIVES[k].least, GIVES[k].most);
+    f->call_ms = 2500, f->walk_ms = -2500;
     return 1;
 }
 
@@ -1151,6 +1313,61 @@ static const Part STONEGRIM[] = {
     {5, 6, 0, 7, 12, 8, 82, 76, 90, 0, P_LEG_R, SK_ROCK, 0},
 };
 #undef GRIM
+#define ROBE 108, 78, 146, 0
+#define GOLD 236, 190, 84
+static const Part KING[] = {
+    {0, 9, 0, 17, 18, 13, ROBE, P_BODY, SK_CLOTH, 0},
+    {0, 26, 0, 14, 17, 11, ROBE, P_BODY, SK_CLOTH, 0},
+    {0, 36, 0, 23, 5, 14, 46, 34, 70, 0, P_BODY, SK_PLATES, 0},     /* shoulders */
+    {0, 28, 6, 5, 6, 1, 255, 96, 214, 1, P_BODY, 0, 0},             /* its heart, burning */
+    {0, 44, 0, 11, 11, 11, 224, 218, 232, 0, P_HEAD, SK_BONE, SK_SKULL},
+    {0, 50, 0, 13, 3, 13, GOLD, 0, P_HEAD, SK_PLATES, 0},           /* the crown and its points */
+    {-5, 53, 5, 2, 5, 2, GOLD, 0, P_HEAD, 0, 0}, {5, 53, 5, 2, 5, 2, GOLD, 0, P_HEAD, 0, 0},
+    {0, 54, 6, 2, 6, 2, 255, 96, 214, 1, P_HEAD, 0, 0},
+    {-3, 44, 6, 2, 2, 1, 255, 130, 226, 1, P_HEAD, 0, 0}, {3, 44, 6, 2, 2, 1, 255, 130, 226, 1, P_HEAD, 0, 0},
+    {-13, 26, 0, 7, 20, 7, ROBE, P_ARM_L, SK_CLOTH, 0}, {13, 26, 0, 7, 20, 7, ROBE, P_ARM_R, SK_CLOTH, 0},
+    {-13, 14, 0, 5, 6, 5, 206, 200, 214, 0, P_ARM_L, SK_BONE, 0}, {13, 14, 0, 5, 6, 5, 206, 200, 214, 0, P_ARM_R, SK_BONE, 0},
+};
+#undef ROBE
+#undef GOLD
+/* a lantern as big as you are, and what burns in it looks back */
+#define BAR(x, z) {x, 14, z, 1, 12, 1, 74, 60, 62, 0, P_BODY, 0, 0}
+static const Part CINDER[] = {
+    {0, 14, 0, 9, 9, 9, 255, 172, 62, 1, P_BODY, SK_MAGMA, SK_CINDER_FACE},
+    {0, 21, 0, 13, 2, 13, 74, 60, 62, 0, P_BODY, SK_PLATES, 0}, {0, 23, 0, 7, 3, 7, 90, 72, 70, 0, P_BODY, SK_PLATES, 0},
+    {0, 7, 0, 13, 2, 13, 74, 60, 62, 0, P_BODY, SK_PLATES, 0},
+    BAR(-6, -6), BAR(6, -6), BAR(-6, 6), BAR(6, 6),
+    {0, 3, 0, 5, 6, 5, 236, 96, 34, 1, P_TAIL, 0, 0}, {-3, 2, -2, 2, 5, 2, 255, 196, 90, 1, P_TAIL, 0, 0},
+    {3, 2, 2, 2, 5, 2, 255, 196, 90, 1, P_TAIL, 0, 0},
+    {0, 14, 8, 5, 5, 3, 255, 236, 150, 1, P_LOAD, 0, 0},
+};
+#undef BAR
+#define PALE 226, 214, 210, 0
+static const Part DRIFTER[] = {
+    {0, 11, 0, 14, 12, 14, PALE, P_BODY, SK_FUR, SK_DRIFT_FACE},
+    {0, 17, 0, 10, 2, 10, 236, 226, 222, 0, P_BODY, SK_FUR, 0},
+    {-5, 2, 4, 2, 7, 2, PALE, P_TAIL, 0, 0}, {5, 2, 4, 2, 7, 2, PALE, P_TAIL, 0, 0}, {0, 3, 5, 2, 5, 2, PALE, P_TAIL, 0, 0},
+    {-5, 2, -4, 2, 6, 2, PALE, P_TAIL, 0, 0}, {5, 2, -4, 2, 7, 2, PALE, P_TAIL, 0, 0}, {0, 1, -5, 2, 8, 2, PALE, P_TAIL, 0, 0},
+    {0, 7, 8, 5, 5, 3, 255, 146, 60, 1, P_LOAD, 0, 0},
+};
+#undef PALE
+static const Part TUSKER[] = {
+    {0, 18, 0, 8, 12, 4, 122, 84, 58, 0, P_BODY, SK_CLOTH, 0}, {0, 13, 0, 9, 2, 5, 226, 178, 66, 0, P_BODY, 0, 0},
+    {0, 28, 0, 10, 8, 8, 226, 152, 132, 0, P_HEAD, SK_FUR, SK_TUSK_FACE},
+    {0, 26, 5, 4, 3, 2, 206, 124, 110, 0, P_HEAD, 0, SK_SNOUT},
+    {-3, 26, 5, 1, 3, 1, 244, 238, 220, 0, P_HEAD, 0, 0}, {3, 26, 5, 1, 3, 1, 244, 238, 220, 0, P_HEAD, 0, 0},
+    {-6, 28, 0, 1, 5, 4, 206, 124, 110, 0, P_HEAD, 0, 0}, {6, 28, 0, 1, 5, 4, 206, 124, 110, 0, P_HEAD, 0, 0},
+    ARMS(6, 4, 226, 152, 132, SK_FUR), LEGS(4, 96, 70, 54, SK_CLOTH),
+    {6, 12, 6, 1, 2, 12, 122, 84, 48, 0, P_ARM_R, 0, 0}, {6, 10, 10, 1, 5, 4, 246, 202, 76, 0, P_ARM_R, 0, 0},
+};
+static const Part RAIDER[] = {
+    {0, 18, 0, 8, 12, 4, 74, 84, 82, 0, P_BODY, SK_CLOTH, 0}, {0, 17, -3, 9, 14, 1, 128, 44, 40, 0, P_BODY, SK_CLOTH, 0},
+    {0, 28, 0, 8, 8, 8, 188, 150, 124, 0, P_HEAD, SK_FUR, SK_RAIDER_FACE},
+    {0, 32, -1, 9, 3, 9, 62, 54, 52, 0, P_HEAD, SK_CLOTH, 0},
+    ARMS(6, 4, 86, 96, 94, SK_CLOTH), LEGS(4, 62, 56, 58, SK_CLOTH),
+    {-6, 12, 4, 2, 2, 10, 124, 88, 54, 0, P_ARM_L, 0, 0}, {-6, 12, 8, 10, 1, 2, 92, 66, 42, 0, P_ARM_L, 0, 0},    /* a crossbow */
+    {-6, 13, 5, 1, 1, 9, 214, 206, 188, 0, P_LOAD, 0, 0},
+};
 #undef EYE
 
 #define BUILD(a) [F_##a] = {a, (int)(sizeof(a) / sizeof((a)[0]))}
@@ -1158,10 +1375,12 @@ static const struct { const Part *p; int n; } BUILT[F_KINDS] = {
     BUILD(ZOMBIE), BUILD(SKELETON), BUILD(SPIDER), BUILD(SLIME),
     BUILD(WITCH), BUILD(MUMMY), BUILD(FROST), BUILD(GLOOMWING),
     BUILD(WRAITH), BUILD(PUFFCAP), BUILD(CAVE_SPIDER), BUILD(SEA_ZOMBIE),
-    BUILD(KNIGHT), BUILD(MAGMA), BUILD(GLARELING), BUILD(STONEGRIM)};
+    BUILD(KNIGHT), BUILD(MAGMA), BUILD(GLARELING), BUILD(STONEGRIM), BUILD(KING),
+    BUILD(CINDER), BUILD(DRIFTER), BUILD(TUSKER), BUILD(RAIDER)};
 #undef BUILD
 _Static_assert(sizeof FROST / sizeof *FROST <= FOE_BOXES && sizeof SPIDER / sizeof *SPIDER <= FOE_BOXES &&
-               sizeof KNIGHT / sizeof *KNIGHT <= FOE_BOXES && sizeof STONEGRIM / sizeof *STONEGRIM <= FOE_BOXES,
+               sizeof KNIGHT / sizeof *KNIGHT <= FOE_BOXES && sizeof STONEGRIM / sizeof *STONEGRIM <= FOE_BOXES &&
+               sizeof KING / sizeof *KING <= FOE_BOXES && sizeof TUSKER / sizeof *TUSKER <= FOE_BOXES,
                "more boxes than there is room for");
 
 /* (y, z) turned by `tilt` round (py, pz); forward ends go up */
@@ -1177,7 +1396,7 @@ static int one_foe(const Foe *f, int group, RBox *out, int max)
     fix size = scale_of(f);
     const int style = KINDS[f->kind].style;
     /* beaten, those with legs topple over backwards and are gone; the others shrink away */
-    const int topples = style == S_BITES || style == S_THROWS;
+    const int topples = style == S_BITES || style == S_THROWS || style == S_RULES;
     int fall = 0;
     if (f->dying_ms && topples) {
         const int t = clampi(DYING_MS - f->dying_ms, 0, DYING_MS - SHRINK_MS);
@@ -1214,6 +1433,8 @@ static int one_foe(const Foe *f, int group, RBox *out, int max)
         tint = 130;
     else if (f->puff && f->mood == M_WIND && (f->ms / 130 & 1))
         tint = 110, tg = 236, tb = 190;                      /* about to burst: it flickers pale */
+    else if (style == S_RULES && f->hp * 2 < KINDS[F_KING].hp)
+        tint = 44, tg = 30, tb = 90;                         /* angry */
     for (int k = 0; k < BUILT[f->kind].n && n < max; k++) {
         const Part *q = &BUILT[f->kind].p[k];
         if (q->part == P_LOAD && f->mood != M_WIND)
@@ -1308,10 +1529,12 @@ int foes_boxes(const Foes *z, int group, RBox *out, int max)
         RBox *b = &out[n++];
         int r, g, bl;
         burst_colour(s->kind, &r, &g, &bl);
-        const int arrow = s->kind == F_SKELETON || s->kind == F_FROST;
+        const int arrow = s->kind == F_SKELETON || s->kind == F_FROST || s->kind == F_RAIDER, ball = s->kind == F_DRIFTER;
         *b = (RBox){.x = s->x, .y = s->y, .z = s->z, .r = (uint8_t)r, .g = (uint8_t)g, .b = (uint8_t)bl, .glow = !arrow};
         const int brew = s->kind == F_WITCH;
         b->hx = b->hy = arrow ? FIX_ONE / 32 : FIX_ONE / 10, b->hz = arrow ? FIX_ONE * 5 / 16 : brew ? FIX_ONE / 8 : FIX_ONE / 4;
+        if (ball)
+            b->hx = b->hy = b->hz = FIX_ONE * 5 / 16, b->r = 255, b->g = 140, b->b = 56;
         /* an arrow lies along its flight; a bottle tumbles */
         const int a = heading(s->vx, s->vz);
         const fix along = fmul(s->vx, fsin(a)) + fmul(s->vz, fcos(a));

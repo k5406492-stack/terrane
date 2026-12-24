@@ -7,27 +7,40 @@ A first-person 3D block-building game for the TI-Nspire CX II calculator, writte
 
 | | |
 |---|---|
-| ![A village by day](docs/village.png) | ![The same kind of place at night](docs/night.png) |
-| ![A river from above](docs/river.png) | ![Crafting](docs/crafting.png) |
-| ![Dusk over a snowy village](docs/snow_dusk.png) | ![The Hollow](docs/hollow.png) |
+| ![A village, with its iron guard](docs/village.png) | ![Goats in a blossom grove](docs/blossom.png) |
+| ![Monsters in the woods at night](docs/night.png) | ![Wiring: a lever, spark dust, lamps, pistons and kegs](docs/wiring.png) |
+| ![A portal in the Ember, and a tusker](docs/portal.png) | ![An Ember fortress, a drifter and a cinder wisp](docs/fortress.png) |
+| ![Trading with a smith](docs/trading.png) | ![Crafting at a workbench](docs/crafting.png) |
+| ![Wolves among the ice spires](docs/spires.png) | ![A bone knight in the Hollow](docs/hollow.png) |
 
-![The sixteen monsters, and four places they live](docs/monsters.png)
+![All the animals and monsters](docs/creatures.png)
 
-(Drawn by the PC build, which runs the same game code; most of them at twice the calculator's
-320 x 240.)
+(Drawn by the PC build, which runs the same game code, with the creatures put in place for the
+picture; shown at twice the calculator's 320 x 240.)
 
 ## What's in it
 
-- An endless world from a seed: seas, rivers, mountain ranges, canyons, caves, eleven kinds of land
-  and villages.
-- Survival (gather, craft, mind the drops) or creative (any block, any time).
-- Sixteen monsters in survival: zombies, skeletons, spiders, slimes, witches and more, at night, in
-  caves, in deep water and in the Hollow. Lanterns, villages and closed houses keep them away, and
-  MONSTERS: OFF in the options stops them. Make a sword before the first night: bare hands hardly
-  hold them off.
-- Tools and swords of wood, stone, iron and umbrite, a 3 x 3 crafting grid with a recipe book, and chests.
-- Animals to feed, villagers who go about their work and go home at night, a ten-minute day.
+- An endless world from a seed: seas, rivers, mountain ranges, canyons, caves, sixteen kinds of
+  land and villages.
+- Survival (gather, craft, eat, mind the drops) or creative (any block, any time, and flying).
+- Hunger, food and cooking; a furnace that smelts ore; beds, torches and four sets of armour.
+- Farming: till, sow and reap wheat, plant saplings, breed animals and shear sheep.
+- Doors that open, ladders, fences, slabs and stairs; broken blocks drop small items; rain and snow.
+- Tools that wear out, a bow and arrows, experience points and a rune table that spends them.
+- The gloam king, who comes when you blow a deep horn in the Hollow.
+- Wiring: spark dust, levers, buttons, plates, repeaters, lamps, pistons and kegs that blow up.
+- Villagers who trade for amber, wolves and cats to win over, and iron guards who keep the village safe.
+- Twenty monsters in survival: zombies, skeletons, spiders, slimes, witches and more, at night, in
+  caves, in deep water and in the two worlds below. Lanterns, villages and closed houses keep them
+  away, and MONSTERS: OFF in the options stops them. A puffcap's burst breaks blocks. Make a sword
+  before the first night: bare hands hardly hold them off.
+- Tools and swords of wood, stone, iron and umbrite, a recipe book, a 2 x 2 grid in the bag and 3 x 3 at a workbench, and chests.
+- Animals to feed, villagers who go about their work and go home at night, a twenty-minute day.
 - A second world below, the Hollow: stand in a ring of eight rift stones for two seconds.
+- A third one, the Ember: build a frame of obsidian (4 wide, 5 high), light it with a lighter and
+  stand in it. Lava, fortresses, and folk who barter for gold.
+- Texture packs: `tools/make_textures.py` turns a pack you have (or your own PNGs) into
+  `terrane_textures.tns`; put it beside the game. None comes with it.
 - A first-person view, or your character seen from behind or in front.
 - Your world is saved when you quit, and every five minutes while you're building.
 
@@ -43,8 +56,8 @@ and Ndless r2022**; other models and versions may or may not work.
 3. Open it. If the calculator says the format isn't supported, Ndless isn't running: start it again.
 
 The game writes its world next to itself, as `terrane_world.tns`. Starting a new world keeps the
-one before as `terrane_world_old.tns`. Worlds from versions 1.0 and 1.1 open in 1.1.1, but once you
-have saved with a sword in the world, 1.0 can't open it any more.
+one before as `terrane_world_old.tns`. Worlds from older versions open in this one, but once it has
+saved a world, no older version can open it any more: keep a copy if you want to go back.
 
 The CX II runs at a lower clock after a USB cable has been plugged in. If the game feels slow,
 unplug the cable and turn the calculator off and on.
@@ -52,9 +65,11 @@ unplug the cable and turn the calculator off and on.
 | Key | What it does |
 |---|---|
 | Touchpad | drag to look, click to break (hold it) or to strike a monster |
-| 8 4 6 2 | walk; 8 twice quickly, or Shift with 8, to run |
-| 5 | jump, swim up |
-| Enter | place a block, open a chest, feed an animal |
+| 8 4 6 2 | walk; 8 twice quickly to run |
+| Shift, held | sneak: slowly, and never over an edge; down while flying; hold on to a ladder |
+| 5 | jump, swim up, climb; in creative, twice quickly to fly and again to stop |
+| Enter | place a block; use a door, bed, chest, lever, workbench, furnace or rune table; trade with a villager; feed, milk or shear an animal; put on armour |
+| Enter, held | eat; draw the bow (let go to shoot) |
 | Shift + Enter | place a block against a chest |
 | + and - | next and previous slot |
 | Tab | the bag and recipes; in creative, every block |

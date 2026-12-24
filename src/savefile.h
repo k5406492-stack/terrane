@@ -6,16 +6,21 @@
  *                          flat battery, a crash) never spoils the one before it
  *   terrane_world_old.tns   the world you had before choosing New world, kept in case
  * The game was called Strata until 2026-12-21: with none of its own there, it goes on from
- * strata_world.tns. That file is only read, and moved if you then choose New world. */
+ * strata_world.tns. That file is only read, and moved if you then choose New world.
+ * Beside them may be a texture pack, terrane_textures.tns (textures.h): only read. */
 #pragma once
 #include <stdint.h>
 
 typedef struct {
-    char save[256], fresh[256], old[256], strata[256];
+    char save[256], fresh[256], old[256], strata[256], textures[256];
 } SavePaths;
 
 /* The paths next to program path self (argv[0]); 0, or -1 if self has no folder. */
 int savefile_paths(SavePaths *p, const char *self);
+
+/* Read the texture pack there, if any, and put it to use: how many pictures; 0 none there, -1 it
+ * isn't whole (then the game's own stay). */
+int savefile_textures(const SavePaths *p);
 
 /* Read a whole file into a new buffer (free it): its length, -1 if there is no such
  * file, -2 if it couldn't be read (or is over 8 MB). */

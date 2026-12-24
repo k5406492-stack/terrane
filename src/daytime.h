@@ -1,20 +1,20 @@
-/* The time of day: a day of 10 minutes.
+/* The time of day: a day of 20 minutes.
  *
  *     0 s  morning: full daylight
- *   270 s  dusk begins: the light falls over 100 s, setting off and arriving gently
- *   370 s  night
- *   500 s  dawn: the light comes back over 100 s, the same way
- *   600 s  morning again
+ *   590 s  dusk begins: the light falls over 100 s, setting off and arriving gently
+ *   690 s  night
+ *  1100 s  dawn: the light comes back over 100 s, the same way
+ *  1200 s  morning again
  *
  * A new world starts in the morning. The sun crosses the sky from east to west between
  * the middle of dawn and the middle of dusk; the moon goes round opposite it. */
 #pragma once
 #include <stdint.h>
 
-#define DAY_MS 600000u
-#define DUSK_MS 270000u
-#define NIGHT_MS 370000u
-#define DAWN_MS 500000u
+#define DAY_MS 1200000u
+#define DUSK_MS 590000u
+#define NIGHT_MS 690000u
+#define DAWN_MS 1100000u
 
 /* How light it is, 0 (night) .. lights - 1 (full day). */
 int day_light(uint32_t ms, int lights);

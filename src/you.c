@@ -208,7 +208,7 @@ static void held(Boxes *o, const Joint *arm, const Camera *cam, int item)
         if (icon)
             plain = average(icon);
         else
-            as_skin(&skin_held[0], TEX_PIXELS[BLOCK_TEX[item][1]]), as_skin(&skin_held[1], TEX_PIXELS[BLOCK_TEX[item][0]]);
+            as_skin(&skin_held[0], TEX_PIXELS[BLOCK_TEX[item_cube(item)][1]]), as_skin(&skin_held[1], TEX_PIXELS[BLOCK_TEX[item_cube(item)][0]]);
     }
     int level;
     const int tool = item_tool(item, &level);
@@ -235,6 +235,10 @@ static void held(Boxes *o, const Joint *arm, const Camera *cam, int item)
         } else if (tool == TOOL_SPADE) {
             add(o, arm, 0, -35, 46, 6, 2, 9, c, SK_FUR, 0);
         }
+    } else if (item == I_BOW) {          /* upright once the arm is out */
+        add(o, arm, 0, -38, 0, 2, 3, 14, WOOD, SK_FUR, 0);
+        add(o, arm, 0, -34, 16, 2, 5, 2, WOOD, SK_FUR, 0);
+        add(o, arm, 0, -34, -16, 2, 5, 2, WOOD, SK_FUR, 0);
     } else if (item == B_DOOR) {
         add(o, arm, 2, -32, 18, 2, 18, 10, plain, SK_CLOTH, 0);
     } else {
@@ -325,12 +329,14 @@ int you_boxes(const You *y, const Player *p, const Hand *h, int hurt, const Worl
     const int stroke = (int)((int64_t)fsin(y->paddle) * DEG(55) >> 16) * y->swim / 256;
     const int l_leg = stride + kick + DEG(24) * y->air / 256;
     const int r_leg = -stride - kick - DEG(16) * y->air / 256;
-    const int l_arm = -stride + stroke + DEG(34) * y->swim / 256 + DEG(26) * y->air / 256;
+    int l_arm = -stride + stroke + DEG(34) * y->swim / 256 + DEG(26) * y->air / 256;
     int r_arm = stride - stroke + DEG(34) * y->swim / 256 + DEG(26) * y->air / 256;
     const int item = h->item;
     if (item)
         r_arm = r_arm / 2 + DEG(22);
     r_arm += DEG(lifted(h));
+    if (h->draw)                         /* the bow held out, the other hand at the string */
+        l_arm += (DEG(80) - l_arm) * h->draw / 256, r_arm += (DEG(88) - r_arm) * h->draw / 256;
 
     /* up and down with each step, and down on landing: the legs stay */
     const fix sink = p->dip - fmul(amp, FIX_ONE - fcos(2 * p->step_phase)) / 64;

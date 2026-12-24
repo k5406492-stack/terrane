@@ -1,4 +1,4 @@
-/* Making the world from a seed, a chunk at a time: eleven biomes, hills,
+/* Making the world from a seed, a chunk at a time: sixteen biomes, hills,
  * lakes, beaches, layers of rock, caves, ore, trees and buildings.
  *
  * Every block is worked out from its position and the seed alone (things that reach
@@ -16,6 +16,14 @@ void worldgen_at(World *w, uint32_t seed, int x, int z);
 
 /* The Hollow's floor height at (x, z): the first open block over its cinder (part F). */
 int worldgen_hollow_floor(uint32_t seed, int x, int z);
+
+/* The ember world's (2.0): lava stands up to EMBER_LAVA; at (x, z) the first open block over its
+ * ground (under the lava, or in it, where that is lower) and the first of its rock sky. */
+#define EMBER_LAVA 10
+int worldgen_ember_floor(uint32_t seed, int x, int z, int *ceil);
+/* The fortress of 128 x 128 area (ax, az), if it has one: its middle, and its floor's height. */
+#define FORT_FLOOR 24
+int worldgen_fortress(uint32_t seed, int ax, int az, int *x, int *z);
 
 /* What kind of place (LOOT_*, chests.h) a chest the land came with at (x, z) stands in. */
 int worldgen_loot(uint32_t seed, int realm, int x, int z);
@@ -52,11 +60,15 @@ int world_ground(const World *w, int x, int z);
 /* What makes the land at (x, z), from the seed alone: for tests and tools. */
 enum { REGION_TEMPERATE, REGION_DRY, REGION_COLD, REGION_MARSH, REGION_SAVANNA,
        REGION_RAINFOREST, REGION_AUTUMN, REGION_PALE_WOODS, REGION_HIGHLANDS, REGION_CANYON,
-       REGION_COAST, REGIONS };
+       REGION_COAST,
+       /* only in the rich land: */
+       REGION_MEADOW, REGION_DARK_WOODS, REGION_BLOSSOM, REGION_TOADSTOOL, REGION_SPIRES, REGIONS };
 int worldgen_height(uint32_t seed, int x, int z);
-/* Which land the world in use has: the first (until 2026-12-22; a saved world keeps it) or
- * the wide one. A new world gets LAND_NEW. The save keeps the number. */
-enum { LAND_FIRST, LAND_WIDE, LAND_KINDS, LAND_NEW = LAND_WIDE };
+/* Which land the world in use has: the first (until 2026-12-22), the wide one (until 2.0) or
+ * the rich one: the wide land's shapes with five more biomes, small plants, pumpkins, melons,
+ * ore for sparks and gold, and lava deep down. A saved world keeps the one it was made with; a
+ * new one gets LAND_NEW. The save keeps the number. */
+enum { LAND_FIRST, LAND_WIDE, LAND_RICH, LAND_KINDS, LAND_NEW = LAND_RICH };
 void worldgen_set_land(int kind);
 int worldgen_land_kind(void);
 /* The same before any village levelled it (village.c asks this to see where one fits). */

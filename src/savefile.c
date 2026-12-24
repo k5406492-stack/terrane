@@ -3,6 +3,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "save.h"
+#include "textures.h"
 
 #define READ_MAX (8L << 20)
 
@@ -14,14 +15,23 @@ int savefile_paths(SavePaths *p, const char *self)
     const size_t dir = slash ? (size_t)(slash - self) + 1 : 0;
     if (!slash || dir + 32 > sizeof p->save)
         return -1;
-    static const char *const names[4] = {"terrane_world.tns", "terrane_world_new.tns",
-                                         "terrane_world_old.tns", "strata_world.tns"};
-    char *const out[4] = {p->save, p->fresh, p->old, p->strata};
-    for (int i = 0; i < 4; i++) {
+    static const char *const names[5] = {"terrane_world.tns", "terrane_world_new.tns",
+                                         "terrane_world_old.tns", "strata_world.tns", "terrane_textures.tns"};
+    char *const out[5] = {p->save, p->fresh, p->old, p->strata, p->textures};
+    for (int i = 0; i < 5; i++) {
         memcpy(out[i], self, dir);
         strcpy(out[i] + dir, names[i]);
     }
     return 0;
+}
+
+int savefile_textures(const SavePaths *p)
+{
+    uint8_t *buf;
+    const long len = savefile_read(p->textures, &buf);
+    const int n = len == -1 ? 0 : len < 0 ? -1 : textures_load(buf, len);
+    free(buf);
+    return n;
 }
 
 long savefile_read(const char *path, uint8_t **buf)

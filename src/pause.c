@@ -66,6 +66,8 @@ void pause_draw(uint16_t *fb, const Pause *p, const Game *g)
     }
     if (g->world.realm == REALM_HOLLOW)
         add(line, &k, "   IN THE HOLLOW");
+    if (g->world.realm == REALM_EMBER)
+        add(line, &k, "   IN THE EMBER");
     draw_label(fb, line, 42, 1, RGB(200, 210, 230));
 
     const int tall = p->page ? 21 : 28, step = p->page ? 23 : 34;

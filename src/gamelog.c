@@ -146,6 +146,7 @@ void glog_frame(GameLog *l, const Game *g, int scale, uint32_t now_ms, const Fra
                   g->player.on_ground ? "" : "  in the air", chunks, g->clock_off ? "" : day);
         if (g->world.realm != l->realm) {
             glog_line(l, now_ms, "now %s", g->world.realm == REALM_HOLLOW ? "in the Hollow"
+                                                  : g->world.realm == REALM_EMBER ? "in the Ember"
                                                                           : "on the surface");
             l->realm = g->world.realm;
         }

@@ -80,6 +80,49 @@ const uint8_t BLOCK_TEX[B_COUNT][3] = {
     [B_BELL] = {TEX_DARK_PLANKS, TEX_BELL, TEX_DARK_PLANKS},
     [B_PLASTER] = {TEX_PLASTER, TEX_PLASTER, TEX_PLASTER},
     [B_AWNING] = {TEX_AWNING, TEX_AWNING, TEX_AWNING},
+    [B_FURNACE_LIT] = {TEX_COBBLE, TEX_FURNACE_LIT, TEX_COBBLE},
+    [B_SOIL] = {TEX_SOIL, TEX_DIRT, TEX_DIRT},
+    [B_WET_SOIL] = {TEX_WET_SOIL, TEX_DIRT, TEX_DIRT},
+    [B_WOOL] = {TEX_WOOL, TEX_WOOL, TEX_WOOL},
+    [B_RUNE_TABLE] = {TEX_RUNE_TOP, TEX_RUNE_SIDE, TEX_GLOAM},
+    [B_OBSIDIAN] = {TEX_OBSIDIAN, TEX_OBSIDIAN, TEX_OBSIDIAN},
+    [B_SPARK_ORE] = {TEX_SPARK_ORE, TEX_SPARK_ORE, TEX_SPARK_ORE},
+    [B_SPARK_BLOCK] = {TEX_SPARK_BLOCK, TEX_SPARK_BLOCK, TEX_SPARK_BLOCK},
+    [B_LAMP] = {TEX_LAMP, TEX_LAMP, TEX_LAMP},
+    [B_KEG] = {TEX_KEG_TOP, TEX_KEG_SIDE, TEX_PLANKS},
+    [B_GOLD_ORE] = {TEX_GOLD_ORE, TEX_GOLD_ORE, TEX_GOLD_ORE},
+    [B_PALE_PLANKS] = {TEX_PALE_PLANKS, TEX_PALE_PLANKS, TEX_PALE_PLANKS},
+    [B_RAIN_PLANKS] = {TEX_RAIN_PLANKS, TEX_RAIN_PLANKS, TEX_RAIN_PLANKS},
+    [B_IRON_BLOCK] = {TEX_IRON_BLOCK, TEX_IRON_BLOCK, TEX_IRON_BLOCK},
+    [B_GOLD_BLOCK] = {TEX_GOLD_BLOCK, TEX_GOLD_BLOCK, TEX_GOLD_BLOCK},
+    [B_EMBER_ROCK] = {TEX_EMBER_ROCK, TEX_EMBER_ROCK, TEX_EMBER_ROCK},
+    [B_EMBER_BRICKS] = {TEX_EMBER_BRICKS, TEX_EMBER_BRICKS, TEX_EMBER_BRICKS},
+    [B_GLOWROCK] = {TEX_GLOWROCK, TEX_GLOWROCK, TEX_GLOWROCK},
+    [B_BLOSSOM_LEAVES] = {TEX_BLOSSOM_LEAVES, TEX_BLOSSOM_LEAVES, TEX_BLOSSOM_LEAVES},
+    [B_PUMPKIN] = {TEX_PUMPKIN_TOP, TEX_PUMPKIN_SIDE, TEX_PUMPKIN_TOP},
+    [B_LAVA] = {TEX_LAVA, TEX_LAVA, TEX_LAVA},
+    [B_LAMP_LIT] = {TEX_LAMP_LIT, TEX_LAMP_LIT, TEX_LAMP_LIT},
+    [B_ASH_SAND] = {TEX_ASH_SAND, TEX_ASH_SAND, TEX_ASH_SAND},
+    [B_QUARTZ_ORE] = {TEX_QUARTZ_ORE, TEX_QUARTZ_ORE, TEX_QUARTZ_ORE},
+    [B_QUARTZ] = {TEX_QUARTZ, TEX_QUARTZ, TEX_QUARTZ},
+    [B_TOAD_CAP] = {TEX_TOAD_CAP, TEX_TOAD_CAP, TEX_TOAD_CAP},
+    [B_TOAD_STEM] = {TEX_TOAD_STEM, TEX_TOAD_STEM, TEX_TOAD_STEM},
+    [B_MOULD] = {TEX_MOULD_TOP, TEX_MOULD_SIDE, TEX_DIRT},
+    [B_DARK_LEAVES] = {TEX_DARK_LEAVES, TEX_DARK_LEAVES, TEX_DARK_LEAVES},
+    [B_DARK_LOG] = {TEX_DARK_LOG_TOP, TEX_DARK_LOG_SIDE, TEX_DARK_LOG_TOP},
+    [B_COAL_BLOCK] = {TEX_COAL_BLOCK, TEX_COAL_BLOCK, TEX_COAL_BLOCK},
+    [B_CRYSTAL_BLOCK] = {TEX_CRYSTAL_BLOCK, TEX_CRYSTAL_BLOCK, TEX_CRYSTAL_BLOCK},
+    [B_RED_WOOL] = {TEX_RED_WOOL, TEX_RED_WOOL, TEX_RED_WOOL},
+    [B_BLUE_WOOL] = {TEX_BLUE_WOOL, TEX_BLUE_WOOL, TEX_BLUE_WOOL},
+    [B_YELLOW_WOOL] = {TEX_YELLOW_WOOL, TEX_YELLOW_WOOL, TEX_YELLOW_WOOL},
+    [B_GREEN_WOOL] = {TEX_GREEN_WOOL, TEX_GREEN_WOOL, TEX_GREEN_WOOL},
+    [B_BLACK_WOOL] = {TEX_BLACK_WOOL, TEX_BLACK_WOOL, TEX_BLACK_WOOL},
+    [B_JACK] = {TEX_PUMPKIN_TOP, TEX_JACK, TEX_PUMPKIN_TOP},
+    [B_MELON] = {TEX_MELON_TOP, TEX_MELON_SIDE, TEX_MELON_TOP},
+    [B_EMBER_MOSS] = {TEX_EMBER_MOSS, TEX_EMBER_MOSS_SIDE, TEX_EMBER_ROCK},
+    [B_EMBER_STALK] = {TEX_EMBER_STALK, TEX_EMBER_STALK, TEX_EMBER_STALK},
+    [B_EMBER_CAP] = {TEX_EMBER_CAP, TEX_EMBER_CAP, TEX_EMBER_CAP},
+    [B_POLISHED] = {TEX_POLISHED, TEX_POLISHED, TEX_POLISHED},
 };
 
 const char *const BLOCK_NAMES[B_COUNT] = {
@@ -138,92 +181,178 @@ const char *const BLOCK_NAMES[B_COUNT] = {
     [B_BELL] = "BELL",
     [B_PLASTER] = "PLASTER",
     [B_AWNING] = "AWNING",
+    [B_FURNACE_LIT] = "FURNACE",
+    [B_SOIL] = "TILLED SOIL",
+    [B_WET_SOIL] = "WET SOIL",
+    [B_WOOL] = "WOOL",
+    [B_RUNE_TABLE] = "RUNE TABLE",
+    [B_OBSIDIAN] = "OBSIDIAN",
+    [B_SPARK_ORE] = "SPARK ORE",
+    [B_SPARK_BLOCK] = "SPARK BLOCK",
+    [B_LAMP] = "SPARK LAMP",
+    [B_KEG] = "POWDER KEG",
+    [B_GOLD_ORE] = "GOLD ORE",
+    [B_PALE_PLANKS] = "PALE PLANKS",
+    [B_RAIN_PLANKS] = "RAINFOREST PLANKS",
+    [B_IRON_BLOCK] = "IRON BLOCK",
+    [B_GOLD_BLOCK] = "GOLD BLOCK",
+    [B_EMBER_ROCK] = "EMBER ROCK",
+    [B_EMBER_BRICKS] = "EMBER BRICKS",
+    [B_GLOWROCK] = "GLOWROCK",
+    [B_BLOSSOM_LEAVES] = "BLOSSOM LEAVES",
+    [B_PUMPKIN] = "PUMPKIN",
+    [B_LAVA] = "LAVA",
+    [B_LAMP_LIT] = "SPARK LAMP",
+    [B_ASH_SAND] = "ASH SAND",
+    [B_QUARTZ_ORE] = "QUARTZ ORE",
+    [B_QUARTZ] = "QUARTZ BLOCK",
+    [B_TOAD_CAP] = "TOADSTOOL CAP",
+    [B_TOAD_STEM] = "TOADSTOOL STEM",
+    [B_MOULD] = "MOULD",
+    [B_DARK_LEAVES] = "DARK LEAVES",
+    [B_DARK_LOG] = "DARK LOG",
+    [B_COAL_BLOCK] = "COAL BLOCK",
+    [B_CRYSTAL_BLOCK] = "CRYSTAL BLOCK",
+    [B_RED_WOOL] = "RED WOOL",
+    [B_BLUE_WOOL] = "BLUE WOOL",
+    [B_YELLOW_WOOL] = "YELLOW WOOL",
+    [B_GREEN_WOOL] = "GREEN WOOL",
+    [B_BLACK_WOOL] = "BLACK WOOL",
+    [B_JACK] = "PUMPKIN LANTERN",
+    [B_MELON] = "MELON",
+    [B_EMBER_MOSS] = "EMBER MOSS",
+    [B_EMBER_STALK] = "EMBER STALK",
+    [B_EMBER_CAP] = "EMBER CAP",
+    [B_POLISHED] = "POLISHED STONE",
 };
 
 const uint8_t BLOCK_HARDNESS[B_COUNT] = {
-    [B_AIR] = 0,
-    [B_GRASS] = 7,
-    [B_DIRT] = 6,
+    [B_GRASS] = 12,
+    [B_DIRT] = 10,
     [B_STONE] = 30,
-    [B_SAND] = 6,
-    [B_LOG] = 20,
-    [B_LEAVES] = 3,
-    [B_PLANKS] = 18,
-    [B_WATER] = 0,
-    [B_COAL_ORE] = 35,
-    [B_AMBER_ORE] = 40,
-    [B_GRAVEL] = 7,
-    [B_CLAY] = 8,
-    [B_SANDSTONE] = 20,
-    [B_SNOW] = 3,
-    [B_ICE] = 6,
-    [B_SLATE] = 45,
-    [B_COBBLE] = 30,
-    [B_BRICKS] = 35,
-    [B_MOSSY_BRICKS] = 35,
-    [B_NEEDLES] = 3,
-    [B_IRON_ORE] = 45,
-    [B_COPPER_ORE] = 40,
-    [B_CRYSTAL_ORE] = 55,
-    [B_MUD] = 6,
-    [B_PEAT] = 7,
-    [B_DRY_GRASS] = 7,
-    [B_RED_SAND] = 6,
-    [B_SCREE] = 8,
-    [B_PACKED_SNOW] = 9,
-    [B_PACKED_ICE] = 20,
+    [B_SAND] = 10,
+    [B_LOG] = 40,
+    [B_LEAVES] = 4,
+    [B_PLANKS] = 40,
+    [B_COAL_ORE] = 60,
+    [B_AMBER_ORE] = 60,
+    [B_GRAVEL] = 12,
+    [B_CLAY] = 12,
+    [B_SANDSTONE] = 16,
+    [B_SNOW] = 4,
+    [B_ICE] = 10,
+    [B_SLATE] = 60,
+    [B_COBBLE] = 40,
+    [B_BRICKS] = 30,
+    [B_MOSSY_BRICKS] = 30,
+    [B_NEEDLES] = 4,
+    [B_IRON_ORE] = 60,
+    [B_COPPER_ORE] = 60,
+    [B_CRYSTAL_ORE] = 60,
+    [B_MUD] = 10,
+    [B_PEAT] = 10,
+    [B_DRY_GRASS] = 12,
+    [B_RED_SAND] = 10,
+    [B_SCREE] = 12,
+    [B_PACKED_SNOW] = 4,
+    [B_PACKED_ICE] = 10,
     [B_CHALK] = 15,
-    [B_RED_ROCK] = 30,
-    [B_OCHRE_ROCK] = 30,
-    [B_CREAM_ROCK] = 30,
-    [B_BASALT] = 45,
-    [B_MARBLE] = 40,
-    [B_FLINT] = 25,
-    [B_PALE_LOG] = 20,
-    [B_PALE_LEAVES] = 3,
-    [B_SAVANNA_LOG] = 20,
-    [B_SAVANNA_LEAVES] = 3,
-    [B_RAIN_LOG] = 22,
-    [B_RAIN_LEAVES] = 3,
-    [B_AMBER_LEAVES] = 3,
-    [B_RUST_LEAVES] = 3,
-    [B_REEDS] = 2,
-    [B_BERRY_BUSH] = 3,
-    [B_THORN] = 5,
-    [B_GLASS] = 4,
+    [B_RED_ROCK] = 25,
+    [B_OCHRE_ROCK] = 25,
+    [B_CREAM_ROCK] = 25,
+    [B_BASALT] = 25,
+    [B_MARBLE] = 30,
+    [B_FLINT] = 30,
+    [B_PALE_LOG] = 40,
+    [B_PALE_LEAVES] = 4,
+    [B_SAVANNA_LOG] = 40,
+    [B_SAVANNA_LEAVES] = 4,
+    [B_RAIN_LOG] = 40,
+    [B_RAIN_LEAVES] = 4,
+    [B_AMBER_LEAVES] = 4,
+    [B_RUST_LEAVES] = 4,
+    [B_REEDS] = 1,
+    [B_BERRY_BUSH] = 1,
+    [B_THORN] = 8,
+    [B_GLASS] = 6,
     [B_CLAY_TILES] = 25,
-    [B_LANTERN] = 5,
-    [B_CHEST] = 18,
-    [B_CINDER] = 16,
-    [B_GLOAM] = 28,
+    [B_LANTERN] = 6,
+    [B_CHEST] = 50,
+    [B_CINDER] = 8,
+    [B_GLOAM] = 30,
     [B_GLOW_MOSS] = 8,
-    [B_GLOWCAP_STALK] = 14,
+    [B_GLOWCAP_STALK] = 4,
     [B_GLOWCAP] = 4,
-    [B_GLOWWATER] = 0,
-    [B_BONE] = 24,
-    [B_RIFT_STONE] = 30,
-    [B_UMBRITE_ORE] = 50,
-    [B_RUIN_BRICKS] = 22,
-    [B_PATH] = 7,
+    [B_BONE] = 40,
+    [B_RIFT_STONE] = 100,
+    [B_UMBRITE_ORE] = 60,
+    [B_RUIN_BRICKS] = 40,
+    [B_PATH] = 13,
     [B_WHEAT] = 1,
-    [B_HAY] = 6,
-    [B_DARK_PLANKS] = 18,
-    [B_SAVANNA_PLANKS] = 18,
-    [B_DOOR] = 18,
-    [B_DOOR_TOP] = 18,
-    [B_BOOKSHELF] = 15,
-    [B_WORKBENCH] = 20,
-    [B_FURNACE] = 30,
-    [B_BELL] = 25,
-    [B_PLASTER] = 12,
-    [B_AWNING] = 5,
+    [B_HAY] = 10,
+    [B_DARK_PLANKS] = 40,
+    [B_SAVANNA_PLANKS] = 40,
+    [B_DOOR] = 60,
+    [B_DOOR_TOP] = 60,
+    [B_BOOKSHELF] = 30,
+    [B_WORKBENCH] = 50,
+    [B_FURNACE] = 70,
+    [B_BELL] = 100,
+    [B_PLASTER] = 30,
+    [B_AWNING] = 16,
+    [B_FURNACE_LIT] = 70,
+    [B_SOIL] = 12,
+    [B_WET_SOIL] = 12,
+    [B_WOOL] = 16,
+    [B_RUNE_TABLE] = 100,
+    [B_OBSIDIAN] = 255,
+    [B_SPARK_ORE] = 60,
+    [B_SPARK_BLOCK] = 100,
+    [B_LAMP] = 6,
+    [B_KEG] = 1,
+    [B_GOLD_ORE] = 60,
+    [B_PALE_PLANKS] = 40,
+    [B_RAIN_PLANKS] = 40,
+    [B_IRON_BLOCK] = 100,
+    [B_GOLD_BLOCK] = 60,
+    [B_EMBER_ROCK] = 8,
+    [B_EMBER_BRICKS] = 40,
+    [B_GLOWROCK] = 6,
+    [B_BLOSSOM_LEAVES] = 4,
+    [B_PUMPKIN] = 20,
+    [B_LAMP_LIT] = 6,
+    [B_ASH_SAND] = 10,
+    [B_QUARTZ_ORE] = 60,
+    [B_QUARTZ] = 16,
+    [B_TOAD_CAP] = 4,
+    [B_TOAD_STEM] = 4,
+    [B_MOULD] = 12,
+    [B_DARK_LEAVES] = 4,
+    [B_DARK_LOG] = 40,
+    [B_COAL_BLOCK] = 100,
+    [B_CRYSTAL_BLOCK] = 100,
+    [B_RED_WOOL] = 16,
+    [B_BLUE_WOOL] = 16,
+    [B_YELLOW_WOOL] = 16,
+    [B_GREEN_WOOL] = 16,
+    [B_BLACK_WOOL] = 16,
+    [B_JACK] = 20,
+    [B_MELON] = 20,
+    [B_EMBER_MOSS] = 8,
+    [B_EMBER_STALK] = 40,
+    [B_EMBER_CAP] = 20,
+    [B_POLISHED] = 30,
 };
 
 int world_alloc(World *w)
 {
+    memset(w->shapes, 0, sizeof w->shapes);
+    w->shapes_made = 0;
     int ok = (w->blocks = calloc(WORLD_VOLUME, 1)) != 0;
     for (int i = 0; i < TOP_LEVELS; i++)
         ok &= (w->tops[i] = calloc(TOP_SIZE(i), 1)) != 0;
+    ok &= (w->gap_lo = calloc(TOP_SIZE(TOP_LEVELS - 1), 1)) != 0;
+    ok &= (w->gap_hi = calloc(TOP_SIZE(TOP_LEVELS - 1), 1)) != 0;
     ok &= (w->cols = calloc(WORLD_XZ * WORLD_XZ, 1)) != 0;
     w->top = 0;
     w->seed = 0;
@@ -237,12 +366,175 @@ int world_alloc(World *w)
     w->hand_built = 0;
     w->half = 0;
     w->realm = REALM_SURFACE;
-    w->other = 0;
-    w->n_other = w->cap_other = 0;
+    memset(w->kept, 0, sizeof w->kept);
     if (ok)
         return 0;
     world_free(w);
     return -1;
+}
+
+/* ---- the shaped blocks, a list for each chunk in the window ---- */
+
+static ShapeSlot *shapes_of(World *w, int x, int z)
+{
+    return &w->shapes[chunk_of(x) & (SLOTS - 1)][chunk_of(z) & (SLOTS - 1)];
+}
+
+static uint16_t in_chunk(int x, int y, int z)
+{
+    return (uint16_t)((x & (CHUNK - 1)) << 10 | (z & (CHUNK - 1)) << 6 | y);
+}
+
+uint8_t world_shape(const World *w, int x, int y, int z)
+{
+    const ShapeSlot *s = &w->shapes[chunk_of(x) & (SLOTS - 1)][chunk_of(z) & (SLOTS - 1)];
+    const uint16_t at = in_chunk(x, y, z);
+    if (s->cols[at >> 11] >> (at >> 6 & 31) & 1)
+        for (int i = 0; i < s->n; i++)
+            if (s->at[i] == at)
+                return s->id[i];
+    return B_AIR;
+}
+
+/* b (a shaped block or B_AIR) at (x, y, z), in the list only */
+static void put_shape(World *w, int x, int y, int z, uint8_t b)
+{
+    ShapeSlot *s = shapes_of(w, x, z);
+    const uint16_t at = in_chunk(x, y, z);
+    const uint32_t bit = 1u << (at >> 6 & 31);
+    if (!b && !(s->cols[at >> 11] & bit))
+        return;
+    int i = 0;
+    while (i < s->n && s->at[i] != at)
+        i++;
+    if (b) {
+        if (i < s->n && s->id[i] == b)
+            return;
+        if (i == s->n) {
+            if (s->n == s->cap) {
+                const int cap = s->cap ? 2 * s->cap : 16;
+                uint16_t *a = realloc(s->at, (size_t)cap * sizeof *a);
+                if (!a)
+                    return;                  /* (it is remembered all the same: world_edit) */
+                s->at = a;
+                uint8_t *k = realloc(s->id, (size_t)cap);
+                if (!k)
+                    return;
+                s->id = k, s->cap = (uint16_t)cap;
+            }
+            s->at[s->n++] = at;
+            s->cols[at >> 11] |= bit;
+        }
+        s->id[i] = b;
+    } else {
+        if (i == s->n)
+            return;
+        s->n--;                              /* the last takes its place */
+        s->at[i] = s->at[s->n], s->id[i] = s->id[s->n];
+        int more = 0;
+        for (int k = 0; k < s->n; k++)
+            more |= s->at[k] >> 6 == at >> 6;
+        if (!more)
+            s->cols[at >> 11] &= ~bit;
+    }
+    w->shapes_made++;
+}
+
+static void forget_shapes(World *w, int free_them)
+{
+    for (int i = 0; i < SLOTS; i++)
+        for (int k = 0; k < SLOTS; k++) {
+            ShapeSlot *s = &w->shapes[i][k];
+            if (free_them) {
+                free(s->at), free(s->id);
+                s->at = 0, s->id = 0, s->cap = 0;
+            }
+            s->n = 0;
+            memset(s->cols, 0, sizeof s->cols);
+        }
+    w->shapes_made++;
+}
+
+int world_joins(const World *w, int x, int y, int z, uint8_t b)
+{
+    int joins = 0;
+    if (b == S_FENCE)
+        for (int s = 0; s < 4; s++) {
+            const uint8_t n = world_get(w, x + SIDE_STEP[s][0], y, z + SIDE_STEP[s][1]);
+            if (n == S_FENCE || (block_solid(n) && !block_shaped(n)))
+                joins |= 1 << s;
+        }
+    if (shape_wire(b))
+        for (int s = 0; s < 4; s++) {
+            const int nx = x + SIDE_STEP[s][0], nz = z + SIDE_STEP[s][1];
+            const uint8_t n = world_get(w, nx, y, nz);
+            if (shape_wire(n) || shape_spark(n) || n == B_SPARK_BLOCK || n == B_LAMP || n == B_LAMP_LIT || n == B_KEG ||
+                shape_door(n) || shape_piston(n) ||
+                (block_firm(n) && !block_shaped(n) ? !block_firm(world_get(w, x, y + 1, z)) && shape_wire(world_get(w, nx, y + 1, nz))
+                                                   : shape_wire(world_get(w, nx, y - 1, nz))))
+                joins |= 1 << s;
+        }
+    return joins;
+}
+
+fix world_floor(const World *w, fix x, fix y, fix z)
+{
+    const int bx = FLOOR(x), bz = FLOOR(z);
+    fix top = INT32_MIN;
+    for (int by = FLOOR(y) - 1; by <= FLOOR(y); by++) {
+        const uint8_t b = world_get(w, bx, by, bz);
+        if (!block_shaped(b)) {
+            if (by == FLOOR(y) && block_solid(b))
+                top = FIX(by + 1);
+            continue;
+        }
+        if (by < FLOOR(y) && b != S_FENCE)
+            continue;
+        ShapeBox box[5];
+        const int n = shape_bumps(b, world_joins(w, bx, by, bz, b), box);
+        for (int i = 0; i < n; i++) {
+            fix lo[3], hi[3];
+            const fix at[3] = {x - FIX(bx), y - FIX(by), z - FIX(bz)};
+            int in = 1;
+            for (int k = 0; k < 3; k++) {
+                lo[k] = box[i].lo[k] * (FIX_ONE / 16), hi[k] = box[i].hi[k] * (FIX_ONE / 16);
+                in &= at[k] >= lo[k] && at[k] < hi[k];
+            }
+            if (in && FIX(by) + hi[1] > top)
+                top = FIX(by) + hi[1];
+        }
+    }
+    return top;
+}
+
+int world_in_solid(const World *w, fix x, fix y, fix z) { return world_floor(w, x, y, z) != INT32_MIN; }
+
+int world_lit_near(const World *w, int x, int y, int z, int r)
+{
+    for (int cx = chunk_of(x - r); cx <= chunk_of(x + r); cx++)
+        for (int cz = chunk_of(z - r); cz <= chunk_of(z + r); cz++) {
+            const ShapeSlot *s = &w->shapes[cx & (SLOTS - 1)][cz & (SLOTS - 1)];
+            if (!world_loaded(w, cx * CHUNK, cz * CHUNK))
+                continue;
+            for (int i = 0; i < s->n; i++) {
+                const int dx = cx * CHUNK + (s->at[i] >> 10) - x, dz = cz * CHUNK + (s->at[i] >> 6 & 15) - z;
+                const int dy = (s->at[i] & 63) - y;
+                if (shape_torch(s->id[i]) && (dx < 0 ? -dx : dx) + (dz < 0 ? -dz : dz) + (dy < 0 ? -dy : dy) <= r)
+                    return 1;
+            }
+        }
+    for (int dx = -r; dx <= r; dx++)
+        for (int dz = -r; dz <= r; dz++) {
+            const int up = r - (dx < 0 ? -dx : dx) - (dz < 0 ? -dz : dz);
+            if (up < 0 || !world_loaded(w, x + dx, z + dz))
+                continue;
+            const uint8_t *col = &w->blocks[WIDX(x + dx, 0, z + dz)];
+            const int hi = y + up < WORLD_H ? y + up : WORLD_H - 1;
+            for (int k = y > up ? y - up : 0; k <= hi; k++)
+                if (block_shines(col[k]))
+                    return 1;
+        }
+    return 0;
 }
 
 static void forget_edits(World *w)
@@ -254,13 +546,14 @@ static void forget_edits(World *w)
     w->n_edits = 0;
 }
 
-void world_swap_realm(World *w)
+void world_to_realm(World *w, int realm)
 {
-    ChunkEdits *e = w->edits;
-    const int n = w->n_edits, cap = w->cap_edits;
-    w->edits = w->other, w->n_edits = w->n_other, w->cap_edits = w->cap_other;
-    w->other = e, w->n_other = n, w->cap_other = cap;
-    w->realm = !w->realm;
+    if (realm == w->realm)
+        return;
+    w->kept[w->realm].e = w->edits, w->kept[w->realm].n = w->n_edits, w->kept[w->realm].cap = w->cap_edits;
+    w->edits = w->kept[realm].e, w->n_edits = w->kept[realm].n, w->cap_edits = w->kept[realm].cap;
+    w->kept[realm].e = 0, w->kept[realm].n = w->kept[realm].cap = 0;
+    w->realm = realm;
     w->half = 0;                       /* a half-made chunk is of the other realm: drop it */
 }
 
@@ -270,23 +563,22 @@ void world_clear(World *w)
     for (int i = 0; i < SLOTS; i++)
         for (int k = 0; k < SLOTS; k++)
             w->slot_cx[i][k] = i, w->slot_cz[i][k] = k;
-    forget_edits(w);
-    world_swap_realm(w);
-    forget_edits(w);
-    world_swap_realm(w);
-    w->realm = REALM_SURFACE;          /* (swapped twice: the same sets as before) */
+    forget_shapes(w, 0);
+    for (int r = REALMS - 1; r >= 0; r--)      /* (the surface last: it is left in use) */
+        world_to_realm(w, r), forget_edits(w);
     w->hand_built = 1;
     world_refresh(w);
 }
 
 void world_free(World *w)
 {
-    for (int r = 0; r < 2; r++) {
+    forget_shapes(w, 1);
+    for (int r = REALMS - 1; r >= 0; r--) {
+        world_to_realm(w, r);
         forget_edits(w);
         free(w->edits);
         w->edits = 0;
         w->cap_edits = 0;
-        world_swap_realm(w);
     }
     free(w->blocks);
     w->blocks = 0;
@@ -294,6 +586,8 @@ void world_free(World *w)
         free(w->tops[i]);
         w->tops[i] = 0;
     }
+    free(w->gap_lo), free(w->gap_hi);
+    w->gap_lo = w->gap_hi = 0;
     free(w->cols);
     w->cols = 0;
 }
@@ -324,6 +618,29 @@ static uint8_t finest_height(const World *w, int x, int z)
     return top;
 }
 
+/* The empty stretch of the finest patch holding column (x, z): gap_lo, gap_hi. */
+static void find_gap(World *w, int x, int z)
+{
+    const int n = 1 << FINEST_LOG, at = TOP_IDX(TOP_LEVELS - 1, x, z);
+    word4 all[WORLD_H / 4] = {0};
+    x &= -n, z &= -n;
+    for (int i = x; i < x + n; i++)
+        for (int k = z; k < z + n; k++) {
+            const word4 *const col = (const word4 *)(const void *)(w->blocks + WIDX(i, 0, k));
+            for (int q = 0; q < WORLD_H / 4; q++)
+                all[q] |= col[q];
+        }
+    const uint8_t *const full = (const uint8_t *)all;
+    int lo = 0, hi = 0;
+    for (int y = 0, from = 0; y <= WORLD_H; y++)
+        if (y == WORLD_H || full[y]) {
+            if (y - from > hi - lo)
+                lo = from, hi = y;
+            from = y + 1;
+        }
+    w->gap_lo[at] = (uint8_t)lo, w->gap_hi[at] = (uint8_t)hi;
+}
+
 /* A level-i patch's height (i below the finest): the highest of its four quarters. */
 static uint8_t level_height(const World *w, int i, int x, int z)
 {
@@ -347,6 +664,9 @@ void world_refresh_chunk(World *w, int cx, int cz)
     for (int x = x0; x < x0 + CHUNK; x += 1 << FINEST_LOG)
         for (int z = z0; z < z0 + CHUNK; z += 1 << FINEST_LOG)
             w->tops[f][TOP_IDX(f, x, z)] = finest_height(w, x, z);
+    for (int x = x0; x < x0 + CHUNK && w->realm != REALM_SURFACE; x += 1 << FINEST_LOG)
+        for (int z = z0; z < z0 + CHUNK; z += 1 << FINEST_LOG)
+            find_gap(w, x, z);
     for (int i = f - 1; i >= 0; i--)
         for (int x = x0; x < x0 + CHUNK; x += 1 << TOP_LOG(i))
             for (int z = z0; z < z0 + CHUNK; z += 1 << TOP_LOG(i))
@@ -366,6 +686,9 @@ void world_refresh(World *w)
     for (int x = 0; x < WORLD_XZ; x += 1 << FINEST_LOG)
         for (int z = 0; z < WORLD_XZ; z += 1 << FINEST_LOG)
             w->tops[f][TOP_IDX(f, x, z)] = finest_height(w, x, z);
+    for (int x = 0; x < WORLD_XZ && w->realm != REALM_SURFACE; x += 1 << FINEST_LOG)
+        for (int z = 0; z < WORLD_XZ; z += 1 << FINEST_LOG)
+            find_gap(w, x, z);
     for (int i = f - 1; i >= 0; i--)
         for (int x = 0; x < WORLD_XZ; x += 1 << TOP_LOG(i))
             for (int z = 0; z < WORLD_XZ; z += 1 << TOP_LOG(i))
@@ -440,19 +763,60 @@ int world_edited(const World *w, int x, int y, int z)
 
 void world_apply_edits(World *w, int cx, int cz)
 {
+    /* the slot's last chunk's shaped blocks out; those just made, out of the blocks into the list */
+    const int x0 = cx * CHUNK, z0 = cz * CHUNK;
+    ShapeSlot *s = shapes_of(w, x0, z0);
+    if (s->n)
+        s->n = 0, memset(s->cols, 0, sizeof s->cols), w->shapes_made++;
+    for (int x = x0; x < x0 + CHUNK; x++) {
+        const word4 *col = (const word4 *)(const void *)(w->blocks + WIDX(x, 0, z0));
+        for (int q = 0; q < CHUNK * WORLD_H / 4; q++)
+            if (col[q] & 0x80808080u)
+                for (int k = 0; k < 4; k++) {
+                    const int z = z0 + q / (WORLD_H / 4), y = q % (WORLD_H / 4) * 4 + k;
+                    uint8_t *b = &w->blocks[WIDX(x, y, z)];
+                    if (block_shaped(*b)) {
+                        const uint8_t id = *b;
+                        *b = B_AIR;
+                        put_shape(w, x, y, z, id);
+                    }
+                }
+    }
     const ChunkEdits *e = edits_of(w, cx, cz, 0);
     if (!e)
         return;
+    int doors = 0;
     for (int i = 0; i < e->n; i++) {
-        int x = cx * CHUNK + (e->at[i] >> 10), z = cz * CHUNK + ((e->at[i] >> 6) & 15);
-        w->blocks[WIDX(x, e->at[i] & 63, z)] = e->block[i];
+        const int x = x0 + (e->at[i] >> 10), z = z0 + ((e->at[i] >> 6) & 15), y = e->at[i] & 63;
+        const uint8_t b = e->block[i];
+        w->blocks[WIDX(x, y, z)] = block_shaped(b) ? B_AIR : b;
+        put_shape(w, x, y, z, block_shaped(b) ? b : B_AIR);
+        doors += b == B_DOOR || b == B_DOOR_TOP;
+    }
+    /* doors from before 2.0 filled their cell: each along the side its walls run */
+    for (int i = 0; doors && i < e->n; i++) {
+        const uint8_t b = e->block[i];
+        if (b != B_DOOR && b != B_DOOR_TOP)
+            continue;
+        const int lx = e->at[i] >> 10, lz = e->at[i] >> 6 & 15, y = e->at[i] & 63;
+        int walls[2] = {0, 0};
+        for (int k = 0; k < 4; k++) {
+            const int nx = lx + SIDE_STEP[k][0], nz = lz + SIDE_STEP[k][1];
+            if ((unsigned)nx < CHUNK && (unsigned)nz < CHUNK) {
+                const uint8_t n = w->blocks[WIDX(x0 + nx, y, z0 + nz)];
+                walls[k >> 1] += block_solid(n) || block_door(n);
+            }
+        }
+        const int side = walls[1] > walls[0] ? SIDE_W : SIDE_N;
+        w->blocks[WIDX(x0 + lx, y, z0 + lz)] = B_AIR;
+        put_shape(w, x0 + lx, y, z0 + lz, (uint8_t)(S_DOOR + side + (b == B_DOOR_TOP ? 4 : 0)));
     }
 }
 
 int world_underground(const World *w, int x, int y, int z)
 {
-    if (w->realm == REALM_HOLLOW)
-        return 1;                       /* under its rock sky everywhere */
+    if (w->realm != REALM_SURFACE)
+        return 1;                       /* under their rock sky everywhere */
     if (!world_loaded(w, x, z))
         return 0;
     const uint8_t *col = w->blocks + WIDX(x, 0, z);
@@ -463,7 +827,7 @@ int world_underground(const World *w, int x, int y, int z)
         case B_IRON_ORE: case B_COPPER_ORE: case B_CRYSTAL_ORE:
         case B_MUD: case B_PEAT: case B_DRY_GRASS: case B_RED_SAND: case B_SCREE:
         case B_PACKED_SNOW: case B_PACKED_ICE: case B_CHALK: case B_RED_ROCK: case B_OCHRE_ROCK:
-        case B_CREAM_ROCK: case B_BASALT: case B_MARBLE: case B_FLINT:
+        case B_CREAM_ROCK: case B_BASALT: case B_MARBLE: case B_FLINT: case B_SPARK_ORE: case B_GOLD_ORE: case B_MOULD:
             return 1;
         default:
             break;
@@ -476,8 +840,9 @@ int world_edit_count(const World *w)
     int n = 0;
     for (int i = 0; i < w->n_edits; i++)
         n += w->edits[i].n;
-    for (int i = 0; i < w->n_other; i++)
-        n += w->other[i].n;
+    for (int r = 0; r < REALMS; r++)
+        for (int i = 0; i < w->kept[r].n; i++)
+            n += w->kept[r].e[i].n;
     return n;
 }
 
@@ -493,7 +858,12 @@ void world_set(World *w, int x, int y, int z, uint8_t b)
 {
     if (!world_loaded(w, x, z) || (unsigned)y >= WORLD_H)
         return;
+    put_shape(w, x, y, z, block_shaped(b) ? b : B_AIR);
+    if (block_shaped(b))
+        b = B_AIR;
     w->blocks[WIDX(x, y, z)] = b;
+    if (w->realm != REALM_SURFACE)
+        find_gap(w, x, z);
     uint8_t *const col = &w->cols[COL_IDX(x, z)];
     if (b != B_AIR) {
         if (y + 1 > *col)
@@ -524,7 +894,64 @@ void world_set(World *w, int x, int y, int z, uint8_t b)
     }
 }
 
+/* Where the ray from o along d meets the box (its corners in 16.16, from the ray's start), and
+ * by which side: *axis, or -1 from inside it. 0: it doesn't within max. */
+static int ray_box(const fix d[3], const fix lo[3], const fix hi[3], fix max, fix *t, int *axis)
+{
+    int64_t in = 0, out = max;
+    *axis = -1;
+    for (int i = 0; i < 3; i++) {
+        if (d[i] > -8 && d[i] < 8) {
+            if (lo[i] > 0 || hi[i] < 0)
+                return 0;
+            continue;
+        }
+        const int64_t a = ((int64_t)lo[i] * FIX_ONE) / d[i], b = ((int64_t)hi[i] * FIX_ONE) / d[i];
+        const int64_t n = a < b ? a : b, f = a < b ? b : a;
+        if (n > in)
+            in = n, *axis = i;
+        out = f < out ? f : out;
+        if (in > out)
+            return 0;
+    }
+    *t = (fix)in;
+    return 1;
+}
+
+static Pick pick(const World *w, fix ox, fix oy, fix oz, fix dx, fix dy, fix dz, fix max_dist, int shaped);
+
 Pick world_pick(const World *w, fix ox, fix oy, fix oz, fix dx, fix dy, fix dz, fix max_dist)
+{
+    return pick(w, ox, oy, oz, dx, dy, dz, max_dist, 0);
+}
+
+Pick world_aim(const World *w, fix ox, fix oy, fix oz, fix dx, fix dy, fix dz, fix max_dist)
+{
+    return pick(w, ox, oy, oz, dx, dy, dz, max_dist, 1);
+}
+
+/* the shaped block b in the cell p, if the ray meets the box round it */
+static int pick_shape(const World *w, uint8_t b, const int p[3], const fix o[3], const fix d[3], fix max, Pick *pk)
+{
+    ShapeBox s;
+    shape_bounds(b, world_joins(w, p[0], p[1], p[2], b), &s);
+    fix lo[3], hi[3], t;
+    int axis;
+    for (int i = 0; i < 3; i++)
+        lo[i] = FIX(p[i]) + s.lo[i] * (FIX_ONE / 16) - o[i], hi[i] = FIX(p[i]) + s.hi[i] * (FIX_ONE / 16) - o[i];
+    if (!ray_box(d, lo, hi, max, &t, &axis))
+        return 0;
+    int n[3] = {0, 0, 0};
+    if (axis >= 0)
+        n[axis] = d[axis] > 0 ? -1 : 1;
+    else
+        n[1] = 1;
+    pk->hit = 1, pk->x = p[0], pk->y = p[1], pk->z = p[2];
+    pk->nx = n[0], pk->ny = n[1], pk->nz = n[2], pk->dist = t;
+    return 1;
+}
+
+static Pick pick(const World *w, fix ox, fix oy, fix oz, fix dx, fix dy, fix dz, fix max_dist, int shaped)
 {
     Pick pk = {0};
     fix o[3] = {ox, oy, oz}, d[3] = {dx, dy, dz};
@@ -539,6 +966,11 @@ Pick world_pick(const World *w, fix ox, fix oy, fix oz, fix dx, fix dy, fix dz, 
         int64_t to_edge = d[i] > 0 ? FIX_ONE - frac : frac;
         tmax[i] = (to_edge * tdelta[i]) >> FIX_SHIFT;
     }
+    if (shaped) {                       /* the one you stand in, too */
+        const uint8_t b = world_get(w, p[0], p[1], p[2]);
+        if (block_shaped(b) && pick_shape(w, b, p, o, d, max_dist, &pk))
+            return pk;
+    }
     for (int n = 0; n < 256; n++) {
         int i = tmax[0] <= tmax[1] ? (tmax[0] <= tmax[2] ? 0 : 2) : (tmax[1] <= tmax[2] ? 1 : 2);
         if (tmax[i] > max_dist)
@@ -546,7 +978,13 @@ Pick world_pick(const World *w, fix ox, fix oy, fix oz, fix dx, fix dy, fix dz, 
         fix t = (fix)tmax[i];
         p[i] += step[i];
         tmax[i] += tdelta[i];
-        if (block_firm(world_get(w, p[0], p[1], p[2]))) {
+        const uint8_t b = world_get(w, p[0], p[1], p[2]);
+        if (block_shaped(b)) {
+            if (shaped && pick_shape(w, b, p, o, d, max_dist, &pk))
+                break;
+            continue;
+        }
+        if (block_firm(b)) {
             pk.hit = 1;
             pk.x = p[0], pk.y = p[1], pk.z = p[2];
             int nrm[3] = {0, 0, 0};
@@ -566,6 +1004,9 @@ uint32_t world_chunk_checksum(const World *w, int cx, int cz)
         for (int z = cz * CHUNK; z < cz * CHUNK + CHUNK; z++)
             for (int y = 0; y < WORLD_H; y++)
                 h = (h ^ w->blocks[WIDX(x, y, z)]) * 16777619u;
+    const ShapeSlot *s = &w->shapes[cx & (SLOTS - 1)][cz & (SLOTS - 1)];
+    for (int i = 0; i < s->n; i++)             /* (in whatever order they were put) */
+        h += ((uint32_t)s->at[i] << 8 | s->id[i]) * 2654435761u;
     return h;
 }
 

@@ -1,11 +1,17 @@
 /* Friendly animals and folk: small block-built creatures that wander near the
  * player, run off when struck and, given the food they like, follow you for a minute.
- * Only a few live at once, all near you: they come and go as you move and aren't saved.
+ * Only a few live at once, all near you: they come and go as you move and aren't saved. One
+ * that you have fed is yours: it stays where it is, and is saved. Two of a kind, both fed, have a
+ * young one; struck often enough an animal dies, and leaves meat; a sheep can be shorn.
  *
  * On the grasslands: cows, pigs, sheep, chickens and tumblers (long-eared hoppers); on
  * shores and marshes the shellback, a slow, flat turtle; in the Hollow the glowmite, a violet
  * crawler in rings with glowing plates on its back. They are built of a few plain boxes each,
  * a sixteenth of a block to a texel, in the way block games build theirs; the skins on them (skins.h) are drawn here.
+ *
+ * 2.0: wolves in the cold lands (a bone or a few, and one is yours: it follows, fights what
+ * comes near you, and sits when told to), cats in the villages, goats on the heights, squid in
+ * deep water and bats in the caves; and in each village an iron guard, who keeps monsters off.
  *
  * And the hearthlings, who live in the villages (village.h): long-robed folk with folded
  * arms and big noses, some in straw hats, each with a lit lantern on their back. They come out
@@ -18,12 +24,15 @@
 #include "world.h"
 #include "render.h"
 
-#define ANIMALS_MAX 6            /* alive at once */
+#define ANIMALS_MAX 14           /* alive at once: */
+#define WILD_MOST 6              /* that many come by themselves */
+#define KEPT_MOST 8              /* and that many can be yours */
 #define ANIMAL_NEAR 40           /* they come no nearer than 14 blocks and go past 48 */
 #define ANIMAL_FED_MS 60000      /* fed: follows you this long */
 #define ANIMAL_BOXES 18          /* boxes in the biggest animal, with its heart */
 
-enum { A_TUMBLER, A_SHELLBACK, A_GLOWMITE, A_FOLK, A_COW, A_PIG, A_SHEEP, A_CHICKEN, A_KINDS };
+enum { A_TUMBLER, A_SHELLBACK, A_GLOWMITE, A_FOLK, A_COW, A_PIG, A_SHEEP, A_CHICKEN,
+       A_WOLF, A_CAT, A_GOAT, A_SQUID, A_BAT, A_GUARD, A_KINDS };       /* (2.0) */
 
 typedef struct {
     fix x, y, z;                 /* feet, the middle of the body */
@@ -48,6 +57,13 @@ typedef struct {
     int nx, nz;                  /* the next column on the way */
     int greet_ms;                /* until they stop for you again */
     fix tuck;                    /* the shellback: drawn into its shell, 0 .. 1 */
+    uint8_t kept, realm;         /* yours (fed once, or born here): it stays, and is saved */
+    int hp, hit_ms, dying_ms;    /* 0: gone; the red flash; it shrinks away */
+    int baby_ms, love_ms, shorn_ms;     /* until it is grown; wants a mate; until the wool is back */
+    int wait_ms;                 /* until it can have young again */
+    uint8_t sits;                /* a wolf or a cat of yours, told to stay */
+    int chase_ms, bite_ms;       /* a wolf or a guard after a monster at (cx, cz): so long; until it strikes again */
+    fix cx, cz;
 } Animal;
 
 typedef struct {
@@ -56,8 +72,31 @@ typedef struct {
     uint32_t rng;
     int fed_total;               /* how many times one was fed (for the log) */
     int night;                   /* set by the game: folk go home, and stay in */
+    uint8_t realm;               /* where you are (animals_update): only these are seen */
+    int born;                    /* in the last update, at bx .. bz */
+    fix bx, by, bz;
 } Animals;
 
+#define BABY_MS 1200000
+#define LOVE_MS 30000            /* fed: looks for a mate this long */
+#define SHORN_MS 120000
+#define BREED_WAIT_MS 300000
+#define ANIMAL_DYING_MS 350
+/* What one leaves behind: up to two things, and experience. */
+typedef struct { uint8_t item[2], n[2]; int xp; } Left;
+/* Struck for `points` from (px, pz): it runs off (folk only that: nobody hurts them). 1 if that
+ * was the end of it, then *left (bigger by up to `plenty`). */
+int animals_strike(Animals *z, int i, int points, fix px, fix pz, int plenty, Left *left);
+/* Yours, and one that can be told to sit or come along (use it with nothing it eats): 1 sits, 0 not, -1 can't. */
+int animals_tell(Animals *z, int i);
+/* Those that fight for you: they are after a monster now (game.c finds it). */
+int animal_fights(const Animal *a);
+/* Shorn: how much wool (0: not a sheep, or none on it). It grows back. */
+int animals_shear(Animals *z, int i);
+/* All but yours go (you leave, or wake). */
+void animals_leave(Animals *z, uint32_t seed);
+/* How many of them are yours. */
+int animals_kept(const Animals *z);
 void animals_reset(Animals *z, uint32_t seed);
 /* Wander, follow, flee; bring new ones in out of sight and let far ones go. */
 void animals_update(Animals *z, const World *w, fix px, fix py, fix pz, int player_yaw,
@@ -69,7 +108,8 @@ int animals_count(const Animals *z);
  * how far; -1 if none. */
 int animals_pick(const Animals *z, fix ox, fix oy, fix oz, fix dx, fix dy, fix dz,
                  fix max_dist, fix *dist);
-/* Feed animal i with item: 1 if it eats it (then it follows you), 0 if not its food. */
+/* Feed animal i with item: 1 if it eats it (then it follows you), 0 if not its food; 2 a wild
+ * wolf or cat took it, and isn't yours yet. */
 int animals_feed(Animals *z, int i, int item);
 /* Folk: put one at home in the village of area (vx, vz) (tests; animals_update does so). */
 #define FOLK_MOST 4
@@ -79,8 +119,11 @@ int animals_put_folk(Animals *z, const World *w, int vx, int vz, int plot);
 void animals_scare(Animals *z, int i, fix px, fix pz);
 /* The food each kind likes, and its name. */
 int animal_food(int kind);
+int animal_likes(int kind, int item);
 const char *animal_name(int kind);
 /* Every animal's boxes, for render_set_boxes; how many (at most max). */
 int animals_boxes(const Animals *z, RBox *out, int max);
+/* The same without those whose bit (1 << i) is in skip. */
+int animals_boxes_but(const Animals *z, unsigned skip, RBox *out, int max);
 
 #endif

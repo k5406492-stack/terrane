@@ -79,8 +79,8 @@ static int style_of(int region)
 {
     switch (region) {
     case REGION_AUTUMN: return S_AUTUMN;
-    case REGION_COLD: return S_COLD;
-    case REGION_PALE_WOODS: return S_PALE;
+    case REGION_COLD: case REGION_SPIRES: return S_COLD;
+    case REGION_PALE_WOODS: case REGION_BLOSSOM: return S_PALE;
     case REGION_DRY: case REGION_CANYON: return S_DRY;
     case REGION_SAVANNA: return S_SAVANNA;
     case REGION_RAINFOREST: return S_RAIN;
@@ -104,7 +104,7 @@ static int unevenness(uint32_t seed, int ax, int az, int limit, int *y, int *reg
             if (i + k == 0)
                 *region = r;
             much = most - least + (least < SEA_LEVEL ? 2 * (SEA_LEVEL - least) : 0);
-            if (r == REGION_MARSH || most > SNOW_LINE + 2 || much >= limit)
+            if (r == REGION_MARSH || r == REGION_TOADSTOOL || most > SNOW_LINE + 2 || much >= limit)
                 return limit;
         }
     *y = clampi((sum + 12) / 25, SEA_LEVEL + 2, SNOW_LINE - 5);
@@ -456,7 +456,12 @@ static void shell(const Site *t, const House *p, int front, uint8_t wall, uint8_
 
 static void door(const Site *t, int u)
 {
-    put(t, u, 1, 0, B_DOOR), put(t, u, 2, 0, B_DOOR_TOP);
+    /* along the outer side of the wall: the way from its cell to the one before the house */
+    int a, b, x, z, ox, oz;
+    plot_to_plan(t->i, u + t->in, 0, &a, &b), plan_to_world(t->v, a, b, &x, &z);
+    plot_to_plan(t->i, u + t->in, -1, &a, &b), plan_to_world(t->v, a, b, &ox, &oz);
+    const int side = ox < x ? SIDE_W : ox > x ? SIDE_E : oz < z ? SIDE_N : SIDE_S;
+    put(t, u, 1, 0, (uint8_t)(S_DOOR + side)), put(t, u, 2, 0, (uint8_t)(S_DOOR + 4 + side));
 }
 
 /* the lantern hung under the middle of the roof */

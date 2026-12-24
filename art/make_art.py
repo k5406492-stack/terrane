@@ -993,6 +993,58 @@ def furnace():
     return px
 
 
+def furnace_lit():
+    """The same with a fire in its mouth."""
+    px = furnace()
+    rnd = random.Random(300)
+    for x in range(3, 13):
+        tall = 3 + rnd.randrange(4)
+        for y in range(7, 14):
+            if y == 7 and x in (3, 12):
+                continue
+            up = 13 - y
+            px[y][x] = (255, 240, 176) if up < tall - 3 else (252, 190, 80) if up < tall - 1 else \
+                (226, 110, 34) if up < tall else (78, 32, 20)
+    return px
+
+
+def tilled(wet):
+    """Earth turned over in rows."""
+    pal = [(64, 42, 26), (80, 54, 34), (96, 66, 42), (112, 78, 52)] if wet else \
+        [(104, 74, 48), (124, 90, 60), (144, 106, 72), (162, 122, 86)]
+    px = tones(pal, (10, 30, 40, 20), field(310, 4, 1, .4))
+    for y in range(S):
+        for x in range(S):
+            px[y][x] = mul(px[y][x], (1.1, 1, .92, .72)[y % 4])
+    return px
+
+
+def rune(top):
+    """The rune table: a slab of gloam rock with a ring of glowing marks cut in it."""
+    base = tones(GLOAM, (18, 32, 32, 18), field(162, 2, 3, .3))
+    glow, dim = (150, 236, 220), (70, 150, 150)
+    if top:
+        for i in range(S):
+            for x, y in ((i, 0), (i, 15), (0, i), (15, i)):
+                base[y][x] = (44, 32, 72)
+        for y, r in enumerate(["......####......", "....##....##....", "...#..#..#..#...", "...#..####..#...",
+                               "..#....##....#..", "..#.##.##.##.#..", "..#.##.##.##.#..", "..#....##....#..",
+                               "...#..####..#...", "...#..#..#..#...", "....##....##....", "......####......"]):
+            for x, c in enumerate(r):
+                if c == "#":
+                    base[y + 2][x] = glow if (x + y) % 3 else dim
+        return base
+    for x in range(S):
+        base[0][x] = base[1][x] = (120, 96, 164) if x % 5 else (98, 74, 140)
+        base[2][x] = base[14][x] = base[15][x] = (44, 32, 72)
+    for x0, mark in ((2, ["#.#", "###", "..#", ".##"]), (7, [".#.", "#.#", ".#.", "###"]), (11, ["##.", ".#.", "###", "#.."])):
+        for y, r in enumerate(mark):
+            for x, c in enumerate(r):
+                if c == "#":
+                    base[5 + y * 2][x0 + x] = base[6 + y * 2][x0 + x] = glow if y < 2 else dim
+    return base
+
+
 def bell():
     """A golden bell hung in a dark frame."""
     px = tones([(38, 34, 34), (46, 41, 40), (54, 48, 46)], (30, 40, 30), field(230, 3, 3))
@@ -1014,6 +1066,179 @@ def awning():
     a = tones([(226, 172, 34), (238, 188, 44), (246, 200, 60)], (30, 40, 30), field(240, 2, 2, .8))
     b = tones([(214, 216, 216), (226, 228, 228), (238, 240, 240)], (30, 40, 30), field(241, 2, 2, .8))
     return [[(a if x // 4 % 2 == 0 else b)[y][x] for x in range(S)] for y in range(S)]
+
+
+# --- 2.0: the ember world, wiring, new woods and made things ---
+OBSIDIAN = [(16, 12, 26), (24, 19, 38), (36, 28, 56), (62, 48, 92)]
+SPARK = [(255, 120, 96), (226, 32, 22), (150, 12, 10)]
+GOLDEN = [(255, 244, 170), (248, 206, 74), (196, 142, 30)]
+PALEPLANK = [(178, 162, 112), (192, 176, 124), (204, 188, 136), (218, 203, 152)]
+RAINPLANK = [(136, 96, 66), (150, 108, 76), (163, 119, 86), (178, 133, 98)]
+EMBERROCK = [(74, 26, 26), (96, 36, 34), (116, 48, 44), (144, 68, 60)]
+EMBERBRICK = [(38, 18, 22), (46, 22, 27), (55, 27, 32), (68, 34, 40)]
+LAVA = [(196, 62, 8), (224, 92, 14), (244, 136, 32), (255, 204, 88)]
+ASHSAND = [(62, 48, 38), (76, 60, 48), (90, 72, 58), (104, 85, 70)]
+WHITEQ = [(222, 214, 204), (232, 226, 217), (240, 235, 228), (248, 245, 240)]
+BLOSSOM = [(206, 118, 156), (230, 150, 182), (244, 178, 204), (253, 212, 228)]
+DARKLEAF = [(18, 40, 12), (28, 60, 18), (40, 80, 26), (56, 102, 36)]
+DARKBARK = [(40, 28, 16), (52, 37, 21), (64, 46, 27), (80, 59, 36)]
+MOULD = [(94, 80, 92), (108, 93, 107), (122, 106, 121), (140, 123, 139)]
+REDCAP = [(150, 26, 22), (174, 34, 28), (192, 44, 36), (208, 60, 50)]
+STEMWHITE = [(196, 190, 176), (208, 203, 190), (218, 214, 202), (230, 226, 216)]
+GOURD = [(186, 98, 18), (206, 114, 24), (222, 130, 34), (238, 150, 52)]
+RIND = [(72, 104, 24), (92, 126, 32), (112, 148, 42), (138, 172, 58)]
+EMBERMOSS = [(122, 18, 20), (148, 26, 26), (172, 36, 34), (200, 58, 50)]
+EMBERBARK = [(70, 22, 44), (88, 30, 56), (106, 40, 70), (128, 54, 86)]
+EMBERCAP = [(98, 6, 8), (122, 12, 12), (146, 20, 18), (172, 36, 28)]
+
+
+def metal(pal, seed):
+    """A block of metal: level bands, a lit rim above and left, a dark one below and right."""
+    px = tones(pal[:3], (24, 46, 30), field(seed, 8, 1, .12))
+    for i in range(S):
+        px[0][i] = px[i][0] = pal[3]
+        px[15][i] = px[i][15] = mul(pal[0], .78)
+    for x in range(1, 15):
+        px[5][x], px[10][x] = mul(pal[0], .92), mul(pal[0], .92)
+        px[6][x], px[11][x] = pal[3], pal[3]
+    return px
+
+
+def spark_block(on=True):
+    pal = [(118, 8, 6), (150, 16, 12), (182, 26, 20), (222, 62, 46)]
+    px = metal(pal, 401)
+    if not on:
+        return [[mul(c, .42) for c in r] for r in tones(pal, (20, 34, 30, 16), field(402, 2, 2))]
+    return px
+
+
+def spark_lamp(on):
+    glass = [(255, 206, 122), (255, 222, 150), (255, 238, 184), (255, 250, 222)] if on else \
+        [(74, 48, 28), (92, 60, 34), (110, 74, 42), (134, 94, 56)]
+    px = tones(glass, (20, 32, 30, 18), field(404, 3, 3, .3))
+    rim = (120, 86, 52) if on else (52, 36, 24)
+    for i in range(S):
+        for a, b in ((0, i), (15, i), (i, 0), (i, 15)):
+            px[a][b] = rim
+        if 3 < i < 12:
+            px[7][i] = px[8][i] = px[i][7] = px[i][8] = mul(glass[0], .82)
+    for a, b in ((3, 3), (3, 12), (12, 3), (12, 12)):
+        px[a][b] = glass[3]
+    return px
+
+
+def keg(top):
+    """A powder keg: red staves, dark hoops, a pale band; its top with a wick."""
+    px = tones([(150, 32, 24), (172, 42, 30), (192, 54, 38), (212, 74, 54)], (20, 32, 32, 16), field(410, 1, 6, .15))
+    if top:
+        px = tones([(150, 116, 70), (168, 132, 82), (184, 148, 96)], (30, 40, 30), field(411, 6, 1, .2))
+        for y in range(S):
+            for x in range(S):
+                if max(abs(x - 7.5), abs(y - 7.5), (abs(x - 7.5) + abs(y - 7.5)) * .72) > 6.6:
+                    px[y][x] = (92, 34, 26)
+        for y in range(6, 10):
+            for x in range(6, 10):
+                px[y][x] = (58, 52, 50) if (x, y) not in ((7, 7), (8, 7)) else (236, 226, 204)
+        return px
+    for x in range(0, S, 4):
+        for y in range(S):
+            px[y][x] = mul(px[y][x], .72)
+    for x in range(S):
+        for y in (2, 13):
+            px[y][x], px[y + 1 if y == 2 else y - 1][x] = (52, 50, 54), (84, 82, 88)
+        for y in range(6, 10):
+            px[y][x] = (226, 218, 198) if y in (6, 9) or (x * 3 + y) % 7 else (206, 196, 172)
+    for x0 in (2, 7, 12):                         # three small sparks on the band: "keep fire away"
+        px[7][x0] = px[8][x0 - 1] = px[8][x0 + 1] = px[8][x0] = (196, 60, 30)
+    return px
+
+
+def gourd(kind):
+    ribs_at = (0, 5, 10, 15)
+    pal = RIND if kind.startswith("melon") else GOURD
+    px = tones(pal, (18, 32, 34, 16), field(420 + len(kind), 1, 6, .15))
+    if kind.endswith("top"):
+        for y in range(S):
+            for x in range(S):
+                dx, dy = x - 7.5, y - 7.5
+                if abs(abs(dx) - abs(dy)) < .8 or abs(dx) < .8 or abs(dy) < .8:
+                    px[y][x] = mul(px[y][x], .8)
+        for y in range(6, 10):
+            for x in range(6, 10):
+                px[y][x] = (96, 112, 44) if (x + y) % 3 else (122, 138, 60)
+        return px
+    for y in range(S):
+        for x in range(S):
+            if x in ribs_at:
+                px[y][x] = mul(pal[0], .8)
+            elif x - 1 in ribs_at:
+                px[y][x] = pal[3]
+    if kind == "melon_side":
+        for y in range(S):
+            for x in range(S):
+                if (x * 5 + y * 3 + (y // 4) * 2) % 11 == 0:
+                    px[y][x] = (170, 194, 92)
+    if kind == "jack":                            # our own face: round eyes, a crooked grin
+        lit, core = (255, 196, 70), (255, 240, 160)
+        for y, r in enumerate(["................", "................", "................", "...##......##...", "..####....####..",
+                               "..####....####..", "...##......##...", "................", ".......##.......", "................",
+                               ".#...........##.", ".##.##...##.##..", "..##.#####.##...", "....##.##.##....", "................"]):
+            for x, c in enumerate(r):
+                if c == "#":
+                    px[y][x] = core if y in (4, 5, 12) else lit
+    return px
+
+
+def toad_cap():
+    px = tones(REDCAP, (14, 34, 36, 16), field(430, 2, 2, .3))
+    for x, y, w in ((2, 2, 3), (10, 1, 2), (7, 7, 3), (1, 10, 2), (12, 11, 3), (13, 6, 1)):
+        for i in range(w):
+            for j in range(w):
+                if w < 3 or (i, j) not in ((0, 0), (2, 0), (0, 2), (2, 2)):
+                    px[(y + j) % S][(x + i) % S] = (238, 232, 220) if j < w - 1 else (208, 200, 188)
+    return px
+
+
+def glowrock():
+    px = tones([(120, 78, 36), (170, 116, 52), (222, 170, 84), (255, 226, 140)], (18, 28, 32, 22), field(434, 3, 2, .4))
+    return px
+
+
+def polished():
+    px = tones(STONE, (14, 32, 38, 16), field(436, 5, 3, .15))
+    for i in range(S):
+        px[0][i] = px[i][0] = mul(STONE[3], 1.06)
+        px[15][i] = px[i][15] = mul(STONE[0], .82)
+    return px
+
+
+def piston(body):
+    if body:
+        px = stones(COBBLE, 87, 3)
+        for y in range(S):
+            for x in range(S):
+                if y < 4:
+                    px[y][x] = PLANK[1 + (x * 3 + y) % 3] if y else PLANK[3]
+                elif y == 4:
+                    px[y][x] = (58, 56, 56)
+        return px
+    px = boards(PLANK, 41, (112, 86, 50))
+    for i in range(S):
+        px[0][i] = px[i][0] = px[15][i] = px[i][15] = (112, 86, 50)
+    for a, b in ((2, 2), (2, 13), (13, 2), (13, 13)):
+        px[a][b] = (196, 196, 200)
+    return px
+
+
+def cloth(pal, seed):
+    return tones(pal, (16, 32, 34, 18), field(seed, 2, 2, .7))
+
+
+BARKS["dark"] = trunk(DARKBARK, 440, (26, 18, 10))
+BARKS["ember"] = trunk(EMBERBARK, 441, (46, 12, 26))
+EMBER_PX = tones(EMBERROCK, (18, 32, 32, 18), field(442, 2, 2, .7))
+MOULD_PX = tones(MOULD, (16, 34, 34, 16), field(443, 2, 1, .6))
+EMBERMOSS_PX = tones(EMBERMOSS, (16, 34, 34, 16), field(444, 2, 1, .6))
 
 
 TEX = {
@@ -1078,6 +1303,37 @@ TEX = {
     "door": door(False), "door_top": door(True), "bookshelf": shelf(),
     "workbench_top": bench(True), "workbench_side": bench(False), "furnace": furnace(), "bell": bell(),
     "plaster": tones(PLASTER, (12, 34, 38, 16), field(196, 3, 3, .3)), "awning": awning(),
+    # 2.0
+    "furnace_lit": furnace_lit(), "soil": tilled(False), "wet_soil": tilled(True),
+    "wool": tones([(206, 204, 198), (222, 221, 216), (234, 233, 229), (244, 244, 241)], (16, 32, 34, 18), field(320, 2, 2, .7)),
+    "rune_top": rune(True), "rune_side": rune(False),
+    # 2.0
+    "obsidian": rock(OBSIDIAN, 450, (34, 32, 24, 10)), "spark_ore": ore(SPARK, 451), "spark_block": spark_block(),
+    "wire_off": spark_block(False), "lamp": spark_lamp(False), "lamp_lit": spark_lamp(True),
+    "keg_side": keg(False), "keg_top": keg(True), "gold_ore": ore(GOLDEN, 452),
+    "pale_planks": boards(PALEPLANK, 41, (140, 124, 82)), "rain_planks": boards(RAINPLANK, 41, (102, 70, 48)),
+    "iron_block": metal([(196, 196, 198), (212, 212, 214), (226, 226, 228), (246, 246, 247)], 453),
+    "gold_block": metal([(224, 168, 40), (240, 192, 56), (250, 212, 80), (255, 240, 150)], 454),
+    "coal_block": metal([(18, 18, 20), (26, 26, 28), (36, 36, 39), (56, 56, 60)], 455),
+    "crystal_block": metal([(140, 94, 210), (166, 118, 232), (190, 146, 246), (228, 202, 255)], 456),
+    "ember_rock": EMBER_PX, "ember_bricks": slab_bricks(EMBERBRICK, 457, (22, 10, 13), 4, 8), "glowrock": glowrock(),
+    "lava": ripple(LAVA, 458), "ash_sand": soil(ASHSAND, 459, [(48, 36, 28)]), "quartz_ore": ore(WHITEQ[::-1], 460, EMBER_PX),
+    "quartz": tones(WHITEQ, (10, 26, 40, 24), field(461, 5, 2, .15)),
+    "blossom_leaves": canopy(BLOSSOM, 462), "dark_leaves": canopy(DARKLEAF, 463),
+    "dark_log_side": BARKS["dark"], "dark_log_top": cut_end(BARKS["dark"], [(72, 50, 28), (88, 62, 36), (104, 76, 46)]),
+    "pumpkin_side": gourd("pumpkin"), "pumpkin_top": gourd("pumpkin_top"), "jack": gourd("jack"),
+    "melon_side": gourd("melon_side"), "melon_top": gourd("melon_top"),
+    "toad_cap": toad_cap(), "toad_stem": bone_side(464, STEMWHITE, (182, 174, 158)),
+    "mould_top": MOULD_PX, "mould_side": over(DIRT_PX, MOULD_PX, 465),
+    "red_wool": cloth([(138, 26, 24), (154, 34, 30), (168, 42, 38), (184, 56, 50)], 470),
+    "blue_wool": cloth([(38, 48, 132), (46, 58, 148), (56, 70, 164), (72, 88, 180)], 471),
+    "yellow_wool": cloth([(214, 164, 28), (230, 182, 40), (242, 198, 56), (250, 214, 84)], 472),
+    "green_wool": cloth([(70, 92, 20), (82, 108, 26), (96, 124, 34), (112, 140, 46)], 473),
+    "black_wool": cloth([(18, 18, 22), (24, 24, 29), (31, 31, 37), (42, 42, 49)], 474),
+    "ember_moss": EMBERMOSS_PX, "ember_moss_side": over(EMBER_PX, EMBERMOSS_PX, 475),
+    "ember_stalk": BARKS["ember"], "ember_cap": canopy(EMBERCAP, 476),
+    "polished": polished(), "piston_side": piston(True), "piston_face": piston(False),
+    "sticky_face": over(piston(False), tones([(86, 148, 62), (104, 172, 76), (128, 196, 96), (160, 220, 126)], (20, 32, 32, 16), field(477, 3, 3)), 478, 7),
 }
 ORDER = list(TEX)
 

@@ -55,6 +55,8 @@ uint32_t render_table_sum(void);
  * it comes in can be seen. render_day_now rebuilds them at once (a new or loaded world). */
 #define RENDER_LIGHTS 64
 void render_set_day(int light, int sun, int sky_things);
+/* Bad weather, 0 .. 256, for the next render_set_day: a grey sky and a duller light. */
+void render_set_storm(int amount);
 void render_day_now(void);
 /* How many whole bands render_world rebuilt for the light since the last call (for logs). */
 int render_day_work(void);
@@ -94,6 +96,14 @@ typedef struct {
     uint8_t skin, front;         /* what covers it, and its forward face (skins.h; 0 nothing) */
     uint8_t tint, tr, tg, tb;    /* every colour of it mixed towards one, by tint / 256 */
 } RBox;
+/* A small picture (16 x 16, 0xF81F see-through) that faces you, size blocks across, its middle at
+ * (x, y, z): things on the ground. Drawn with the boxes, and like them only once. */
+typedef struct {
+    fix x, y, z, size;
+    const uint16_t *px;
+    uint8_t glow;
+} RSprite;
+void render_set_sprites(const RSprite *s, int n);
 /* Boxes for the next render_world to draw after the land. Each is drawn whole or hidden
  * (they are small): a box on its own by whether the line from the eye to its middle is
  * clear of blocks. In a group one line is looked along, to the body: clear, the whole animal is drawn; blocked, only the boxes that stand up above
@@ -121,6 +131,7 @@ void render_set_crack(int x, int y, int z, int stage);
 /* Where a point is on the screen; 0 if it isn't. */
 int render_spot(const Camera *cam, fix x, fix y, fix z, int *px, int *py);
 extern int render_boxes_drawn;      /* boxes the last frame drew */
+extern int render_shapes_drawn;     /* and shaped blocks (shapes.h) */
 /* whether the last frame showed the sun, the moon or a star (so their moving matters) */
 extern int render_sky_shown;
 /* render_boxes_later set: the next picture is drawn without its boxes (render_boxes_left

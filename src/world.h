@@ -7,6 +7,7 @@
 #pragma once
 #include <stdint.h>
 #include "fixed.h"
+#include "shapes.h"
 
 #define WORLD_XZ_LOG 8
 #define WORLD_XZ (1 << WORLD_XZ_LOG)     /* the window: 256 blocks east-west and north-south */
@@ -62,15 +63,35 @@ enum {
     /* villages. A door is two blocks, one on the other */
     B_PATH, B_WHEAT, B_HAY, B_DARK_PLANKS, B_SAVANNA_PLANKS, B_DOOR, B_DOOR_TOP, B_BOOKSHELF,
     B_WORKBENCH, B_FURNACE, B_BELL, B_PLASTER, B_AWNING,
+    /* 2.0 */
+    B_FURNACE_LIT, B_SOIL, B_WET_SOIL, B_WOOL, B_RUNE_TABLE,
+    /* 2.0 */
+    B_OBSIDIAN, B_SPARK_ORE, B_SPARK_BLOCK, B_LAMP, B_KEG, B_GOLD_ORE, B_PALE_PLANKS, B_RAIN_PLANKS, B_IRON_BLOCK,
+    B_GOLD_BLOCK, B_EMBER_ROCK, B_EMBER_BRICKS, B_GLOWROCK, B_BLOSSOM_LEAVES, B_PUMPKIN,
+    B_HELD,                    /* up to here a block's number is its item's too (items.h) */
+    B_LAVA = B_HELD, B_LAMP_LIT,
+    B_CUBES,                   /* from here on its item is I_CUBES + its place */
+    B_ASH_SAND = B_CUBES, B_QUARTZ_ORE, B_QUARTZ, B_TOAD_CAP, B_TOAD_STEM, B_MOULD, B_DARK_LEAVES, B_DARK_LOG,
+    B_COAL_BLOCK, B_CRYSTAL_BLOCK, B_RED_WOOL, B_BLUE_WOOL, B_YELLOW_WOOL, B_GREEN_WOOL, B_BLACK_WOOL, B_JACK, B_MELON,
+    B_EMBER_MOSS, B_EMBER_STALK, B_EMBER_CAP, B_POLISHED,
     B_COUNT
 };
 
 /* Texture for each block's top, sides and bottom (TEX_* from assets.h). */
 extern const uint8_t BLOCK_TEX[B_COUNT][3];
 extern const char *const BLOCK_NAMES[B_COUNT];
-/* How long a block takes to break by hand, in tenths of a second (0: it can't be
- * broken). For survival; tools will divide it. */
+/* How hard a block is, in twentieths (0: it can't be broken; 1: gone at once). In survival it
+ * takes 1.5 s for each whole one by hand, 5 s if it would leave nothing (break_ms). */
 extern const uint8_t BLOCK_HARDNESS[B_COUNT];
+
+/* The shaped blocks (shapes.h) of the chunk in one slot: where (as in ChunkEdits) and which.
+ * cols: a bit for each column with any. In w->blocks their cells hold air. */
+typedef struct {
+    uint32_t cols[8];
+    uint16_t n, cap;
+    uint16_t *at;
+    uint8_t *id;
+} ShapeSlot;
 
 /* The blocks the player changed in one chunk, kept while the chunk is out of the window. */
 typedef struct {
@@ -83,6 +104,10 @@ typedef struct {
 typedef struct {
     uint8_t *blocks;   /* WORLD_VOLUME bytes */
     uint8_t *tops[TOP_LEVELS]; /* height maps, TOP_SIZE(i) bytes, kept up to date by world_set */
+    /* The caverns of the other realms, a patch of the finest size each (TOP_IDX(TOP_LEVELS - 1, ..)):
+     * the tallest stretch with nothing in it across the whole patch, from gap_lo up to below
+     * gap_hi. Rays cross it in one go there, as they do over tops on the surface. */
+    uint8_t *gap_lo, *gap_hi;
     uint8_t *cols;     /* each column's height, at COL_IDX: a WIDX without its y */
     uint32_t seed;
     int top;           /* no block at or above this y: rays above it heading up see sky */
@@ -94,11 +119,12 @@ typedef struct {
     int spawn_x, spawn_z;  /* where worldgen started the world */
     int hand_built;        /* a test world: world_stream leaves it as it is */
     int half;              /* a chunk is half made (worldgen.c, world_stream): finish it next */
-    int realm;             /* which world the window holds: REALM_SURFACE or REALM_HOLLOW */
-    ChunkEdits *other;     /* the other realm's changes, kept while this one is in use */
-    int n_other, cap_other;
+    int realm;             /* which world the window holds: REALM_* */
+    struct { ChunkEdits *e; int n, cap; } kept[3];  /* the other realms' changes while this one is in use */
+    ShapeSlot shapes[SLOTS][SLOTS];
+    uint32_t shapes_made;  /* counts up whenever one is put, changed or taken away */
 } World;
-enum { REALM_SURFACE, REALM_HOLLOW };
+enum { REALM_SURFACE, REALM_HOLLOW, REALM_EMBER, REALMS };      /* (the ember world: 2.0) */
 #define NO_CHUNK INT32_MIN
 
 /* 0 on success, -1 if the memory could not be had. The world starts as all air, holding
@@ -118,6 +144,11 @@ static inline int world_loaded(const World *w, int x, int z)
            w->slot_cz[cx & (SLOTS - 1)][cz & (SLOTS - 1)] == cz;
 }
 
+/* The shaped block at (x, y, z), which is loaded, or B_AIR. */
+uint8_t world_shape(const World *w, int x, int y, int z);
+/* For a fence at (x, y, z): the sides it runs on to (bit 1 << side); else 0. */
+int world_joins(const World *w, int x, int y, int z, uint8_t b);
+
 /* Outside the window: air; below the world: stone. */
 static inline uint8_t world_get(const World *w, int x, int y, int z)
 {
@@ -125,9 +156,21 @@ static inline uint8_t world_get(const World *w, int x, int y, int z)
         return B_AIR;
     if (y < 0)
         return B_STONE;
-    return w->blocks[WIDX(x, y, z)];
+    const uint8_t b = w->blocks[WIDX(x, y, z)];
+    if (!b && w->shapes[chunk_of(x) & (SLOTS - 1)][chunk_of(z) & (SLOTS - 1)].n)
+        return world_shape(w, x, y, z);
+    return b;
 }
 
+/* Is there no whole block over (x, y, z), which is loaded? */
+static inline int world_open_sky(const World *w, int x, int y, int z) { return w->cols[COL_IDX(x, z)] <= y; }
+/* Is the point in something you would bump into (of a shaped block: in its boxes)? */
+int world_in_solid(const World *w, fix x, fix y, fix z);
+/* The top of what the point is in: where a thing falling into it comes to lie. */
+fix world_floor(const World *w, fix x, fix y, fix z);
+
+/* Something that shines (block_shines) or a torch within r blocks? No monster comes in there. */
+int world_lit_near(const World *w, int x, int y, int z, int r);
 /* Does nothing outside the window. world_set is for building (tests, generation);
  * world_edit is the player's change, also kept for when the chunk is made again. */
 void world_set(World *w, int x, int y, int z, uint8_t b);
@@ -148,11 +191,11 @@ void world_apply_edits(World *w, int cx, int cz);
  * fades into darkness. */
 int world_underground(const World *w, int x, int y, int z);
 
-/* Swap to the other realm's changes and flip w->realm. The window still holds the old
+/* Take up another realm's changes and set w->realm. The window still holds the old
  * realm's blocks: make it again (worldgen_at) before it is used. */
-void world_swap_realm(World *w);
+void world_to_realm(World *w, int realm);
 
-/* How many blocks the player has changed, in both realms. */
+/* How many blocks the player has changed, in all realms. */
 int world_edit_count(const World *w);
 
 /* After writing w->blocks directly (tests): rebuild all the height maps and top. */
@@ -160,13 +203,19 @@ void world_refresh(World *w);
 /* After writing one chunk's blocks directly: rebuild its height map patches. */
 void world_refresh_chunk(World *w, int cx, int cz);
 
-/* Water and the Hollow's glowwater: you swim in them and walk through them. */
-static inline int block_liquid(uint8_t b) { return b == B_WATER || b == B_GLOWWATER; }
+/* Water, the Hollow's glowwater and lava: you swim in them and walk through them. */
+static inline int block_liquid(uint8_t b) { return b == B_WATER || b == B_GLOWWATER || b == B_LAVA; }
+/* Blocks that give light: no monster comes in near one (nor near a torch). */
+static inline int block_shines(uint8_t b) { return b == B_LANTERN || b == B_GLOWROCK || b == B_LAMP_LIT || b == B_JACK; }
 /* Blocks you can aim at: all but air, water and glowwater. */
 static inline int block_firm(uint8_t b) { return b != B_AIR && !block_liquid(b); }
-static inline int block_door(uint8_t b) { return b == B_DOOR || b == B_DOOR_TOP; }
-/* Blocks you bump into: you walk through doors and standing wheat. */
-static inline int block_solid(uint8_t b) { return block_firm(b) && !block_door(b) && b != B_WHEAT; }
+static inline int block_door(uint8_t b) { return b == B_DOOR || b == B_DOOR_TOP || shape_door(b); }
+/* Blocks you bump into: you walk through standing wheat, torches, ladders and saplings. Of the
+ * shaped ones you bump into only their boxes (shapes.h); for creatures they fill the cell. */
+static inline int block_solid(uint8_t b)
+{
+    return block_shaped(b) ? shape_solid(b) : block_firm(b) && !block_door(b) && b != B_WHEAT;
+}
 /* Trees and plants: logs, leaves, needles, reeds, bushes, thorn stalks. */
 static inline int block_plant(uint8_t b)
 {
@@ -174,6 +223,7 @@ static inline int block_plant(uint8_t b)
     case B_LOG: case B_LEAVES: case B_NEEDLES: case B_PALE_LOG: case B_PALE_LEAVES:
     case B_SAVANNA_LOG: case B_SAVANNA_LEAVES: case B_RAIN_LOG: case B_RAIN_LEAVES:
     case B_AMBER_LEAVES: case B_RUST_LEAVES: case B_REEDS: case B_BERRY_BUSH: case B_THORN:
+    case B_BLOSSOM_LEAVES: case B_DARK_LEAVES: case B_DARK_LOG: case B_TOAD_CAP: case B_TOAD_STEM:
         return 1;
     default:
         return 0;
@@ -188,8 +238,11 @@ typedef struct {
 } Pick;
 
 /* The first solid block along a ray from (ox,oy,oz) in direction d (unit length),
- * within max_dist. Water is looked through. */
+ * within max_dist. Water is looked through, and shaped blocks. */
 Pick world_pick(const World *w, fix ox, fix oy, fix oz, fix dx, fix dy, fix dz, fix max_dist);
+
+/* The same for what you point at: shaped blocks too, by the box round them. */
+Pick world_aim(const World *w, fix ox, fix oy, fix oz, fix dx, fix dy, fix dz, fix max_dist);
 
 /* A fingerprint of every block, for checking that two worlds are the same. */
 uint32_t world_checksum(const World *w);

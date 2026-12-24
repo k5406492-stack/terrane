@@ -6,7 +6,7 @@
 #include <stdint.h>
 #include "items.h"
 
-#define CHEST_SLOTS BAG_SLOTS             /* so the bag's own inv_add and inv_room work on it */
+#define CHEST_SLOTS 27                    /* three rows of nine */
 
 typedef struct {
     int32_t x, z;
@@ -20,7 +20,7 @@ typedef struct {
 } Chests;
 
 /* what kind of place a chest of the land stands in, for what it holds */
-enum { LOOT_WILD, LOOT_HOME, LOOT_STORE, LOOT_FORGE, LOOT_HOLLOW, LOOTS };
+enum { LOOT_WILD, LOOT_HOME, LOOT_STORE, LOOT_FORGE, LOOT_HOLLOW, LOOT_EMBER, LOOTS };
 void chest_loot(uint32_t seed, int loot, int x, int y, int z, Slot s[CHEST_SLOTS]);
 
 /* Which one stands there: its number, -1 if none is kept. */

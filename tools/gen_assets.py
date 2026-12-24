@@ -87,7 +87,7 @@ def main():
     out += [f"    TEX_{n.upper()} = {i}," for i, n in enumerate(names)]
     out += ["};", "", "#ifndef ASSETS_DEFINE",
             "extern const char *const TEX_NAMES[TEX_COUNT];",
-            "extern const uint16_t TEX_PIXELS[TEX_COUNT][TEX_SIZE * TEX_SIZE];",
+            "extern uint16_t TEX_PIXELS[TEX_COUNT][TEX_SIZE * TEX_SIZE];",
             "typedef struct { char ch; uint8_t rows[7]; } Glyph;",
             f"#define FONT_COUNT {len(FONT)}",
             "extern const Glyph FONT[FONT_COUNT];",
@@ -96,7 +96,7 @@ def main():
             "const char *const TEX_NAMES[TEX_COUNT] = {"]
     out += [f'    "{n.upper().replace("_", " ")}",' for n in names]
     out += ["};", "", "/* RGB565, one 16x16 texture after another, rows top to bottom */",
-            "const uint16_t TEX_PIXELS[TEX_COUNT][TEX_SIZE * TEX_SIZE] = {"]
+            "uint16_t TEX_PIXELS[TEX_COUNT][TEX_SIZE * TEX_SIZE] = {"]
     for i in range(len(names)):
         px = []
         for y in range(16):

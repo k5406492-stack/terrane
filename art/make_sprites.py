@@ -1,0 +1,258 @@
+"""Pictures for the blocks that aren't cubes (src/shapes.h): 16 x 16 with see-through dots,
+drawn here by our own hand and rules. They stay out of the atlas (its textures are kept lit
+in twelve distances): the few in view are lit as they are drawn.
+
+  py -3.13 art\\make_sprites.py     writes src/sprites.c, src/sprites.h and art/sprites-6x.png
+"""
+import random
+from pathlib import Path
+
+from PIL import Image
+
+ROOT = Path(__file__).resolve().parent.parent
+KEY = 0xF81F
+WOOD = [(96, 70, 36), (124, 92, 50), (152, 116, 66), (178, 140, 84)]
+
+
+def blank():
+    return [[None] * 16 for _ in range(16)]
+
+
+def torch():
+    px = blank()
+    for y in range(6, 16):
+        for x in (7, 8):
+            px[y][x] = WOOD[2 if x == 7 else 1] if y > 8 else (72, 52, 30)
+    px[6] = [None] * 7 + [(255, 246, 190), (255, 224, 120)] + [None] * 7
+    px[7] = [None] * 7 + [(255, 212, 96), (250, 172, 52)] + [None] * 7
+    px[12][7] = px[10][8] = WOOD[0]
+    return px
+
+
+def flame():
+    px = blank()
+    rows = {2: "......r.........", 3: ".....rro........", 4: "......oor.......", 5: "......oyyr......",
+            6: ".....oyywo......", 7: ".....oywwo......", 8: "......oyo......."}
+    pal = {"r": (226, 92, 28), "o": (248, 148, 44), "y": (255, 208, 92), "w": (255, 246, 196)}
+    for y, r in rows.items():
+        for x, c in enumerate(r):
+            px[y][x] = pal.get(c)
+    return px
+
+
+def orb():
+    """Experience: a small green light."""
+    px = blank()
+    rows = ["..gggg..", ".gyyyyg.", "gyywwyyg", "gywwwwyg", "gywwwyyg", "gyywyygd", ".gyygdd.", "..gddd.."]
+    pal = {"g": (110, 200, 40), "y": (180, 250, 80), "w": (240, 255, 190), "d": (70, 150, 30)}
+    for y, r in enumerate(rows):
+        for x, c in enumerate(r):
+            px[4 + y][4 + x] = pal.get(c)
+    return px
+
+
+def ladder():
+    px = blank()
+    for y in range(16):
+        for x in (2, 3, 12, 13):
+            px[y][x] = WOOD[3 if x in (2, 12) else 1]
+    for y in (1, 5, 9, 13):
+        for x in range(1, 15):
+            px[y][x], px[y + 1][x] = WOOD[3 if (x * 5 + y) % 7 else 2], WOOD[0]
+    return px
+
+
+BLANKET = [(26, 92, 112), (34, 110, 130), (44, 128, 148), (62, 150, 168)]
+LINEN = [(206, 198, 184), (222, 216, 204), (236, 232, 222), (246, 244, 238)]
+
+
+def weave(pal, seed):
+    rnd = random.Random(seed)
+    return [[pal[min(3, max(0, 1 + (y % 4 == 3) * -1 + (x + y) % 2 + (rnd.random() < .2)))] for x in range(16)]
+            for y in range(16)]
+
+
+def bed_top(head):
+    px = weave(BLANKET, 3)
+    if head:
+        linen = weave(LINEN, 4)
+        for y in range(9):
+            px[y] = linen[y]
+        for y in range(2, 8):                       # the pillow: a lit top edge, a shaded foot
+            for x in range(2, 14):
+                px[y][x] = LINEN[3 if y < 4 else 2]
+        for x in range(2, 14):
+            px[8][x] = (180, 172, 158)
+        for y in range(2, 9):
+            px[y][1] = px[y][14] = (190, 182, 168)
+        for x in range(16):
+            px[9][x], px[10][x] = (224, 196, 120), BLANKET[0]
+    else:
+        for x in range(16):
+            px[13][x], px[14][x] = (224, 196, 120), BLANKET[0]
+    for y in range(16):
+        px[y][0] = px[y][15] = tuple(int(c * .82) for c in px[y][0])
+    return px
+
+
+def bed_side(head):
+    px = weave(LINEN if head else BLANKET, 5)
+    for y in range(9, 16):
+        for x in range(16):
+            px[y][x] = WOOD[1 + (x * 3 + y * 5) % 7 // 5]
+    for x in range(16):
+        px[9][x], px[12][x] = WOOD[0], WOOD[0]
+    return px
+
+
+def wheat(stage):
+    px, rnd = blank(), random.Random(40 + stage)
+    greens = [(58, 128, 30), (78, 152, 40), (104, 176, 52), (140, 190, 64)]
+    if stage == 2:
+        greens = [(96, 138, 36), (128, 160, 48), (160, 172, 60), (190, 178, 72)]
+    tall = [5, 9, 13][stage]
+    for x in range(1, 15):
+        if x % 3 == 2 or rnd.random() < .22:
+            continue
+        h = tall - rnd.randrange(0, 2 + stage)
+        for k in range(h):
+            px[15 - k][x] = greens[min(3, k * 4 // tall)]
+        if h > 3 and rnd.random() < .5:
+            side = x + rnd.choice((-1, 1))
+            px[15 - h + 1][side] = px[15 - h + 2][side] = greens[3]
+    return px
+
+
+SAPLING = {   # its leaves (dark to light), its stem, its outline: how far out on each row from the top
+    "BROAD": ([(34, 74, 20), (52, 100, 30), (74, 130, 42), (100, 158, 60)], (104, 78, 44), [0, 2, 3, 4, 4, 3, 4, 3, 1]),
+    "PINE": ([(20, 46, 30), (32, 66, 42), (48, 88, 56), (68, 112, 74)], (84, 62, 38), [0, 1, 1, 2, 1, 3, 2, 4, 3, 4]),
+    "PALE": ([(66, 100, 44), (92, 130, 62), (116, 158, 80), (144, 184, 104)], (214, 214, 206), [1, 2, 2, 3, 2, 3, 2, 2, 1]),
+    "SAVANNA": ([(72, 86, 26), (96, 112, 36), (122, 138, 48), (150, 164, 68)], (116, 106, 94), [3, 5, 5, 2]),
+    "BLOSSOM": ([(200, 110, 150), (226, 144, 178), (242, 174, 202), (254, 210, 228)], (74, 52, 40), [0, 2, 4, 4, 5, 4, 3, 1]),
+    "DARK": ([(18, 42, 12), (30, 64, 20), (44, 86, 28), (62, 108, 40)], (60, 42, 24), [2, 4, 5, 5, 4, 5, 3]),
+    "RAIN": ([(16, 52, 16), (26, 80, 24), (38, 108, 32), (56, 138, 46)], (90, 70, 36), [0, 1, 3, 2, 4, 2, 4, 5, 3, 1]),
+}
+
+
+def sapling(kind):
+    leaf, stem, rows = SAPLING[kind]
+    px, rnd = blank(), random.Random(kind)
+    for y in range(4, 16):
+        px[y][7] = stem
+        if y > 11:
+            px[y][8] = tuple(int(c * .75) for c in stem)
+    for k, wide in enumerate(rows):
+        for x in range(8 - wide - 1, 8 + wide):
+            if abs(x - 7) == wide and wide > 1 and rnd.random() < .35:
+                continue
+            light = 2 - (k * 2 // len(rows)) + (x < 7) + rnd.choice((-1, 0, 0, 1))
+            px[2 + k][x] = leaf[min(3, max(0, light))]
+    return px
+
+
+def flower(petal, heart, seed):
+    px, rnd = blank(), random.Random(seed)
+    for y in range(8, 16):
+        px[y][7] = (66, 124, 40) if y % 3 else (84, 146, 52)
+    for x, y in ((6, 13), (5, 12), (8, 12), (9, 11)):
+        px[y][x] = (84, 146, 52)
+    for y, r in enumerate([".pp.", "phhp", "phhp", ".pp."]):
+        for x, c in enumerate(r):
+            if c != ".":
+                px[4 + y][6 + x] = heart if c == "h" and y == 1 else petal[(x + y + rnd.randrange(2)) % 2]
+    return px
+
+
+def tuft(dry):
+    px, rnd = blank(), random.Random(77 + dry)
+    pal = [(110, 82, 44), (138, 104, 58), (164, 128, 76)] if dry else [(58, 104, 32), (82, 134, 44), (108, 164, 60)]
+    if dry:
+        for x0, dx in ((7, -1), (8, 1), (7, 0), (8, -1), (7, 1)):
+            x = x0 + rnd.random()
+            for k in range(rnd.randrange(8, 12)):
+                px[15 - k][max(0, min(15, int(x)))] = pal[k // 4 % 3]
+                x += dx * rnd.random()
+        return px
+    for x in range(1, 15):
+        if rnd.random() < .2:
+            continue
+        h, lean = rnd.randrange(5, 12), rnd.choice((-1, 0, 0, 1))
+        for k in range(h):
+            px[15 - k][max(0, min(15, x + lean * (k // 4)))] = pal[min(2, k * 3 // h)]
+    return px
+
+
+def toadstool(cap):
+    px = blank()
+    for y in range(10, 16):
+        px[y][7], px[y][8] = (222, 214, 198), (190, 180, 162)
+    for y, (a, b) in enumerate([(6, 10), (5, 11), (4, 12), (4, 12), (5, 11)]):
+        for x in range(a, b):
+            px[6 + y][x] = cap[0 if y < 1 or x == a else 2 if y > 3 or x == b - 1 else 1]
+    if cap[0][0] > cap[0][1] * 2:
+        for x, y in ((6, 8), (9, 7), (10, 9), (7, 9)):
+            px[y][x] = (240, 232, 218)
+    return px
+
+
+def swirl():
+    """The way to the ember world: a curtain of turning light with holes in it."""
+    import math
+    px, pal = blank(), [(74, 20, 130), (104, 34, 176), (142, 58, 220), (196, 120, 252)]
+    for y in range(16):
+        for x in range(16):
+            a = math.sin((x + 2 * math.sin(y * math.pi / 8)) * math.pi / 4) + math.cos((y * 1.0 + x * .5) * math.pi / 4)
+            px[y][x] = None if (x * 7 + y * 13) % 9 == 0 else pal[min(3, max(0, int((a + 2) * 1.05)))]
+    return px
+
+
+def spark_torch(on):
+    px = torch()
+    a, b = ((255, 170, 140), (240, 44, 28)) if on else ((112, 30, 24), (74, 18, 14))
+    px[6][7], px[6][8], px[7][7], px[7][8] = a, b, b, b
+    return px
+
+
+SPRITES = {
+    "ORB": orb(), "TORCH": torch(), "FLAME": flame(), "LADDER": ladder(), "BED_HEAD": bed_top(True), "BED_FOOT": bed_top(False),
+    "BED_SIDE_HEAD": bed_side(True), "BED_SIDE": bed_side(False),
+    "WHEAT_0": wheat(0), "WHEAT_1": wheat(1), "WHEAT_2": wheat(2),
+    **{f"SAPLING_{k}": sapling(k) for k in ("BROAD", "PINE", "PALE", "SAVANNA", "RAIN", "BLOSSOM", "DARK")},
+    "FLOWER_RED": flower([(222, 40, 34), (190, 26, 26)], (60, 30, 24), 1),
+    "FLOWER_YELLOW": flower([(252, 220, 60), (236, 190, 36)], (208, 140, 26), 2),
+    "TUFT": tuft(0), "TOAD_BROWN": toadstool([(176, 134, 96), (150, 110, 76), (118, 84, 56)]),
+    "TOAD_RED": toadstool([(226, 60, 48), (196, 38, 32), (150, 24, 22)]), "DEAD_BUSH": tuft(1),
+    "PORTAL": swirl(), "SPARK_TORCH": spark_torch(1), "SPARK_TORCH_OFF": spark_torch(0),
+}
+
+
+def rgb565(c):
+    return (c[0] >> 3) << 11 | (c[1] >> 2) << 5 | (c[2] >> 3)
+
+
+def main():
+    head = ["/* Generated by art/make_sprites.py: don't edit by hand.", " * The pictures of the blocks that aren't cubes (shapes.h). */",
+            "#pragma once", "#include <stdint.h>", "", "enum {"]
+    head += [f"    SPR_{n}," for n in SPRITES] + ["    SPRITES", "};", "",
+             "#define SPRITE_KEY 0xF81F              /* a see-through dot */",
+             "extern const char *const SPRITE_NAMES[SPRITES];",
+             "extern uint16_t SPRITE_PIXELS[SPRITES][256];", ""]
+    (ROOT / "src" / "sprites.h").write_text("\n".join(head), encoding="utf-8", newline="\n")
+    out = ["/* Generated by art/make_sprites.py: don't edit by hand. */", "#include \"sprites.h\"", "",
+           "uint16_t SPRITE_PIXELS[SPRITES][256] = {"]
+    sheet = Image.new("RGB", (16 * len(SPRITES), 16), (60, 66, 90))
+    for n, (name, px) in enumerate(SPRITES.items()):
+        rows = [", ".join(f"0x{KEY if c is None else rgb565(c):04X}" for c in r) for r in px]
+        out.append(f"    /* {name} */\n    {{\n        " + ",\n        ".join(rows) + "\n    },")
+        for y in range(16):
+            for x in range(16):
+                if px[y][x]:
+                    sheet.putpixel((n * 16 + x, y), px[y][x])
+    out += ["};", "", "const char *const SPRITE_NAMES[SPRITES] = {"] + [f'    "{n}",' for n in SPRITES] + ["};", ""]
+    (ROOT / "src" / "sprites.c").write_text("\n".join(out), encoding="utf-8", newline="\n")
+    sheet.resize((sheet.width * 6, 96), Image.NEAREST).save(ROOT / "art" / "sprites-6x.png")
+    print(f"wrote src/sprites.c and .h ({len(SPRITES)}) and art/sprites-6x.png")
+
+
+if __name__ == "__main__":
+    main()

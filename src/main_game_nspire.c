@@ -2,7 +2,7 @@
  *
  * Files: the world is saved next to the program as terrane_world.tns (savefile.h: written
  * as terrane_world_new.tns first, and New world keeps the one before as
- * terrane_world_old.tns). When it is run from a folder under /nm-test it also writes
+ * terrane_world_old.tns). A texture pack, terrane_textures.tns, is read if there is one. When it is run from a folder under /nm-test it also writes
  * terrane_log.txt.tns there (see gamelog.h). It touches no other file.
  *
  * The title screen offers Continue (the saved world) and New world (survival or
@@ -10,7 +10,7 @@
  * blocks since the last save.
  *
  *   touchpad: drag to look, click to break (hold it)     8 / 4 / 6 / 2: walk     5: jump
- *   8 twice quickly, or shift with 8: run
+ *   8 twice quickly: run; shift: sneak
  *   enter: place     + / -: hotbar     7 / 9: turn     1 / 3: look down / up
  *   tab: the bag and recipes (creative: every block)  in it: 8 4 6 2 or arrows, enter
  *   x / divide: change the slot's block (creative)
@@ -255,6 +255,9 @@ int main(int argc, char **argv)
         }
         glog_line(&glog, 0, "%s", onchip_info());
     }
+    const int pictures = have_paths ? savefile_textures(&paths) : 0;      /* (before the first of them is drawn) */
+    if (pictures)
+        glog_line(&glog, 0, pictures > 0 ? "texture pack: %d pictures" : "the texture pack ISN'T WHOLE: not used (%d)", pictures);
     fb = screen_buffer();
     picture = clock_rtc();
     message("GETTING READY...", "TIMING THE CLOCK");
@@ -376,7 +379,7 @@ int main(int argc, char **argv)
         in.jump = isKeyPressed(KEY_NSPIRE_5);
         in.place_held = isKeyPressed(KEY_NSPIRE_ENTER);
 
-        in.run = isKeyPressed(KEY_NSPIRE_SHIFT);
+        in.sneak = isKeyPressed(KEY_NSPIRE_SHIFT);
         in.turn_x = isKeyPressed(KEY_NSPIRE_9) - isKeyPressed(KEY_NSPIRE_7);
         in.turn_y = isKeyPressed(KEY_NSPIRE_3) - isKeyPressed(KEY_NSPIRE_1);
 

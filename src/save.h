@@ -3,22 +3,22 @@
  * check number over the whole file means a damaged or foreign file is refused, never
  * half-read.
  *
- * Version 4 (written now):
- *   0   "STRATA WORLD 4\n" and a 0 byte
+ * Version 7 (written now, 2.0; version 6 is the same without the ember world and the later items):
+ *   0   "STRATA WORLD 7\n" and a 0 byte
  *   16  length of the whole file          (all numbers 4 bytes, lowest byte first,
- *   20  check: FNV-1a of bytes 24 to the end         unless said otherwise)
+ *   20  check: FNV-1a of bytes 0 to 15 (from version 7) and 24 to the end         unless said otherwise)
  *   24  seed
  *   28  player x, y, z (16.16 blocks), yaw, pitch (4096 steps a turn)
  *   48  mode (1 byte: 0 survival, 1 creative), picked slot, health (0-20), 1 if no hostile
  *       creatures come (0 in every save from before 2026-12-23)
  *   52  spawn x, y, z (16.16)
- *   64  the bag: 24 slots of item, count (1 byte each); slots 0-7 are the hotbar
+ *   64  the bag: slots 0 to 23 of 36, item, count (1 byte each); slots 0-8 are the hotbar
  *   112 the time of day, ms (0, the morning, in saves before part E)
- *   116 realm (1 byte: 0 the surface, 1 the Hollow; part F), the surface rift ring to go
+ *   116 realm (1 byte: 0 the surface, 1 the Hollow, 2 the ember world), the surface rift ring to go
  *       back to: y + 1 (1 byte, 0: none), x and z (2 bytes each, signed); 2 zero bytes
  *   124 number of chunks
  *   128 per chunk: cx, cz, changes n (2 bytes; the top bit set: the chunk is in the
- *       Hollow), then n times: where (2 bytes, (x & 15) << 10 | (z & 15) << 6 | y) and
+ *       Hollow; more than 0x4000: that much more, and it is in the ember world), then n times: where (2 bytes, (x & 15) << 10 | (z & 15) << 6 | y) and
  *       the block (1 byte)
  *
  *   (byte 122 of the head: which land the world has, LAND_* in worldgen.h: 0, the first, in
@@ -28,6 +28,27 @@
  *       filled slots n (1 byte each), a 0 byte, then n times: slot, item, count (1 byte each)
  *   then the number of areas without villages (4 bytes), and per area: x, z (2 bytes each,
  *       signed; an area is 64 x 64 blocks): where you had built before there were villages
+ *
+ *   Versions 5 to 7 have more after that (a slot is 6 bytes: item, count, wear (2), enchantment, 0; an
+ *   empty one all 0), in this order:
+ *       64 bytes: food, of 20; a 0 byte; how well fed (2); tiredness (2); 1 if there is a bed
+ *           to wake in, its realm; its x, y, z (4 each); experience (4); weather: 1 if it
+ *           rains, 0, 0, 0, and how long yet, ms (4); 32 zero bytes
+ *       the bag's slots 24 to 35: item, count (1 byte each; from version 6)
+ *       the wear (2) and enchantment (1) of each of the slots of the bag
+ *       the 4 slots of what you wear, head to feet
+ *       the number of furnaces kept (4), and per furnace: x, z (4 each), y, realm, 0, 0, what
+ *           is left of its fuel, of so much, and how far it is, ms (4 each), its 3 slots
+ *       the number of animals of yours (4), and per animal: x, y, z (4 each), kind, realm, 1 if
+ *           it is shorn, 0, how long it is still a baby, ms (4)
+ *       the number of things on the ground (4), and per thing: x, y, z (4 each), its slot,
+ *           experience (2), realm, 0
+ *   and in its chests a filled slot has 6 bytes: slot, item, count, wear (2), enchantment.
+ *   Changed blocks may have numbers from B_SHAPED on (shapes.h).
+ * Version 5 (between releases) is still read: its bag had 24 slots, the first 8 of them the hotbar, its chests
+ * three rows of 8, and its day 600000 ms (they are moved to where they lie now, the day doubled).
+ * Version 4 (before 2.0) is still read: without all that. Doors in it filled their whole cell;
+ * they are stood along their wall as the land is made (world_apply_edits).
  *
  * (Every version starts with STRATA, the game's first name, so that all of them stay readable.)
  * Version 3 (chests and villages) is still read: the same, but the things that aren't blocks
@@ -67,6 +88,12 @@ typedef struct {
     long chunks, changes;
     int land;                 /* LAND_*: which land the world has */
     long chests, areas;       /* version 3 */
+    /* version 5 (as new in older ones) */
+    int food, sated, tired;
+    int has_bed, bed_realm, bed_x, bed_y, bed_z;
+    int xp, raining, weather_ms;
+    Slot worn[WORN_SLOTS];
+    long furnaces, kept, drops;
 } SaveInfo;
 
 /* Check a whole save: 0 and fills info if it is right in every part, -1 if not. */
@@ -75,3 +102,5 @@ int save_check(const uint8_t *buf, long len, SaveInfo *info);
 int save_put_changes(World *w, const uint8_t *buf, long len);
 /* The same for its chests, into c, and its areas without villages (worldgen_keep_land). */
 int save_put_chests(Chests *c, const uint8_t *buf, long len);
+/* And its furnaces, your animals and what lies on the ground (version 5), into g. */
+int save_put_rest(Game *g, const uint8_t *buf, long len);

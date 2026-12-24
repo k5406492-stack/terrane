@@ -32,6 +32,8 @@
 #include "worldgen.h"
 #include "daytime.h"
 #include "animals.h"
+#include "shapes.h"
+#include "weather.h"
 #include "screen_nspire.h"
 #include "onchip_nspire.h"
 #include <stdio.h>
@@ -66,11 +68,12 @@ static const struct {
 static const struct {
     int x, z;
 } TOUR[REGIONS] = {
-    [REGION_TEMPERATE] = {-176, -400}, [REGION_DRY] = {-224, -160}, [REGION_COLD] = {-16, -16},
-    [REGION_MARSH] = {32, 192},        [REGION_SAVANNA] = {1568, 176},
-    [REGION_RAINFOREST] = {96, 192},   [REGION_AUTUMN] = {256, -528},
-    [REGION_PALE_WOODS] = {-144, 560}, [REGION_HIGHLANDS] = {-224, -32},
-    [REGION_CANYON] = {192, 16},       [REGION_COAST] = {-192, 64},
+    [REGION_TEMPERATE] = {-192, 192},   [REGION_DRY] = {-336, 208},     [REGION_COLD] = {-848, -240},
+    [REGION_MARSH] = {112, -272},       [REGION_SAVANNA] = {112, 432},  [REGION_RAINFOREST] = {192, -304},
+    [REGION_AUTUMN] = {-656, -64},      [REGION_PALE_WOODS] = {800, 496}, [REGION_HIGHLANDS] = {432, 128},
+    [REGION_CANYON] = {-288, 304},      [REGION_COAST] = {0, 0},        [REGION_MEADOW] = {-64, 384},
+    [REGION_DARK_WOODS] = {-272, 48},   [REGION_BLOSSOM] = {-768, -16}, [REGION_TOADSTOOL] = {528, 176},
+    [REGION_SPIRES] = {-832, -64},
 };
 #define SEED 20261218u
 #if TOP_LEVELS == 4
@@ -876,7 +879,7 @@ int main(int argc, char **argv)
             game.player = kept;
         }
         const fix fx = fsin(game.player.yaw), fz = fcos(game.player.yaw);
-        for (int k = 0; k < ANIMALS_MAX; k++) {
+        for (int k = 0; k < 6; k++) {
             const int across = (k % 3) - 1, ahead = 3 + k * 7 / 5;
             const fix x = start.x + fz * across * 2 + fx * ahead;
             const fix z = start.z - fx * across * 2 + fz * ahead;
@@ -923,6 +926,33 @@ int main(int argc, char **argv)
         glog_line(&glog, clock_ms(), "monsters: the same view, 4 close %u.%u ms (%d boxes drawn); their boxes %u us, "
                   "their moves %u us a frame", MS(four), drawn, (unsigned)made, (unsigned)thought);
         foes_reset(&game.foes, 1), chips_reset(&game.chips);
+
+        /* rain and snow over that view, then a farm in it: 7 x 5 of wheat in a fence with
+         * four torches, three stairs before it */
+        uint32_t falls[2];
+        int drops[2] = {0, 0};
+        for (int k = 0; k < 2; k++) {
+            Weather z = {.level = 256, .kind = k ? FALLS_SNOW : FALLS_RAIN, .ms = 5000};
+            const uint32_t a = clock_us();
+            for (int f = 0; f < 10; f++)
+                z.ms += 33, drops[k] = weather_draw(&z, fb, w, &c, 256);
+            falls[k] = (clock_us() - a) / 10;
+        }
+        const int cx = FLOOR(start.x + fx * 6), cz = FLOOR(start.z + fz * 6), by = FLOOR(start.y);
+        for (int x = -4; x <= 4; x++)
+            for (int z = -3; z <= 3; z++) {
+                world_edit(w, cx + x, by - 1, cz + z, B_GRASS);
+                for (int h = 0; h < 5; h++)
+                    world_edit(w, cx + x, by + h, cz + z, B_AIR);
+                const int edge = x == -4 || x == 4 || z == -3 || z == 3;
+                world_edit(w, cx + x, by, cz + z, edge ? S_FENCE : (uint8_t)(S_WHEAT + (x + z + 9) % WHEAT_STAGES));
+            }
+        for (int k = 0; k < 4; k++)
+            world_edit(w, cx - 4 + 8 * (k & 1), by + 1, cz - 3 + 6 * (k >> 1), S_TORCH);
+        const uint32_t farm = time_view(&c, 2, 0, 0);
+        glog_line(&glog, clock_ms(), "the same view: rain %u.%u ms more (%d drops), snow %u.%u ms (%d); a farm of 35 wheat, "
+                  "28 fences and 4 torches in it %u.%u ms (%d shapes drawn)", MS(falls[0]), drops[0], MS(falls[1]), drops[1],
+                  MS(farm), render_shapes_drawn);
     }
     glog_flush(&glog);
     if (esc()) {
@@ -1004,6 +1034,24 @@ int main(int argc, char **argv)
 #else
                   , MS(total[0] / n));
 #endif
+        glog_flush(&glog);
+    }
+    /* ---- the Hollow and the Ember, where you arrive ---- */
+    for (int which = 0; which < 2 && !esc(); which++) {
+        message("BENCHMARK", which ? "THE EMBER" : "THE HOLLOW");
+        if (game.world.realm != REALM_SURFACE)
+            game_travel(&game);
+        const uint32_t a = clock_us();
+        which ? game_portal(&game) : game_travel(&game);
+        const uint32_t made = clock_us() - a;
+        uint32_t ms[4], sum = 0;
+        for (int v = 0; v < 4; v++) {
+            game.player.yaw = DEG(45 + 90 * v) & ANGLE_MASK, game.player.pitch = DEG(-10);
+            const Camera c = game_camera(&game);
+            sum += ms[v] = time_view(&c, 2, 0, 0);
+        }
+        glog_line(&glog, clock_ms(), "%s: made in %u ms; drawing %u.%u %u.%u %u.%u %u.%u ms, average %u.%u",
+                  which ? "the Ember" : "the Hollow", (unsigned)(made / 1000), MS(ms[0]), MS(ms[1]), MS(ms[2]), MS(ms[3]), MS(sum / 4));
         glog_flush(&glog);
     }
     speed_check("at the end");

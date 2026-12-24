@@ -1,11 +1,12 @@
 /* What you can carry (survival): blocks, and things that aren't blocks
  * (sticks, coal, ore pieces, picks). What a broken block gives, how long breaking takes
- * with what's in your hand, the bag of 24 slots and the recipes. Platform-free. */
+ * with what's in your hand, the bag of 36 slots and the recipes. Platform-free. */
 #pragma once
 #include <stdint.h>
 #include "world.h"
 
-/* Item numbers: 1 .. B_COUNT-1 are the blocks themselves; the rest start at ITEM_FIRST
+/* Item numbers: 1 .. B_HELD-1 are the blocks themselves, the later blocks (from B_CUBES) are
+ * I_CUBES + their place (ITEM_OF, item_cube); the rest start at ITEM_FIRST
  * (at 64 in saves before version 4: save.c). */
 #define ITEM_FIRST 96
 enum {
@@ -15,18 +16,47 @@ enum {
     I_WOOD_AXE, I_STONE_AXE, I_IRON_AXE, I_UMBRITE_AXE,
     I_WOOD_SPADE, I_STONE_SPADE, I_IRON_SPADE, I_UMBRITE_SPADE,
     I_WOOD_SWORD, I_STONE_SWORD, I_IRON_SWORD, I_UMBRITE_SWORD,
-    I_END
+    /* 2.0: what stands in the world as a shape (shapes.h) */
+    I_TORCH, I_LADDER, I_BED, I_FENCE,
+    I_SLAB, I_COBBLE_SLAB, I_BRICK_SLAB, I_STAIRS, I_COBBLE_STAIRS, I_BRICK_STAIRS,    /* MAT_* */
+    I_SAPLING, I_PINE_SAPLING, I_PALE_SAPLING, I_SAVANNA_SAPLING, I_RAIN_SAPLING,      /* SAP_* */
+    I_SEEDS,
+    I_RAW_IRON, I_RAW_COPPER,                                    /* the ores give these */
+    I_BEEF, I_COOKED_BEEF, I_PORK, I_COOKED_PORK, I_MUTTON, I_COOKED_MUTTON, I_CHICKEN, I_COOKED_CHICKEN,
+    I_BREAD, I_BERRIES,
+    I_LEATHER, I_FEATHER, I_STRING, I_SHEARS, I_BOW, I_ARROW,
+    I_WOOD_HOE, I_STONE_HOE, I_IRON_HOE, I_UMBRITE_HOE,
+    I_ARMOUR,                                                    /* 4 x leather, copper, iron, umbrite */
+    I_HORN = I_ARMOUR + 16, I_CROWN,
+    /* 2.0 */
+    I_SPARK_DUST, I_LEVER, I_BUTTON, I_PLATE, I_SPARK_TORCH, I_REPEATER, I_PISTON, I_STICKY_PISTON,
+    I_GOLD, I_RAW_GOLD, I_QUARTZ, I_BUCKET, I_WATER_BUCKET, I_LAVA_BUCKET, I_MILK_BUCKET, I_LIGHTER, I_POWDER, I_SLIMEBALL,
+    I_BONES, I_EMBER_ROD,
+    I_PLANT,                                                     /* PLANT_* */
+    I_BLOSSOM_SAPLING = I_PLANT + PLANTS, I_DARK_SAPLING,
+    I_STEW, I_APPLE, I_GOLD_APPLE, I_PIE, I_MELON_SLICE,
+    I_CUBES,
+    I_END = I_CUBES + B_COUNT - B_CUBES
 };
-#define ICON_COUNT (I_END - ITEM_FIRST)
+#define ICON_COUNT (I_CUBES - ITEM_FIRST)
+/* The item a block is held as, and the block an item is put down as (0: it is no cube). */
+#define ITEM_OF(b) ((b) < B_CUBES ? (int)(b) : I_CUBES + (int)(b) - B_CUBES)
+static inline int item_cube(int i) { return i < B_HELD ? i : i >= I_CUBES && i < I_END ? i - I_CUBES + B_CUBES : 0; }
 
 #define STACK_MAX 64
-#define HOTBAR_SLOTS 8
-#define BAG_SLOTS 24          /* 0-7 the hotbar, 8-23 the backpack */
+#define HOTBAR_SLOTS 9
+#define BAG_SLOTS 36          /* 0-8 the hotbar, 9-35 the backpack */
 #define GRID_CELLS 9          /* the crafting grid, 3 x 3 */
 
-typedef struct { uint8_t item, count; } Slot;
+/* wear: how much of its life a tool or armour has used; enchant: what is on it (ENCHANT). Every
+ * way a slot moves must take them along: whole slots, or inv_put. */
+typedef struct {
+    uint8_t item, count;
+    uint16_t wear;
+    uint8_t enchant, spare;
+} Slot;
 
-static inline int item_is_block(int i) { return i > B_AIR && i < B_COUNT; }
+static inline int item_is_block(int i) { return i > B_AIR && item_cube(i) != 0; }
 /* Is this a real item: a block you can hold (not air, water or a door's top half) or one of I_STICK..? */
 int item_valid(int i);
 const char *item_name(int i);
@@ -35,11 +65,13 @@ int item_stack(int i);
 
 /* What breaking `block` gives (0: nothing). (x, y, z) picks the odd stick from leaves. */
 int item_drop(int block, int x, int y, int z);
+/* And how many of it, at least and at most. */
+int item_drop_most(int block, int *least);
 /* The pick a block needs: 0 none (hand is fine), 1 wood, 2 stone, 3 iron (4 umbrite: none
  * needs it, it is just the quickest). */
 int block_needs(int block);
 /* What kind of tool an item is, and its level in *level (1 wood .. 4 umbrite; 0: none). */
-enum { TOOL_NONE, TOOL_PICK, TOOL_AXE, TOOL_SPADE, TOOL_SWORD };
+enum { TOOL_NONE, TOOL_PICK, TOOL_AXE, TOOL_SPADE, TOOL_SWORD, TOOL_HOE };
 int item_tool(int item, int *level);
 /* How hard a blow with it is, in points of a creature's health (foes.h): 1 with bare hands. */
 int item_blow(int item);
@@ -47,35 +79,83 @@ int item_blow(int item);
 int block_tool(int block);
 /* The pick level of what's held (0 for anything else). */
 int item_pick(int item);
+/* The shaped block an item is put down as (its first number: which way it stands comes on top),
+ * 0: none. */
+int item_shape(int item);
+/* What is left in your hand or the grid when it is used up: the bucket of a full one (0: nothing). */
+int item_leaves(int item);
+/* What eating it gives, in points of 20 (0: it is no food). */
+int item_food(int item);
+/* How much a tool or armour lasts (blocks, blows, hits taken; 0: it doesn't wear). */
+int item_life(int item);
+/* Armour: 0 or the place it goes, 1 head .. 4 feet; its points (each takes off 4% of a blow). */
+enum { WORN_SLOTS = 4 };
+int item_worn(int item);
+int item_armour(int item);
+/* The furnace: what becomes of it (0: nothing), and how long it burns (ms, 0: it doesn't). */
+int item_smelted(int item);
+int item_burns(int item);
+
+/* What a rune table can put on a thing: one kind, level 1 .. 3. */
+enum { E_NONE, E_SWIFT, E_LASTING, E_PLENTY, E_KEEN, E_WARDING, E_FORCE, ENCHANTS };
+#define ENCHANT(kind, level) ((uint8_t)((kind) << 2 | (level)))
+static inline int enchant_kind(uint8_t e) { return e >> 2; }
+static inline int enchant_level(uint8_t e, int kind) { return e >> 2 == kind ? e & 3 : 0; }
+int enchant_fits(int item, int kind);
+int enchant_valid(int item, uint8_t e);
+const char *enchant_name(uint8_t e);                  /* "SWIFT II" */
+/* One use of it: its wear goes up (sparing it, now and then, when LASTING: rnd). 1: it broke,
+ * and the slot is empty. */
+int slot_wear(Slot *s, int by, uint32_t rnd);
+
 /* ms to break `block` with `held` in hand; -1 if it can't be broken with that. */
 int break_ms(int block, int held);
+/* the same with a SWIFT rune of that level */
+int break_ms_rune(int block, int held, int swift);
+/* Does breaking it with that in hand leave anything? (Stone and ore want a pick good enough.) */
+int block_gives(int block, int held);
+/* ms from one blow with it to the next */
+int item_blow_ms(int item);
+/* how well a food feeds, beside its points (TIRED_POINT: one point) */
+int item_sates(int item);
+
+/* Experience: the level so many points make, and how far into it (*into of *of). */
+int xp_level(int xp, int *into, int *of);
+int xp_for(int level);
+#define XP_MAX 1000000
 
 /* The bag. inv_add puts n of item in (filling stacks of it first, then empty slots, hotbar
  * first) and returns how many didn't fit. */
 int inv_add(Slot *inv, int item, int n);
+/* The whole slot *s into the bag, its wear with it; what doesn't fit stays in it. */
+void inv_put(Slot *inv, Slot *s);
+void slots_put(Slot *to, int slots, Slot *s);         /* the same for a chest's */
 int inv_room(const Slot *inv, int item);              /* how many more of item fit */
 int inv_count(const Slot *inv, int want);             /* want may be a group (RG_...) */
 void inv_take(Slot *inv, int want, int n);            /* takes from the backpack first */
 
 /* Recipes. An ingredient may be a group: any log, any sand. */
-enum { RG_ANY_LOG = 250, RG_ANY_SAND };
+enum { RG_ANY_LOG = 250, RG_ANY_SAND, RG_ANY_PLANKS, RG_ANY_WOOL };
+#define NEEDS 4
 typedef struct {
     uint8_t item, count;          /* what you get */
-    uint8_t need[3], need_n[3];   /* up to three ingredients (need 0: none) */
-    const char *shape;            /* how they lie in the grid: nine of A, B, C (need[0..2])
+    uint8_t need[NEEDS], need_n[NEEDS];   /* up to four ingredients (need 0: none) */
+    const char *shape;            /* how they lie in the grid: nine of A .. D (need[0..3])
                                    * and space, row by row; 0: any way round */
 } Recipe;
 extern const Recipe RECIPES[];
 extern const int RECIPE_COUNT;
-#define RECIPES_MAX 35        /* what the recipe book has room for */
+#define RECIPES_MAX 144       /* what the recipe book has room for */
 const char *group_name(int want);                     /* "LOG", "SAND" or the item's name */
 int recipe_ok(const Slot *inv, const Recipe *r);      /* the ingredients are there, and room */
 int recipe_make(Slot *inv, const Recipe *r);          /* 0 made, -1 not */
 /* The same, making what's missing first when it can be made (sticks for a pick, planks for
  * the sticks): 0 made, -1 not (nothing is changed then). */
-int recipe_make_all_parts(Slot *inv, const Recipe *r);
+int recipe_make_all_parts(Slot *inv, const Recipe *r, int bench);
+/* Does it fit the 2 x 2 of the bag? The rest is made at a workbench (bench: you are at one). */
+int recipe_small(const Recipe *r);
 enum { CAN_NOT, CAN_WITH_PARTS, CAN_NOW };
-int recipe_can(const Slot *inv, const Recipe *r);
+int recipe_can(const Slot *inv, const Recipe *r, int bench);
 
 /* The crafting grid. */
 void recipe_layout(const Recipe *r, uint8_t want[GRID_CELLS]);   /* what goes where (0: nothing) */

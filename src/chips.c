@@ -1,4 +1,5 @@
 #include "chips.h"
+#include "shapes.h"
 #include "assets.h"
 
 static uint32_t rnd(Chips *z)
@@ -31,6 +32,9 @@ static Chip *next(Chips *z)
     return best;
 }
 
+/* the whole block a shaped one looks like */
+static int cube(int block) { return block_shaped((uint8_t)block) ? shape_like((uint8_t)block) : block; }
+
 void chips_block(Chips *z, int block, int x, int y, int zz, int nx, int ny, int nz, int n)
 {
     const int all = !nx && !ny && !nz;
@@ -45,7 +49,7 @@ void chips_block(Chips *z, int block, int x, int y, int zz, int nx, int ny, int 
         c->vz = nz * FIX_ONE + rnd_in(z, -80, 80);
         c->ms = 300 + (int)(rnd(z) % 250u), c->shrink = 0;
         c->size = (uint8_t)(all ? 3 + rnd(z) % 3u : 2 + rnd(z) % 2u);
-        const uint16_t t = TEX_PIXELS[BLOCK_TEX[block][1]][rnd(z) & 255];
+        const uint16_t t = TEX_PIXELS[BLOCK_TEX[cube(block)][1]][rnd(z) & 255];
         c->r = (uint8_t)((t >> 11) << 3), c->g = (uint8_t)(((t >> 5) & 63) << 2), c->b = (uint8_t)((t & 31) << 3);
     }
 }
@@ -69,7 +73,7 @@ void chips_burst(Chips *z, int block, int x, int y, int zz)
         c->vy = FIX_FRAC(sy > 0 ? 175 : 80, 64);
         c->ms = c->shrink = ms, c->size = 12;
         /* the middling colour of that corner of the side (the top's, for the upper ones) */
-        const uint16_t *t = TEX_PIXELS[BLOCK_TEX[block][sy > 0 ? 0 : 1]];
+        const uint16_t *t = TEX_PIXELS[BLOCK_TEX[cube(block)][sy > 0 ? 0 : 1]];
         int r = 0, g = 0, b = 0;
         for (int k = 0; k < 64; k++) {
             const uint16_t p = t[((sz > 0) * 8 + k / 8) * 16 + (sx > 0) * 8 + k % 8];

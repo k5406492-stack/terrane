@@ -43,7 +43,7 @@ int main(int argc, char **argv)
     const int place = argc > 9 && (!strcmp(argv[4], "place") || !strcmp(argv[4], "tour"));
     const int tour = place && !strcmp(argv[4], "tour");
     if (getenv("BENCH_HOLLOW"))         /* through the rift first (part F) */
-        game_travel(&g);
+        getenv("BENCH_EMBER") ? game_portal(&g) : game_travel(&g);
     if (place)
         world_stream(&g.world, (int)atof(argv[5]), (int)atof(argv[7]), SLOTS * SLOTS);
     /* BENCH_TIME: seconds into the day, with the clock, sun and stars on (part E) */
@@ -74,6 +74,8 @@ int main(int argc, char **argv)
     }
     if (!strcmp(argv[1], "init"))       /* world + texture tables: subtract from frames */
         return 0;
+    if (getenv("BENCH_RAIN"))             /* (its light all built: it comes over 12 s in the game) */
+        render_set_storm(256), render_set_day(RENDER_LIGHTS - 1, 0, 0), render_day_now();
     uint32_t sum = 0;
     Player start = g.player;
     for (int i = 0; i < n; i++) {
@@ -102,7 +104,7 @@ int main(int argc, char **argv)
         if (getenv("BENCH_ANIMALS")) {    /* part G: 6 animals 3-10 blocks ahead, all in view */
             animals_reset(&g.animals, 1);
             const fix fx = fsin(g.player.yaw), fz = fcos(g.player.yaw);
-            for (int k = 0; k < ANIMALS_MAX; k++) {
+            for (int k = 0; k < 6; k++) {
                 const int across = (k % 3) - 1, ahead = 3 + k * 7 / 5;
                 const fix x = g.player.x + fz * across * 2 + fx * ahead;
                 const fix z = g.player.z - fx * across * 2 + fz * ahead;
@@ -125,9 +127,31 @@ int main(int argc, char **argv)
                          g.player.z - fmul(fx, across) + fmul(fz, ahead), g.player.yaw + DEG(180));
             }
         }
+        if (getenv("BENCH_SHAPES") && i == 0) {   /* a farm ahead: 6 x 8 of wheat, fence round it, torches, stairs, a bed, things lying about */
+            const int fx = FLOOR(g.player.x + fsin(g.player.yaw) * 6), fz = FLOOR(g.player.z + fcos(g.player.yaw) * 6);
+            const int y = FLOOR(g.player.y);
+            for (int x = -4; x <= 4; x++)
+                for (int z = -5; z <= 5; z++) {
+                    world_edit(&g.world, fx + x, y - 1, fz + z, B_GRASS);
+                    for (int h = 0; h < 6; h++)
+                        world_edit(&g.world, fx + x, y + h, fz + z, B_AIR);
+                    const int edge = x == -4 || x == 4 || z == -5 || z == 5;
+                    world_edit(&g.world, fx + x, y, fz + z, edge ? S_FENCE : (uint8_t)(S_WHEAT + (x + z + 9) % 3));
+                }
+            for (int k = 0; k < 4; k++)
+                world_edit(&g.world, fx - 4 + 8 * (k & 1), y + 1, fz - 5 + 10 * (k >> 1), S_TORCH);
+            for (int k = 0; k < 3; k++)
+                world_edit(&g.world, fx + k, y, fz + 4, S_STAIRS + SIDE_S);
+            for (int k = 0; k < 12; k++)
+                drops_item(&g.drops, B_COBBLE + k, 1, FIX(fx - 3 + k % 6), FIX(y + 1), FIX(fz - 3 + k / 3));
+        }
+        if (getenv("BENCH_RAIN"))         /* pouring: 1 rain, 2 snow */
+            g.weather.level = 256, g.weather.kind = atoi(getenv("BENCH_RAIN")), g.weather.ms = 5000 + 66 * i;
         game_draw(&g, fb, scale);
         if ((getenv("BENCH_ANIMALS") || getenv("BENCH_FOES")) && i == 0)
             fprintf(stderr, "boxes drawn %d\n", render_boxes_drawn);
+        if (getenv("BENCH_SHAPES") && i == 0)
+            fprintf(stderr, "shapes drawn %d\n", render_shapes_drawn);
         for (int k = 0; k < SCREEN_W * SCREEN_H; k += 97)
             sum += fb[k];
     }

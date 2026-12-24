@@ -6,6 +6,14 @@
  * at the result from what lies in the grid); times makes as many as can be, or sends a
  * stack across the bag; with a stack picked up, plus puts down one and divide half.
  *
+ * Armour goes on in the four slots beside what the grid makes (times on it, or Enter with it in
+ * your hand, puts it on). There are more recipes than rows: the book moves with the cursor.
+ *
+ * The bag has a grid of 2 x 2; at a workbench (g->bench) it is 3 x 3, for what is bigger.
+ *
+ * At a furnace (g->oven) it is its three slots over the bag, and at a rune table (g->runes)
+ * three runes for what you hold.
+ *
  * With a chest open (g->chest) it is the chest over the bag, in both modes, and times sends a
  * stack from one to the other. */
 #pragma once
@@ -13,14 +21,16 @@
 
 /* where the cursor (g->bag_cur) is: a recipe, or one of these and on */
 enum {
-    BAG_AT_SLOTS = 40,                    /* 24: two rows of backpack, then the hotbar */
+    BAG_AT_SLOTS = RECIPES_MAX,                    /* 36: three rows of backpack, then the hotbar */
     BAG_AT_GRID = BAG_AT_SLOTS + BAG_SLOTS,
     BAG_AT_RESULT = BAG_AT_GRID + GRID_CELLS,
-    BAG_AT_CHEST = BAG_AT_RESULT + 1,     /* 24, while a chest is open: three rows of 8 */
-    BAG_AT_END = BAG_AT_CHEST + CHEST_SLOTS
+    BAG_AT_CHEST = BAG_AT_RESULT + 1,     /* 27, while a chest is open: three rows of 9 */
+    BAG_AT_WORN = BAG_AT_CHEST + CHEST_SLOTS,
+    BAG_AT_OVEN = BAG_AT_WORN + WORN_SLOTS,     /* OVEN_IN .. */
+    BAG_AT_END = BAG_AT_OVEN + OVEN_SLOTS
 };
 /* what is picked up (g->bag_held): a bag slot, BAG_SLOTS and on: the grid's, or
- * BAG_SLOTS + GRID_CELLS and on: the open chest's */
+ * BAG_SLOTS + GRID_CELLS and on: the open chest's, then what you wear, then the furnace's */
 
 void bag_update(Game *g, const Input *in);
 /* Drawn on the picture under it (bag_draw covers all it drew before). */
@@ -29,5 +39,13 @@ void bag_draw(Game *g, uint16_t *fb);
 uint32_t bag_key(const Game *g);
 /* Close it: what lies in the grid goes back in the bag. */
 void bag_close(Game *g);
-/* Creative's list: every block you can hold, in order. Returns how many. */
+/* Creative's list: every block and thing you can hold, in order (at most 256). Returns how many. */
 int bag_creative_blocks(uint8_t *out);
+/* What the rune table offers for item now, k 0 .. 2: the enchantment (0: none fits), and the
+ * level it asks for, the levels and the crystals it takes. */
+typedef struct { uint8_t enchant; int from, levels, crystals; } Rune;
+Rune bag_rune(const Game *g, int item, int k);
+/* What one of the folk trades, by its work (JOB_*): TRADES of them, each `wants` of want for
+ * `gives` of give; amber is their money. */
+typedef struct { uint8_t want, wants, give, gives; } Trade;
+extern const Trade BAG_TRADES[FOLK_JOBS][TRADES];

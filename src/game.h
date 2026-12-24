@@ -18,26 +18,54 @@
 #include "you.h"
 #include "chests.h"
 #include "foes.h"
+#include "furnace.h"
+#include "drops.h"
+#include "growth.h"
+#include "weather.h"
+#include "arrows.h"
+#include "spark.h"
 
 #define SKIP_RATE 20u          /* ... this many times as fast: 3 s of it */
 #define SKIP_TIME_MS 60000u   /* creative: the time key moves the day on a minute */
 
-#define REACH FIX(5)          /* how far away you can break and place blocks */
-#define STRIKE_REACH FIX_FRAC(38, 10)   /* and strike a creature */
+#define REACH FIX(5)          /* how far away you can break and place blocks; in survival: */
+#define REACH_SURVIVAL FIX_FRAC(45, 10)
+#define STRIKE_REACH FIX(3)   /* and strike a creature */
 #define HEALTH_MAX 20         /* shown as 10 hearts */
-#define AIR_MS 10000          /* how long you can stay under water */
+#define AIR_MS 15000          /* how long you can stay under water */
+/* Food: 20 points, shown as ten drumsticks. What you do tires you; TIRED_POINT of that takes
+ * a point, but first what you have eaten well (sated) goes. Health comes back only when fed. */
+#define FOOD_MAX 20
+#define FOOD_HEALS 18
+#define FOOD_RUNS 6            /* (no more than this: too hungry to run) */
+#define TIRED_POINT 1000
+#define SATED_MAX 20000
+#define EAT_MS 1610
+#define DRAW_MS 1000            /* a bow, all the way */
+#define SLEEP_MS 2400
+#define KEGS 8
+#define KEG_MS 4000             /* a powder keg's fuse */
+#define BURN_MS 8000            /* after lava you burn on for this long, or until you are in water */
+#define PORTAL_MS 4000
+#define WEATHER_FIRST_MS 900000
+#define WEATHER_MAX_MS 9000000
 
 enum { MODE_SURVIVAL, MODE_CREATIVE };
 enum { FROM_NOWHERE, FROM_FRONT, FROM_RIGHT, FROM_BEHIND, FROM_LEFT };     /* (as you face) */
-enum { HURT_FALL, HURT_AIR, HURT_FOE };
+enum { HURT_FALL, HURT_AIR, HURT_HUNGER, HURT_LAVA, HURT_FIRE, HURT_BLAST, HURT_FOE };
 /* the camera: your eyes, or outside you behind your shoulder or in front, looking back */
 enum { CAM_EYES, CAM_BEHIND, CAM_FRONT, CAMS };
+
+/* What the folk trade (bag.c): so many things each, each so often, and again after a while. */
+enum { TRADES = 6, TRADE_MOST = 8, TRADE_AGAIN_MS = 600000 };
 
 typedef struct {
     World world;
     Player player;
     int mode;                 /* MODE_SURVIVAL or MODE_CREATIVE */
-    Slot inv[BAG_SLOTS];      /* 0-7 the hotbar; creative keeps a count of 1 in each */
+    int bench;                /* the bag is open at a workbench: a grid of 3 x 3 */
+    int shelves;              /* bookshelves round the rune table that is open */
+    Slot inv[BAG_SLOTS];      /* 0-8 the hotbar; creative keeps a count of 1 in each */
     int slot;                 /* 0..7 */
     Pick target;              /* the block under the crosshair */
     int break_wait, place_wait;   /* ms until holding the key acts again */
@@ -48,7 +76,6 @@ typedef struct {
     int note_ms;
     int in_village;           /* 1: among the houses of one (its name was shown) */
     int health, air_ms;       /* survival */
-    int calm_ms;              /* ms since last hurt: health comes back after a while */
     int drown_ms, regen_ms;
     int hurt_ms;              /* the red edge after being hurt */
     int hurt_from;            /* where the blow came from: FROM_* */
@@ -63,6 +90,35 @@ typedef struct {
     int bag_cur, bag_held;    /* its cursor, and the slot picked up to move (-1 none) */
     Chests chests;            /* what lies in the chests you have used */
     int chest;                /* the one that is open (with bag_open), -1 none */
+    Furnaces furnaces;        /* and in the furnaces (furnace.h) */
+    int oven;                 /* the one that is open, -1 none */
+    int runes;                /* the rune table is: 1 */
+    uint32_t rune_seed;       /* what it offers */
+    int trade;                /* you are at one of the folk: 1 + its work (JOB_*) */
+    const char *trade_says;
+    uint8_t traded[FOLK_JOBS][TRADES];      /* how often lately: at TRADE_MOST it is sold out ... */
+    int trade_ms;             /* ... until they have it again */
+    int book_row;             /* the first row of recipes (or of creative's things) shown */
+    Slot worn[WORN_SLOTS];    /* armour, head to feet */
+    int food, sated, tired;   /* see FOOD_MAX */
+    int tired_rest;           /* thousandths */
+    int eat_ms, draw_ms;      /* into a bite; a bow drawn so long */
+    int use_held;             /* Enter was held last frame */
+    int hurt_rest;            /* hundredths of a point the armour left over */
+    int xp;                   /* experience, points in all */
+    int has_bed, bed_realm, bed_x, bed_y, bed_z;     /* where you slept last: you wake there */
+    int sleep_ms;             /* asleep: left of the night */
+    Drops drops;              /* things on the ground (drops.h) */
+    Growth growth;
+    int raining, weather_ms;  /* and how long yet */
+    Weather weather;
+    Arrows arrows;
+    Spark spark;              /* the wiring (spark.h) */
+    struct { int x, y, z, ms; } keg[KEGS];      /* lit, and until they burst; ms 0: none */
+    int burn_ms, burn_rest;   /* on fire: how long yet */
+    int heal_ms;              /* a golden apple at work */
+    int portal_ms;            /* so long in a portal; -1: step out of it first */
+    uint32_t rng;
     int chest_new, chest_moved;   /* it was not kept before; something in it has changed */
     Slot grid[GRID_CELLS];    /* what lies in the crafting grid while it is open */
     int bag_drawn;            /* it is in the buffer already, as bag_key says; 0 after */
@@ -71,13 +127,15 @@ typedef struct {
     int show_info;            /* position and facing in the corner */
     unsigned frame;
     unsigned changes;         /* blocks broken or placed: the platform saves when it grows */
+    unsigned stir;            /* blocks that changed by themselves: to be seen, not to save for */
     uint32_t day_ms;          /* the time of day, 0 .. DAY_MS (daytime.h); saved */
     uint32_t skip_ms;         /* what the time key still has to move it on, in fast motion */
     int clock_off;            /* benchmarks: always full day, no sun or stars */
     Water water;              /* water running into gaps broken next to it */
     /* the rift (part F): stand in a ring of 8 rift stones for RIFT_MS to go to the other
      * realm; ring_* is the surface ring to come back to (has_ring 0: none yet) */
-    int rift_ms, rift_armed, travelling;
+    int rift_ms, rift_armed;
+    int travelling;           /* 1: through a rift, 2: through a portal */
     int has_ring, ring_x, ring_y, ring_z;
     Animals animals;          /* part G: the few friendly animals near you (not saved) */
     FarMap far;               /* the far land past the rays' 48 blocks (far.h; not saved) */
@@ -120,12 +178,19 @@ void game_note(Game *g, const char *s);
 /* Go through the rift now: to the Hollow from the surface, or back to the ring you came
  * through. The window is made again there (about a second, like a load). */
 void game_travel(Game *g);
+/* An obsidian frame round the open cell (x, y, z)? A portal opens in it: 1. */
+int game_open_portal(Game *g, int x, int y, int z);
+/* Through a portal: the ember world, or back. An eighth of the way there is the whole way here;
+ * out of the nearest portal you know on the other side, or one that opens there for you. */
+void game_portal(Game *g);
 /* Is the player standing in a ring of rift stones (feet level)? */
 int game_in_ring(const Game *g);
 /* What lies in the chest at (x, y, z) of the realm you are in, kept or worked out. */
 void game_chest_things(const Game *g, int x, int y, int z, Slot s[CHEST_SLOTS]);
 /* A slot's count in its corner (the slot's top-left at x, y; 20 x 20). */
 void game_draw_count(uint16_t *fb, int n, int x, int y);
+/* And how worn it is, along its bottom, with a glint if a rune is on it. */
+void game_draw_wear(uint16_t *fb, const Slot *s, int x, int y);
 /* Draw the view and the HUD. scale: 1 full detail, 2 half (faster). */
 void game_draw(Game *g, uint16_t *fb, int scale);
 /* The same without the HUD and the hand: what a menu lies over. */

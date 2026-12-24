@@ -24,6 +24,7 @@ void hand_reset(Hand *h, const Player *p, int item)
     h->item = item;
     h->down = h->act = h->act_ms = 0;
     h->yaw = p->yaw, h->pitch = p->pitch;
+    h->draw = 0;
     h->lag_x = h->lag_y = h->air = h->x = h->y = h->roll = h->swing = 0;
     h->light[0] = h->light[1] = h->light[2] = 256;
 }
@@ -77,8 +78,8 @@ void hand_update(Hand *h, const Player *p, int item, const int light[3], int dt_
         bx = (int)(fmul(p->step_amp, fsin(p->step_phase)) * 5 >> 12);
         by = (int)(fmul(p->step_amp, FIX_ONE - fcos(2 * p->step_phase)) * 2 >> 12);
     }
-    h->x = h->lag_x + bx;
-    h->y = h->lag_y + h->air + by + h->down * DOWN_PX / 16;
+    h->x = h->lag_x + bx - h->draw * 4;                    /* a drawn bow comes to the middle, and up */
+    h->y = h->lag_y + h->air + by - h->draw * 2 + h->down * DOWN_PX / 16;
     for (int k = 0; k < 3; k++)
         h->light[k] = light[k];
 }
@@ -86,7 +87,7 @@ void hand_update(Hand *h, const Player *p, int item, const int light[3], int dt_
 uint32_t hand_key(const Hand *h)
 {
     uint32_t k = 2166136261u;
-    const int v[] = {h->item, h->x, h->y, h->roll, h->swing, h->light[0], h->light[1], h->light[2]};
+    const int v[] = {h->draw, h->item, h->x, h->y, h->roll, h->swing, h->light[0], h->light[1], h->light[2]};
     for (int i = 0; i < (int)(sizeof v / sizeof *v); i++)
         k = (k ^ (uint32_t)v[i]) * 16777619u;
     return k;
@@ -283,9 +284,9 @@ static void make(const Hand *h)
         lit(made.face[0], icon, h->light, 256);
         lit(made.face[1], icon, h->light, 120);
     } else if (item_is_block(h->item)) {
-        lit(made.face[0], TEX_PIXELS[BLOCK_TEX[h->item][0]], h->light, 256);
-        lit(made.face[1], TEX_PIXELS[BLOCK_TEX[h->item][1]], h->light, 212);
-        lit(made.face[2], TEX_PIXELS[BLOCK_TEX[h->item][1]], h->light, 164);
+        lit(made.face[0], TEX_PIXELS[BLOCK_TEX[item_cube(h->item)][0]], h->light, 256);
+        lit(made.face[1], TEX_PIXELS[BLOCK_TEX[item_cube(h->item)][1]], h->light, 212);
+        lit(made.face[2], TEX_PIXELS[BLOCK_TEX[item_cube(h->item)][1]], h->light, 164);
     }
 }
 
@@ -342,6 +343,11 @@ void hand_draw(uint16_t *fb, const Hand *h)
             const V2 e = AT(k * 16, k * 8);
             const V2 at = {o.x + e.x, o.y + e.y};
             lay(fb, made.face[k ? 1 : 0], at, u, v, 1);
+        }
+        if (h->draw) {                    /* the arrow on it, pulled back */
+            const V2 e = {u.x * (h->draw / 2 - 40) / 1400 + v.x * (h->draw / 2 - 40) / 1400, u.y * (h->draw / 2 - 40) / 1400 + v.y * (h->draw / 2 - 40) / 1400};
+            const V2 at = {o.x + e.x, o.y + e.y};
+            lay(fb, item_icon(I_ARROW), at, u, v, 1);
         }
     }
     arm_at(fb, h, dx, dy);                /* over what it holds */

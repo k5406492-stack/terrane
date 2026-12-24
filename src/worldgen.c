@@ -204,11 +204,11 @@ static Col old_mix(const int v[OLD_GRIDS])
  * Fields SL3, FL4 and RF4 are where the first land has them: others read them too. */
 enum { L_T9, L_T6, L_WT9, L_WT6, L_SEA10, L_SEA8, L_SEA5, L_SL3, L_FL4, L_RF4, L_RANGE9,
        L_RANGE6, L_HIGH9, L_RIVER9, L_RIVER6, L_TABLE7, L_ROLL8, L_N6, L_N5, L_N4, L_N3,
-       L_CUT6, WIDE_GRIDS };
-static const Grid WIDE_GRID[WIDE_GRIDS] = {
+       L_CUT6, WIDE_GRIDS, L_KIND8 = WIDE_GRIDS, RICH_GRIDS };
+static const Grid WIDE_GRID[RICH_GRIDS] = {
     {60, 9}, {61, 6}, {62, 9}, {63, 6}, {64, 10}, {65, 8}, {66, 5}, {33, 3}, {30, 4}, {45, 4},
     {67, 9}, {68, 6}, {69, 9}, {70, 9}, {71, 6}, {72, 7}, {73, 8}, {74, 6}, {75, 5}, {76, 4},
-    {77, 3}, {78, 6}};
+    {77, 3}, {78, 6}, {79, 8}};
 _Static_assert((int)L_SL3 == G_SL3 && (int)L_FL4 == G_FL4 && (int)L_RF4 == G_RF4, "shared fields");
 
 static inline int absi(int a) { return a < 0 ? -a : a; }
@@ -302,10 +302,32 @@ static Col wide_mix(const int v[WIDE_GRIDS])
     return c;
 }
 
+/* The rich land: the wide one, some of its biomes' ground given to a rarer one. */
+static Col rich_mix(const int v[RICH_GRIDS])
+{
+    Col c = wide_mix(v);
+    const int k = v[L_KIND8] + v[L_N6] / 8;
+    if (c.region == REGION_TEMPERATE)
+        c.region = k > 4200 ? REGION_MEADOW : k < -4600 ? REGION_DARK_WOODS : REGION_TEMPERATE;
+    else if (c.region == REGION_PALE_WOODS && k > 1500)
+        c.region = REGION_BLOSSOM;
+    else if (c.region == REGION_AUTUMN && k < -3500)
+        c.region = REGION_TOADSTOOL;
+    else if (c.region == REGION_COLD && k > 4200)
+        c.region = REGION_SPIRES;
+    return c;
+}
+
+/* The first eleven biomes' ground one of the rarer ones has. */
+static inline int ground_of(int region)
+{
+    return region <= REGION_COAST ? region : region == REGION_SPIRES ? REGION_COLD : region == REGION_BLOSSOM ? REGION_PALE_WOODS : REGION_TEMPERATE;
+}
+
 /* ---- the land of the world in use ---- */
 
-#define GRIDS_MOST WIDE_GRIDS
-static int land_kind = LAND_WIDE;
+#define GRIDS_MOST RICH_GRIDS
+static int land_kind = LAND_NEW;
 
 void worldgen_set_land(int kind)
 {
@@ -314,9 +336,9 @@ void worldgen_set_land(int kind)
 }
 int worldgen_land_kind(void) { return land_kind; }
 
-static inline int grids(void) { return land_kind == LAND_FIRST ? OLD_GRIDS : WIDE_GRIDS; }
+static inline int grids(void) { return land_kind == LAND_FIRST ? OLD_GRIDS : land_kind == LAND_WIDE ? (int)WIDE_GRIDS : (int)RICH_GRIDS; }
 static inline const Grid *grid(void) { return land_kind == LAND_FIRST ? OLD_GRID : WIDE_GRID; }
-static inline Col land_mix(const int *v) { return land_kind == LAND_FIRST ? old_mix(v) : wide_mix(v); }
+static inline Col land_mix(const int *v) { return land_kind == LAND_FIRST ? old_mix(v) : land_kind == LAND_WIDE ? wide_mix(v) : rich_mix(v); }
 
 /* The land as it lies by itself, and with a village's ground levelled. */
 static Col land(uint32_t seed, int x, int z)
@@ -351,7 +373,8 @@ const char *worldgen_region_name(int r)
 {
     static const char *const names[REGIONS] = {
         "temperate", "dry", "cold", "marsh", "savanna", "rainforest", "autumn woods",
-        "pale woods", "highlands", "canyons", "coast"};
+        "pale woods", "highlands", "canyons", "coast",
+        "flower meadow", "dark woods", "blossom grove", "toadstool fields", "ice spires"};
     return (unsigned)r < REGIONS ? names[r] : "?";
 }
 
@@ -361,7 +384,7 @@ const char *worldgen_region_name(int r)
 static inline int snow_line(int region)
 {
     if (land_kind != LAND_FIRST)
-        return region == REGION_COLD || region == REGION_HIGHLANDS ? SNOW_LINE + 4
+        return region == REGION_COLD || region == REGION_SPIRES || region == REGION_HIGHLANDS ? SNOW_LINE + 4
                : region == REGION_DRY || region == REGION_CANYON || region == REGION_SAVANNA ||
                  region == REGION_RAINFOREST ? WORLD_H : SNOW_LINE + 8;
     return region == REGION_COLD || region == REGION_HIGHLANDS ? SNOW_LINE : SNOW_LINE + 4;
@@ -379,7 +402,7 @@ static inline int rock_top(int r, int floor_n)
  * top, and only that (tests/test_engine.c checks the two agree). */
 static uint8_t land_top(Col c, int floor_n)
 {
-    const int h = c.h, r = c.region;
+    const int h = c.h, r = ground_of(c.region);
     if (h <= SEA_LEVEL + 1)
         return r == REGION_COLD || r == REGION_HIGHLANDS ? B_GRAVEL
                : r == REGION_MARSH ? B_MUD : r == REGION_CANYON ? B_RED_SAND
@@ -388,6 +411,8 @@ static uint8_t land_top(Col c, int floor_n)
         return B_SNOW;
     if (c.rock == BARE)
         return rock_top(r, floor_n);
+    if (c.region == REGION_TOADSTOOL)
+        return B_MOULD;
     switch (r) {
     case REGION_DRY: return B_SAND;
     case REGION_COLD: return B_SNOW;
@@ -405,7 +430,7 @@ static uint8_t land_top(Col c, int floor_n)
 static void fill_column(uint8_t *col, Col c, int slate_n, int floor_n)
 {
     const int h = c.h, slate = 5 + ((slate_n + 16384) >> 13);   /* 5..8 */
-    const int r = c.region;
+    const int r = ground_of(c.region);
     uint8_t top = B_GRASS, mid = B_DIRT, deep = B_STONE;
     int mid_depth = 3, deep_depth = 0;
     if (h < SEA_LEVEL) {                                      /* lake, marsh or sea floor */
@@ -459,6 +484,8 @@ static void fill_column(uint8_t *col, Col c, int slate_n, int floor_n)
         top = B_RED_SAND, mid = B_RED_SAND, mid_depth = 1;
         break;
     default:
+        if (c.region == REGION_TOADSTOOL)
+            top = B_MOULD;
         break;
     }
     if (c.rock == THIN && r != REGION_DRY && h > SEA_LEVEL + 1)
@@ -494,6 +521,7 @@ static void fill_column(uint8_t *col, Col c, int slate_n, int floor_n)
 #define CAVE_T 1700
 #define CAVERN_T 10000
 #define CAVERN_TOP 26
+#define LAVA_LEVEL 4             /* caves are full of lava up to here (the rich land's) */
 
 static const int8_t CAVE_CL[3] = {4, 4, 5}, CAVE_YL[3] = {3, 3, 4};
 
@@ -657,6 +685,7 @@ static void cave_samples_chunk(Gen *g)
 static void cave_columns(Gen *g, int i0, int i1)
 {
     const int jmax = cave_jmax;
+    const int lava = land_kind >= LAND_RICH ? LAVA_LEVEL : 0;
     /* a 4 x 4 x 4 cell can hold a tunnel only if both fields' corners reach the band
      * round zero (some corner below T and some above -T), a cavern only if the third's go
      * over CAVERN_T (blending never goes beyond the corners): most cells are skipped whole */
@@ -724,7 +753,7 @@ static void cave_columns(Gen *g, int i0, int i1)
                             if (!open_here && col_cavern && y >= 3 && y < CAVERN_TOP)
                                 open_here = lo[2] * 4 + (hi[2] - lo[2]) * wy >= 64 * (CAVERN_T + 1);
                             if (open_here)
-                                col[y] = B_AIR;
+                                col[y] = y <= lava ? B_LAVA : B_AIR;
                         }
                     }
                 }
@@ -742,14 +771,17 @@ static const struct {
     {B_COPPER_ORE, B_STONE, 6, 12, 44, 6}, {B_AMBER_ORE, B_STONE, 3, 2, 20, 5},
     {B_CRYSTAL_ORE, B_SLATE, 1, 1, 7, 3},  {B_MARBLE, B_STONE, 2, 8, 40, 8},
     {B_FLINT, B_CHALK, 6, 20, 50, 4},
+    {B_SPARK_ORE, B_STONE, 6, 5, 17, 6},   {B_GOLD_ORE, B_STONE, 3, 5, 26, 6},     /* (the rich land) */
 };
+#define OLD_ORES 7
 
 static void place_ores(Gen *g)
 {
+    const unsigned ores = land_kind >= LAND_RICH ? sizeof ORES / sizeof ORES[0] : OLD_ORES;
     const int cx = g->x0 >> CHUNK_LOG, cz = g->z0 >> CHUNK_LOG;
     for (int ncx = cx - 1; ncx <= cx + 1; ncx++)
         for (int ncz = cz - 1; ncz <= cz + 1; ncz++)
-            for (unsigned o = 0; o < sizeof ORES / sizeof ORES[0]; o++)
+            for (unsigned o = 0; o < ores; o++)
                 for (int v = 0; v < ORES[o].per_chunk; v++) {
                     uint32_t q = hash3(g->seed + 100 + 7 * o, ncx, v, ncz);
                     int x = ncx * CHUNK + (int)(q % 16), z = ncz * CHUNK + (int)((q >> 4) % 16);
@@ -776,8 +808,32 @@ static void place_ores(Gen *g)
 
 /* ---- small plants: reeds in shallow water, berry bushes, thorn stalks ---- */
 
+/* The rich land's: grass, flowers, toadstools, pumpkins and melons. q: 0 .. 9999. */
+static uint8_t small_plant(int region, uint8_t on, uint32_t q)
+{
+    const uint8_t red = S_PLANT + PLANT_RED, yellow = S_PLANT + PLANT_YELLOW, tuft = S_PLANT + PLANT_TUFT;
+    if (region == REGION_TOADSTOOL && on == B_MOULD)
+        return q < 90 ? S_PLANT + PLANT_TOAD_RED : q < 180 ? S_PLANT + PLANT_TOAD_BROWN : B_AIR;
+    if (region == REGION_DRY || region == REGION_CANYON)
+        return q < 25 && (on == B_SAND || on == B_RED_SAND) ? S_PLANT + PLANT_DEAD : B_AIR;
+    if (region == REGION_SAVANNA)
+        return q < 260 && on == B_DRY_GRASS ? tuft : B_AIR;
+    if (on != B_GRASS)
+        return B_AIR;
+    switch (region) {
+    case REGION_MEADOW: return q < 230 ? red : q < 460 ? yellow : q < 700 ? tuft : B_AIR;
+    case REGION_DARK_WOODS: return q < 40 ? S_PLANT + PLANT_TOAD_RED : q < 80 ? S_PLANT + PLANT_TOAD_BROWN : B_AIR;
+    case REGION_BLOSSOM: return q < 60 ? red : q < 200 ? tuft : B_AIR;
+    case REGION_RAINFOREST: return q < 12 ? B_MELON : q < 160 ? tuft : B_AIR;
+    case REGION_TEMPERATE: case REGION_AUTUMN: case REGION_COAST:
+        return q < 25 ? red : q < 55 ? yellow : q < 200 ? tuft : q < 206 ? B_PUMPKIN : B_AIR;
+    default: return B_AIR;
+    }
+}
+
 static void plant_small(Gen *g)
 {
+    const int rich = land_kind >= LAND_RICH;
     for (int lx = 0; lx < CHUNK; lx++)
         for (int lz = 0; lz < CHUNK; lz++) {
             const int x = g->x0 + lx, z = g->z0 + lz, h = g->h[lx][lz], r = g->region[lx][lz];
@@ -796,6 +852,8 @@ static void plant_small(Gen *g)
                 else if ((r == REGION_DRY || r == REGION_CANYON || r == REGION_SAVANNA) &&
                          q < 3 && col[h] != B_SNOW)
                     col[h + 1] = B_THORN;
+                else if (rich)
+                    col[h + 1] = small_plant(r, col[h], hash3(g->seed + 61, x, 0, z) % 10000);
             }
         }
 }
@@ -830,7 +888,8 @@ static int near_site(uint32_t seed, int x, int z, int margin)
 
 #define TREE_CELL 6
 #define TREE_REACH 2             /* leaves (and fallen logs) reach this far from the trunk */
-enum { T_BROAD = 1, T_PINE, T_STUMP, T_SAVANNA, T_RAIN, T_PALE, T_AUTUMN, T_FALLEN };
+enum { T_BROAD = 1, T_PINE, T_STUMP, T_SAVANNA, T_RAIN, T_PALE, T_AUTUMN, T_FALLEN,
+       T_BLOSSOM, T_DARK, T_TOAD, T_SPIRE };
 
 typedef struct {
     int x, z, g, kind, size;
@@ -879,6 +938,21 @@ static int tree_in_cell(uint32_t seed, int ccx, int ccz, Tree *t)
         return 0;
     case REGION_COAST:
         chance = 7, kind = T_BROAD;
+        break;
+    case REGION_MEADOW:
+        chance = 2, kind = T_BROAD;
+        break;
+    case REGION_DARK_WOODS:
+        chance = 75, kind = (h >> 26) % 12 == 0 ? T_TOAD : T_DARK;
+        break;
+    case REGION_BLOSSOM:
+        chance = forest ? 40 : 18, kind = T_BLOSSOM;
+        break;
+    case REGION_TOADSTOOL:
+        chance = 16, kind = T_TOAD;
+        break;
+    case REGION_SPIRES:
+        chance = 22, kind = T_SPIRE;
         break;
     default:
         chance = forest ? 75 : 8, kind = T_BROAD;
@@ -971,6 +1045,45 @@ static void build_tree(Gen *g, const Tree *t)
         }
         trunk(g, x, z, ground + 1, top, B_PALE_LOG);
         gset(g, x, ground, z, B_DIRT);
+        return;
+    }
+    case T_BLOSSOM:
+    case T_DARK: {                                     /* wide and flat, three layers deep */
+        const int blossom = t->kind == T_BLOSSOM, top = ground + 5 + (t->size & 1);
+        const uint8_t leaf = blossom ? B_BLOSSOM_LEAVES : B_DARK_LEAVES;
+        for (int dy = -1; dy <= 1; dy++)
+            for (int dx = -2; dx <= 2; dx++)
+                for (int dz = -2; dz <= 2; dz++) {
+                    const int edge = absi(dx) == 2 || absi(dz) == 2, corner = absi(dx) == 2 && absi(dz) == 2;
+                    if ((dy == 1 && (blossom ? edge : corner)) ||
+                        (corner && (hash3(g->seed + 17, x + dx, top + dy, z + dz) & 1)))
+                        continue;
+                    gset_air(g, x + dx, top + dy, z + dz, leaf);
+                }
+        trunk(g, x, z, ground + 1, top, blossom ? B_LOG : B_DARK_LOG);
+        gset(g, x, ground, z, B_DIRT);
+        return;
+    }
+    case T_TOAD: {                                     /* a toadstool as big as a tree */
+        const int top = ground + 5 + t->size;
+        for (int dx = -2; dx <= 2; dx++)
+            for (int dz = -2; dz <= 2; dz++) {
+                const int edge = absi(dx) == 2 || absi(dz) == 2, corner = absi(dx) == 2 && absi(dz) == 2;
+                gset_air(g, x + dx, top - edge, z + dz, corner ? B_AIR : B_TOAD_CAP);
+                if (edge && !corner)
+                    gset_air(g, x + dx, top - 2, z + dz, B_TOAD_CAP);
+            }
+        trunk(g, x, z, ground + 1, top - 1, B_TOAD_STEM);
+        return;
+    }
+    case T_SPIRE: {                                    /* a needle of ice, thicker below */
+        const int top = ground + 6 + 3 * t->size;
+        for (int dx = -2; dx <= 2; dx++)
+            for (int dz = -2; dz <= 2; dz++) {
+                const int away = absi(dx) + absi(dz), high = top - away * (3 + t->size);
+                for (int y = ground; y <= high; y++)
+                    gset(g, x + dx, y, z + dz, B_PACKED_ICE);
+            }
         return;
     }
     case T_BROAD:
@@ -1073,6 +1186,17 @@ static int far_crown(uint32_t seed, const Tree *t, int dx, int dz, int *hi, int 
                 : hash3(seed + 15, t->x, 0, t->z) & 1 ? B_AMBER_LEAVES : B_RUST_LEAVES;
         return r <= 2 && !(corner && r == 2);
     }
+    case T_BLOSSOM:
+    case T_DARK:
+        *hi = 5 + (t->size & 1) + (r < 2 || (t->kind == T_DARK && !corner)), *lo = 4 + (t->size & 1);
+        *leaf = t->kind == T_DARK ? B_DARK_LEAVES : B_BLOSSOM_LEAVES;
+        return r <= 2 && !(corner && r == 2);
+    case T_TOAD:
+        *hi = 5 + t->size - (r == 2), *lo = r == 2 ? 3 + t->size : *hi, *leaf = B_TOAD_CAP;
+        return r <= 2 && !(corner && r == 2);
+    case T_SPIRE:
+        *hi = 6 + 3 * t->size - (ax + az) * (3 + t->size), *lo = 1, *leaf = B_PACKED_ICE;
+        return *hi > 0;
     default:
         return 0;
     }
@@ -1097,7 +1221,7 @@ int worldgen_far_tile(uint32_t seed, int tx, int tz, int log, uint32_t *cell, in
                 c.h = village_ground(vil, x0 + mid + i * step, z0 + mid + j * step, c.h);
             const int sea = c.h < SEA_LEVEL, y = sea ? SEA_LEVEL : c.h;
             int b = !sea ? land_top(c, f[G_FL4][j][i])
-                         : c.region == REGION_COLD ? B_ICE : B_WATER;
+                         : ground_of(c.region) == REGION_COLD ? B_ICE : B_WATER;
             int up = 0, on = 0;
             if (vil)                            /* its paths, and its houses as solid roofs */
                 up = village_far(vil, x0 + mid + i * step, z0 + mid + j * step, &b, &on);
@@ -1846,6 +1970,196 @@ int worldgen_hollow_floor(uint32_t seed, int x, int z)
     return hollow_col(seed ^ HOLLOW_SALT, x, z).floor;
 }
 
+/* ---- the ember world (2.0): red rock over seas of lava, under a rock sky, reached by a portal ----
+ *
+ * Its ground rises and falls between the lava and a third of the way to the ceiling. In turns of
+ * 64 blocks it is bare rock, ash sands, or a forest of ember stalks on moss. Glowrock hangs
+ * from the ceiling, quartz and gold lie in the rock, lava falls out of it here and there, and
+ * every other 128 x 128 area has a fortress: a hall and four towers joined by bridges. */
+#define EMBER_SALT 0xE3BE12u
+typedef struct { int floor, ceil, kind; } ECol;
+enum { EK_ROCK, EK_FOREST, EK_SANDS };
+
+static ECol ember_mix(int n1, int n2, int n3, int n4)
+{
+    ECol c;
+    c.floor = clampi(15 + n1 * 15 / 16384 + n2 * 4 / 16384, 4, 32);
+    c.ceil = clampi(51 + n3 * 8 / 16384 - n2 * 2 / 16384, 41, 58);
+    c.kind = n4 > 2600 ? EK_FOREST : n4 < -3400 ? EK_SANDS : EK_ROCK;
+    return c;
+}
+static const uint8_t EMBER_ADD[4] = {1, 2, 3, 4}, EMBER_CL[4] = {5, 3, 4, 6};
+
+static ECol ember_col(uint32_t es, int x, int z)
+{
+    int n[4];
+    for (int i = 0; i < 4; i++)
+        n[i] = noise2(es + EMBER_ADD[i], x, z, EMBER_CL[i]);
+    return ember_mix(n[0], n[1], n[2], n[3]);
+}
+
+int worldgen_ember_floor(uint32_t seed, int x, int z, int *ceil)
+{
+    const ECol c = ember_col(seed ^ EMBER_SALT, x, z);
+    *ceil = c.ceil;
+    return c.floor;
+}
+
+static void ember_first(Gen *g)
+{
+    static int n[4][CHUNK][CHUNK];
+    for (int i = 0; i < 4; i++)
+        noise2_chunk(g->seed + EMBER_ADD[i], g->x0, g->z0, EMBER_CL[i], n[i]);
+    for (int lx = 0; lx < CHUNK; lx++)
+        for (int lz = 0; lz < CHUNK; lz++) {
+            const ECol c = ember_mix(n[0][lx][lz], n[1][lx][lz], n[2][lx][lz], n[3][lx][lz]);
+            uint8_t *col = g->w->blocks + WIDX(g->x0 + lx, 0, g->z0 + lz);
+            const int f = c.floor;
+            memset(col, B_EMBER_ROCK, WORLD_H);
+            if (f > EMBER_LAVA) {
+                if (c.kind == EK_SANDS)
+                    memset(col + f - 3, B_ASH_SAND, 3);
+                else if (c.kind == EK_FOREST)
+                    col[f - 1] = B_EMBER_MOSS;
+                memset(col + f, B_AIR, (size_t)(c.ceil - f));
+            } else {
+                memset(col + f, B_LAVA, (size_t)(EMBER_LAVA + 1 - f));
+                memset(col + EMBER_LAVA + 1, B_AIR, (size_t)(c.ceil - EMBER_LAVA - 1));
+            }
+            g->h[lx][lz] = (uint8_t)f;
+        }
+}
+
+/* Veins, as place_ores makes them. */
+static void ember_ores(Gen *g)
+{
+    static const struct { uint8_t block, per_chunk, maxlen; } O[2] = {{B_QUARTZ_ORE, 9, 7}, {B_GOLD_ORE, 4, 5}};
+    const int cx = g->x0 >> CHUNK_LOG, cz = g->z0 >> CHUNK_LOG;
+    for (int ncx = cx - 1; ncx <= cx + 1; ncx++)
+        for (int ncz = cz - 1; ncz <= cz + 1; ncz++)
+            for (unsigned o = 0; o < 2; o++)
+                for (int v = 0; v < O[o].per_chunk; v++) {
+                    const uint32_t q = hash3(g->seed + 100 + 7 * o, ncx, v, ncz);
+                    int x = ncx * CHUNK + (int)(q % 16), z = ncz * CHUNK + (int)((q >> 4) % 16), y = 2 + (int)((q >> 8) % 60);
+                    const int len = 3 + (int)((q >> 16) % (unsigned)(O[o].maxlen - 2));
+                    for (int st = 0; st < len; st++) {
+                        if (gget(g, x, y, z) == B_EMBER_ROCK)
+                            gset(g, x, y, z, O[o].block);
+                        const unsigned way = hash3(g->seed + 101 + 7 * o, x, y + st, z) % 6;
+                        *(way < 2 ? &x : way < 4 ? &y : &z) += way & 1 ? 1 : -1;
+                    }
+                }
+}
+
+/* Glowrock under the ceiling, and falls of lava out of it. */
+static void ember_hanging(Gen *g)
+{
+    const int cell = 11, reach = 2;
+    for (int a = floordiv(g->x0 - reach, cell); a <= floordiv(g->x0 + CHUNK + reach, cell); a++)
+        for (int b = floordiv(g->z0 - reach, cell); b <= floordiv(g->z0 + CHUNK + reach, cell); b++) {
+            const uint32_t h = hash3(g->seed + 20, a, 0, b);
+            const int x = a * cell + 2 + (int)(h % 7), z = b * cell + 2 + (int)(h / 7 % 7);
+            const ECol c = ember_col(g->seed, x, z);
+            if (h >> 24 < 14 && c.floor < EMBER_LAVA - 1) {
+                for (int y = EMBER_LAVA + 1; y < c.ceil; y++)
+                    gset(g, x, y, z, B_LAVA);
+            } else if (h >> 24 > 120) {
+                for (int dx = -2; dx <= 2; dx++)
+                    for (int dz = -2; dz <= 2; dz++)
+                        for (int dy = 0; dy < 4; dy++)
+                            if (absi(dx) + absi(dz) + dy < 4 && (dy == 0 || hash3(g->seed + 21, x + dx, dy, z + dz) % 5))
+                                gset(g, x + dx, c.ceil - 1 - dy + (dy == 0 && absi(dx) + absi(dz) > 1), z + dz, B_GLOWROCK);
+            }
+        }
+}
+
+/* The forest: a stalk with a drooping cap in most cells of 6 x 6. */
+static void ember_stalks(Gen *g)
+{
+    for (int a = floordiv(g->x0 - 2, TREE_CELL); a <= floordiv(g->x0 + CHUNK + 1, TREE_CELL); a++)
+        for (int b = floordiv(g->z0 - 2, TREE_CELL); b <= floordiv(g->z0 + CHUNK + 1, TREE_CELL); b++) {
+            const uint32_t h = hash3(g->seed + 10, a, 0, b);
+            const int x = a * TREE_CELL + 1 + (int)(h % 4), z = b * TREE_CELL + 1 + (int)(h / 4 % 4);
+            const ECol c = ember_col(g->seed, x, z);
+            const int top = c.floor + 4 + (int)(h >> 12) % 5;
+            if (c.kind != EK_FOREST || c.floor <= EMBER_LAVA || h >> 24 < 90 || top + 3 >= c.ceil)
+                continue;
+            for (int dx = -2; dx <= 2; dx++)
+                for (int dz = -2; dz <= 2; dz++) {
+                    const int far = absi(dx) > absi(dz) ? absi(dx) : absi(dz), corner = absi(dx) == 2 && absi(dz) == 2;
+                    const uint32_t k = hash3(g->seed + 12, x + dx, top, z + dz);
+                    if (corner)
+                        continue;
+                    if (far < 2)
+                        gset_air(g, x + dx, top + 1, z + dz, B_EMBER_CAP);
+                    gset_air(g, x + dx, top, z + dz, k % 11 == 0 ? B_GLOWROCK : B_EMBER_CAP);
+                    if (far == 2)
+                        for (int d = 1; d <= (int)(k >> 8) % 3; d++)
+                            gset_air(g, x + dx, top - d, z + dz, B_EMBER_CAP);
+                }
+            for (int y = c.floor; y <= top; y++)
+                gset(g, x, y, z, B_EMBER_STALK);
+        }
+}
+
+#define FORT_LOG 7
+#define FORT_OUT 32                 /* that far out its towers reach */
+int worldgen_fortress(uint32_t seed, int ax, int az, int *x, int *z)
+{
+    const uint32_t h = hash3((seed ^ EMBER_SALT) + 22, ax, 0, az);
+    *x = ax * (1 << FORT_LOG) + 36 + (int)(h >> 4 & 0xFFFF) % 56, *z = az * (1 << FORT_LOG) + 36 + (int)(h >> 12 & 0xFFFF) % 56;
+    return h % 2 == 0;
+}
+
+/* The column (dx, dz) from its middle. */
+static void fort_column(uint8_t *col, int dx, int dz)
+{
+    const int ax = absi(dx), az = absi(dz), f = FORT_FLOOR;
+    const int along = ax > az ? ax : az, across = ax > az ? az : ax;
+    const int hall = along <= 6, tower = along >= 26 && along <= FORT_OUT && across <= 3, bridge = along <= 28 && across <= 2;
+    if (!hall && !tower && !bridge)
+        return;
+    const int edge = hall ? along == 6 : tower ? along == 26 || along == FORT_OUT || across == 3 : across == 2;
+    const int high = hall ? 5 : 4;
+    col[f] = B_EMBER_BRICKS;
+    if (hall || tower) {
+        const int door = across <= 1 && (hall || along == 26);
+        for (int y = 1; y <= high; y++)
+            col[f + y] = edge && !(door && y <= 3) && !(y == 3 && across % 3 == 0 && !door && along != 26) ? B_EMBER_BRICKS : B_AIR;
+        col[f + high + 1] = B_EMBER_BRICKS;
+        if (edge && across % 2)
+            col[f + high + 2] = B_EMBER_BRICKS;
+    } else {
+        for (int y = 1; y <= high; y++)
+            col[f + y] = edge && y <= 1 + (along % 4 == 0) ? B_EMBER_BRICKS : B_AIR;
+    }
+    if ((hall && ax == 4 && dz == dx) || (tower && dx < 0 && along == 31 && across == 0))
+        col[f + 1] = B_CHEST;
+    /* what it stands on */
+    if (hall ? ax >= 5 && az >= 5 : tower ? (along <= 27 || along >= 31) && across >= 2 : along % 10 >= 6 && along % 10 <= 7)
+        for (int y = f - 1; y > 1 && (col[y] == B_AIR || col[y] == B_LAVA); y--)
+            col[y] = B_EMBER_BRICKS;
+}
+
+static void ember_fortress(Gen *g)
+{
+    int fx, fz;
+    if (!worldgen_fortress(g->w->seed, g->x0 >> FORT_LOG, g->z0 >> FORT_LOG, &fx, &fz) || g->x0 > fx + FORT_OUT ||
+        g->x0 + CHUNK <= fx - FORT_OUT || g->z0 > fz + FORT_OUT || g->z0 + CHUNK <= fz - FORT_OUT)
+        return;
+    for (int x = g->x0; x < g->x0 + CHUNK; x++)
+        for (int z = g->z0; z < g->z0 + CHUNK; z++)
+            fort_column(g->w->blocks + WIDX(x, 0, z), x - fx, z - fz);
+}
+
+static void ember_second(Gen *g)
+{
+    ember_ores(g);
+    ember_hanging(g);
+    ember_stalks(g);
+    ember_fortress(g);
+}
+
 /* ---- making chunks, in two halves ----
  *
  * The first half: the chunk's slot is emptied (not readable while made), then the land,
@@ -1863,6 +2177,11 @@ static void chunk_first(World *w, int cx, int cz)
     if (w->realm == REALM_HOLLOW) {
         cg.seed = w->seed ^ HOLLOW_SALT;
         hollow_first(&cg);
+        return;
+    }
+    if (w->realm == REALM_EMBER) {
+        cg.seed = w->seed ^ EMBER_SALT;
+        ember_first(&cg);
         return;
     }
     /* the land's noise for the whole chunk at once (the same as column() gives) */
@@ -1893,6 +2212,8 @@ static void chunk_second(World *w)
 {
     if (w->realm == REALM_HOLLOW) {
         hollow_second(&cg);
+    } else if (w->realm == REALM_EMBER) {
+        ember_second(&cg);
     } else {
         cave_columns(&cg, 0, 4);
         plant_small(&cg);
@@ -2007,11 +2328,11 @@ static void start(World *w, uint32_t seed)
 
 void worldgen(World *w, uint32_t seed)
 {
-    if (w->realm != REALM_SURFACE)
-        world_swap_realm(w);
-    for (int r = 0; r < 2; r++, world_swap_realm(w))
+    for (int r = REALMS - 1; r >= 0; r--) {      /* (the surface last: the one in use) */
+        world_to_realm(w, r);
         for (int i = 0; i < w->n_edits; i++)
             w->edits[i].n = 0;           /* a new world: no changes from the old one */
+    }
     start(w, seed);
     world_stream(w, w->spawn_x, w->spawn_z, START_CHUNKS);
 }
@@ -2059,6 +2380,8 @@ int worldgen_loot(uint32_t seed, int realm, int x, int z)
 {
     if (realm == REALM_HOLLOW)
         return LOOT_HOLLOW;
+    if (realm == REALM_EMBER)
+        return LOOT_EMBER;
     const Village *v = village_at(seed, x, z);
     const int plot = v ? village_plot(v, x, z) : -1;
     return plot == PLOT_STORE ? LOOT_STORE : plot == PLOT_FORGE ? LOOT_FORGE : plot >= 0 ? LOOT_HOME : LOOT_WILD;

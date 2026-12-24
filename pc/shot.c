@@ -110,7 +110,7 @@ static int motion(const char *prefix, const char *what)
     for (int f = 0; f < 24; f++) {
         memset(&in, 0, sizeof in);
         in.move_z = !strcmp(what, "walk") || !strcmp(what, "run") || wet;
-        in.run = !strcmp(what, "run");
+        g.player.running = !strcmp(what, "run");
         in.jump = !strcmp(what, "jump") && f < 3;
         in.turn_x = !strcmp(what, "turn") && f < 12;
         in.move_x = !strcmp(what, "side");
@@ -373,6 +373,8 @@ static int view(uint32_t seed, const char *out, int argc, char **argv)
     /* the far land, all made (as after the game's first few seconds); SHOT_NO_FAR: none */
     if (!getenv("SHOT_NO_FAR") && g.world.realm == REALM_SURFACE)
         far_update(&g.far, &g.world, FLOOR(g.player.x), FLOOR(g.player.z), 1 << 30);
+    if (getenv("SHOT_RAIN"))           /* pouring: 1 rain, 2 snow */
+        g.weather.level = 256, g.weather.kind = atoi(getenv("SHOT_RAIN")), g.weather.ms = 5000;
     if (getenv("SHOT_BARE")) {         /* only the world and its animals, in full detail (art/title) */
         Camera c;
         g.target.hit = 0;
@@ -461,10 +463,10 @@ int main(int argc, char **argv)
             return 1;
         shot_time(&g);
         static const Slot bag[BAG_SLOTS] = {
-            {I_STONE_PICK, 1}, {B_COBBLE, 37}, {B_PLANKS, 12}, {I_STICK, 6}, {B_LANTERN, 4},
-            {B_DIRT, 64}, {0, 0}, {B_GLASS, 2},
-            {B_LOG, 9}, {I_COAL, 14}, {I_AMBER, 3}, {B_SAND, 22}, {0, 0}, {I_IRON, 2},
-            {B_DIRT, 18}, {I_WOOD_PICK, 1}, {I_COPPER, 5}, {0, 0}, {I_CRYSTAL, 1}};
+            {I_STONE_PICK, 1, 0, 0, 0}, {B_COBBLE, 37, 0, 0, 0}, {B_PLANKS, 12, 0, 0, 0}, {I_STICK, 6, 0, 0, 0}, {B_LANTERN, 4, 0, 0, 0},
+            {B_DIRT, 64, 0, 0, 0}, {0, 0, 0, 0, 0}, {B_GLASS, 2, 0, 0, 0},
+            {B_LOG, 9, 0, 0, 0}, {I_COAL, 14, 0, 0, 0}, {I_AMBER, 3, 0, 0, 0}, {B_SAND, 22, 0, 0, 0}, {0, 0, 0, 0, 0}, {I_IRON, 2, 0, 0, 0},
+            {B_DIRT, 18, 0, 0, 0}, {I_WOOD_PICK, 1, 0, 0, 0}, {I_COPPER, 5, 0, 0, 0}, {0, 0, 0, 0, 0}, {I_CRYSTAL, 1, 0, 0, 0}};
         if (g.mode == MODE_SURVIVAL)
             for (int i = 0; i < BAG_SLOTS; i++)
                 g.inv[i] = bag[i];

@@ -20,11 +20,13 @@ enum { ACT_NONE, ACT_ASIDE, ACT_WATCH, ACT_EARS, ACT_SNIFF, ACT_TAIL };
 /* how each kind moves: turning (angle steps a second), getting up a step (blocks a second) */
 static const struct { int turn; fix climb; } MOVES[A_KINDS] = {
     {DEG(330), FIX(5)}, {DEG(110), FIX_FRAC(22, 10)}, {DEG(260), FIX(4)},
-    {DEG(240), FIX(4)}, {DEG(150), FIX(3)}, {DEG(180), FIX(3)}, {DEG(160), FIX(3)}, {DEG(300), FIX(4)}};
+    {DEG(240), FIX(4)}, {DEG(150), FIX(3)}, {DEG(180), FIX(3)}, {DEG(160), FIX(3)}, {DEG(300), FIX(4)},
+    {DEG(300), FIX(5)}, {DEG(320), FIX(6)}, {DEG(220), FIX(6)}, {DEG(120), FIX(3)}, {DEG(500), FIX(3)}, {DEG(150), FIX(3)}};
 
 /* how high legs that swing hang from, how tall each stands and its half width, in 1/16 */
-static const uint8_t HIP[A_KINDS] = {0, 0, 0, 6, 12, 6, 12, 5}, TALL[A_KINDS] = {19, 9, 9, 32, 25, 16, 22, 15},
-                     HALF[A_KINDS] = {6, 9, 6, 6, 8, 7, 7, 5};
+static const uint8_t HIP[A_KINDS] = {0, 0, 0, 6, 12, 6, 12, 5, 6, 5, 8, 7, 0, 13},
+                     TALL[A_KINDS] = {19, 9, 9, 32, 25, 16, 22, 15, 15, 13, 27, 18, 13, 40},
+                     HALF[A_KINDS] = {6, 9, 6, 6, 8, 7, 7, 5, 5, 4, 7, 6, 5, 10};
 
 static uint32_t rnd(Animals *z)
 {
@@ -35,8 +37,16 @@ static uint32_t rnd(Animals *z)
 
 static int rnd_in(Animals *z, int lo, int hi) { return lo + (int)(rnd(z) % (uint32_t)(hi - lo + 1)); }
 
+void animals_leave(Animals *z, uint32_t seed)
+{
+    for (int i = 0; i < ANIMALS_MAX; i++)
+        z->a[i].alive = z->a[i].alive && z->a[i].kept && !z->a[i].dying_ms;
+    z->rng = seed * 2654435761u + 1, z->spawn_ms = 0;
+}
+
 void animals_reset(Animals *z, uint32_t seed)
 {
+    z->realm = 0, z->born = 0;
     for (int i = 0; i < ANIMALS_MAX; i++)
         z->a[i].alive = 0;
     z->spawn_ms = 0;
@@ -52,15 +62,53 @@ int animals_count(const Animals *z)
     return n;
 }
 
+int animals_kept(const Animals *z)
+{
+    int n = 0;
+    for (int i = 0; i < ANIMALS_MAX; i++)
+        n += z->a[i].alive && z->a[i].kept;
+    return n;
+}
+
 int animal_food(int kind)
 {
-    return kind == A_SHELLBACK ? B_REEDS : kind == A_GLOWMITE ? B_GLOWCAP : B_BERRY_BUSH;
+    return kind == A_WOLF ? I_BONES : kind == A_CAT ? I_CHICKEN : kind == A_SHELLBACK ? B_REEDS : kind == A_GLOWMITE ? B_GLOWCAP : B_BERRY_BUSH;
+}
+
+int animal_likes(int kind, int item)
+{
+    switch (kind) {
+    case A_SHELLBACK: return item == B_REEDS;
+    case A_GLOWMITE: return item == B_GLOWCAP;
+    case A_COW: case A_SHEEP: if (item == B_WHEAT) return 1; break;
+    case A_CHICKEN: if (item == I_SEEDS) return 1; break;
+    case A_GOAT: if (item == B_WHEAT) return 1; break;
+    case A_WOLF: return item == I_BONES || (item >= I_BEEF && item <= I_COOKED_CHICKEN);
+    case A_CAT: return item == I_CHICKEN || item == I_MUTTON;
+    case A_SQUID: case A_BAT: case A_GUARD: return 0;
+    case A_FOLK: if (item == I_BREAD) return 1; break;
+    default: break;
+    }
+    return item == B_BERRY_BUSH || item == I_BERRIES;
+}
+
+static int wild_count(const Animals *z)
+{
+    return animals_count(z) - animals_kept(z);
+}
+
+/* health when whole */
+static int health_of(int kind)
+{
+    static const uint8_t HP[A_KINDS] = {4, 14, 8, 20, 10, 10, 8, 4, 8, 10, 10, 10, 6, 100};
+    return HP[kind];
 }
 
 const char *animal_name(int kind)
 {
     static const char *const NAME[A_KINDS] = {"TUMBLER", "SHELLBACK", "GLOWMITE", "HEARTHLING",
-                                              "COW", "PIG", "SHEEP", "CHICKEN"};
+                                              "COW", "PIG", "SHEEP", "CHICKEN",
+                                              "WOLF", "CAT", "GOAT", "SQUID", "BAT", "IRON GUARD"};
     return NAME[kind];
 }
 
@@ -74,7 +122,10 @@ static int stand_at(const World *w, int x, int z, int y_hi, int y_lo)
         const uint8_t b = world_get(w, x, y, z);
         if (block_solid(b) || block_liquid(b))
             continue;
-        if (block_solid(world_get(w, x, y - 1, z)) && !block_solid(world_get(w, x, y + 1, z)))
+        const uint8_t under = world_get(w, x, y - 1, z);
+        if (under == S_FENCE)
+            return -1;                  /* nobody climbs a fence */
+        if (block_solid(under) && !block_solid(world_get(w, x, y + 1, z)))
             return y;
     }
     return -1;
@@ -82,13 +133,24 @@ static int stand_at(const World *w, int x, int z, int y_hi, int y_lo)
 
 static int kind_for_ground(const World *w, uint8_t ground)
 {
+    if (w->realm == REALM_EMBER)
+        return -1;
     if (w->realm == REALM_HOLLOW)
         return ground == B_GLOW_MOSS || ground == B_CINDER ? A_GLOWMITE : -1;
     switch (ground) {
     case B_GRASS: case B_DRY_GRASS: return A_TUMBLER;
     case B_SAND: case B_MUD: case B_PEAT: return A_SHELLBACK;
+    case B_STONE: case B_SCREE: case B_CHALK: return A_GOAT;
+    case B_SNOW: case B_PACKED_SNOW: return A_WOLF;
     default: return -1;
     }
+}
+
+/* the height of its feet in cell y: lower on a slab or a bed */
+static fix feet(const World *w, int x, int y, int z)
+{
+    const uint8_t b = world_get(w, x, y - 1, z);
+    return FIX(y) - (shape_bed(b) ? FIX_FRAC(7, 16) : shape_slab(b) && b < S_SLAB + MATS ? FIX_ONE / 2 : 0);
 }
 
 int animals_put(Animals *z, int kind, fix x, fix y, fix z_, int yaw)
@@ -106,6 +168,9 @@ int animals_put(Animals *z, int kind, fix x, fix y, fix z_, int yaw)
             a->act = a->act_ms = a->act_len = a->act_side = 0;
             a->look = a->going = a->spot = a->home = 0, a->nx = a->nz = a->greet_ms = 0;
             a->vx = a->vz = FOLK_ASTRAY;
+            a->sits = 0, a->chase_ms = a->bite_ms = 0, a->cx = a->cz = 0;
+            a->kept = 0, a->realm = z->realm, a->hp = health_of(kind);
+            a->hit_ms = a->dying_ms = a->baby_ms = a->love_ms = a->shorn_ms = a->wait_ms = 0;
             return i;
         }
     return -1;
@@ -139,11 +204,11 @@ int animals_put_folk(Animals *z, const World *w, int vx, int vz, int plot)
  * them. 1 if there is a village (then few animals besides). */
 static int folk_spawn(Animals *z, const World *w, fix px, fix pz, int player_yaw)
 {
-    if (w->realm == REALM_HOLLOW || w->hand_built)
+    if (w->realm != REALM_SURFACE || w->hand_built)
         return 0;
     const int ax = FLOOR(px) >> VILLAGE_LOG, az = FLOOR(pz) >> VILLAGE_LOG;
     const Village *v = 0;
-    int vx = 0, vz = 0, folk = 0, spare = -1;
+    int vx = 0, vz = 0, folk = 0, spare = -1, guards = 0, cats = 0;
     fix behind = 0;
     for (int k = 0; k < 9 && !v; k++) {
         vx = ax + (k + 1) % 3 - 1, vz = az + (k / 3 + 1) % 3 - 1;      /* the area you are in first */
@@ -153,13 +218,26 @@ static int folk_spawn(Animals *z, const World *w, fix px, fix pz, int player_yaw
         return 0;
     for (int i = 0; i < ANIMALS_MAX; i++) {
         const Animal *a = &z->a[i];
-        folk += a->alive && a->kind == A_FOLK;
+        folk += a->alive && a->kind == A_FOLK, guards += a->alive && a->kind == A_GUARD, cats += a->alive && a->kind == A_CAT && !a->kept;
         const fix back = -fmul((a->x - px) / 16, fsin(player_yaw)) - fmul((a->z - pz) / 16, fcos(player_yaw));
-        if (a->alive && a->kind != A_FOLK && a->fed_ms <= 0 && back > behind)
+        if (a->alive && a->kind != A_FOLK && a->kind != A_GUARD && a->kind != A_CAT && !a->kept && back > behind)
             behind = back, spare = i;
     }
-    if (folk >= FOLK_MOST)
+    if (folk >= FOLK_MOST || (folk && !guards)) {
+        /* the village's guard, and a cat: before a door, not in front of your eyes */
+        int dx, dz;
+        const int kind = !guards ? A_GUARD : A_CAT;
+        if ((guards && cats) || wild_count(z) >= WILD_MOST || !village_door(v, (int)(rnd(z) % VILLAGE_PLOTS), &dx, &dz))
+            return 1;
+        const fix x = FIX(dx) + FIX_ONE / 2, zz = FIX(dz) + FIX_ONE / 2, far = size_of(x - px) > size_of(zz - pz) ? size_of(x - px) : size_of(zz - pz);
+        const int y = stand_at(w, dx, dz, v->y + 2, v->y);
+        if (y < 0 || far < FIX(8) || far > FIX(44) || size_of(turn_to(player_yaw, heading(x - px, zz - pz))) < DEG(50))
+            return 1;
+        const int i = animals_put(z, kind, x, FIX(y), zz, (int)(rnd(z) & ANGLE_MASK));
+        if (i >= 0)
+            z->a[i].vx = (int16_t)vx, z->a[i].vz = (int16_t)vz;
         return 1;
+    }
     const int plot = (int)(rnd(z) % VILLAGE_PLOTS);
     int x, zz;
     if (!village_indoors(v, plot, &x, &zz))
@@ -167,10 +245,67 @@ static int folk_spawn(Animals *z, const World *w, fix px, fix pz, int player_yaw
     const int dx = size_of(x - FLOOR(px)), dz = size_of(zz - FLOOR(pz)), d = dx > dz ? dx : dz;
     if (d < 8 || d > 44)
         return 1;
-    if (animals_count(z) == ANIMALS_MAX && spare >= 0 && behind > FIX(1))
+    if (wild_count(z) >= WILD_MOST && spare >= 0 && behind > FIX(1))
         z->a[spare].alive = 0;                      /* room for them: one out of sight goes */
     animals_put_folk(z, w, vx, vz, plot);
     return 1;
+}
+
+/* ---- squid and bats: they swim and fly about ---- */
+
+static int its_place(const Animal *a, const World *w, fix x, fix y, fix z)
+{
+    const int bx = FLOOR(x), bz = FLOOR(z);
+    const uint8_t lo = world_get(w, bx, FLOOR(y), bz), hi = world_get(w, bx, FLOOR(y + FIX_FRAC(a->kind == A_BAT ? 12 : 16, 16)), bz);
+    return world_loaded(w, bx, bz) && y > FIX(1) &&
+           (a->kind == A_BAT ? !block_solid(lo) && !block_solid(hi) && !block_liquid(lo) : lo == B_WATER && hi == B_WATER);
+}
+
+static void drift_about(Animals *z, Animal *a, const World *w, int dt)
+{
+    const int bat = a->kind == A_BAT, flee = a->flee_ms > 0;
+    const fix t = FIX_FRAC(dt, 1000);
+    a->walk_ms -= dt;
+    if (a->walk_ms <= 0) {
+        a->walk_ms = bat ? rnd_in(z, 250, 900) : rnd_in(z, 900, 2600);
+        a->want = (a->yaw + rnd_in(z, -DEG(110), DEG(110))) & ANGLE_MASK;
+        a->hop_v = FIX_FRAC(rnd_in(z, -10, 10), bat ? 8 : 24);          /* up or down, blocks a second */
+    }
+    const int off = turn_to(a->yaw, a->want);
+    if (off)
+        a->yaw = (a->want - ease_to(off, 0, MOVES[a->kind].turn, dt)) & ANGLE_MASK;
+    a->speed = toward(a->speed, FIX_FRAC(bat ? 34 : flee ? 26 : 8, 10), 6 * t);
+    const fix nx = a->x + fmul(fsin(a->yaw), fmul(a->speed, t)), nz = a->z + fmul(fcos(a->yaw), fmul(a->speed, t));
+    if (its_place(a, w, nx, a->y, nz))
+        a->x = nx, a->z = nz;
+    else
+        a->want = (a->yaw + rnd_in(z, DEG(90), DEG(200))) & ANGLE_MASK, a->walk_ms = 700, a->speed = 0;
+    const fix ny = a->y + fmul(a->hop_v, t);
+    if (its_place(a, w, a->x, ny, a->z))
+        a->y = ny;
+    else
+        a->hop_v = -a->hop_v / 2;
+    a->gait = FIX_ONE, a->stride = (a->stride + dt * (bat ? 11 : 2)) & ANGLE_MASK, a->rise = 0;
+}
+
+/* A squid in deep water near you, or a bat in the dark of a cave. */
+static void try_depths(Animals *z, const World *w, fix px, fix py, fix pz)
+{
+    const int cave = world_underground(w, FLOOR(px), FLOOR(py) + 1, FLOOR(pz)), kind = cave ? A_BAT : A_SQUID;
+    int n = 0;
+    for (int i = 0; i < ANIMALS_MAX; i++)
+        n += z->a[i].alive && z->a[i].kind == kind;
+    if (n >= 2 || w->realm != REALM_SURFACE || w->hand_built)
+        return;
+    const int ang = rnd_in(z, 0, ANGLE_STEPS - 1), d = rnd_in(z, cave ? 7 : 12, cave ? 16 : 30);
+    const Animal like = {.kind = (uint8_t)kind};
+    const fix x = FIX(FLOOR(px + fsin(ang) * d)) + FIX_ONE / 2, zz = FIX(FLOOR(pz + fcos(ang) * d)) + FIX_ONE / 2;
+    for (int y = FLOOR(py) + 3; y > FLOOR(py) - 9 && y > 2; y--)
+        if (its_place(&like, w, x, FIX(y), zz) && its_place(&like, w, x, FIX(y + 1), zz) &&
+            world_underground(w, FLOOR(x), y + 1, FLOOR(zz)) == cave) {
+            animals_put(z, kind, x, FIX(y), zz, ang);
+            return;
+        }
 }
 
 /* One try at bringing an animal in: somewhere behind or beside you, 14-36 blocks off. */
@@ -183,10 +318,11 @@ static void try_spawn(Animals *z, const World *w, fix px, fix py, fix pz, int pl
     if (y < 0)
         return;
     int kind = kind_for_ground(w, world_get(w, x, y - 1, zz));
-    if (kind < 0)
+    if (kind < 0 || (kind == A_GOAT && y < SEA_LEVEL + 8) || (kind == A_WOLF && rnd(z) % 3u) ||
+        (w->realm == REALM_SURFACE && world_underground(w, x, y + 1, zz)))
         return;
     if (kind == A_TUMBLER) {            /* the grasslands' animals, as they come */
-        static const uint8_t HERD[] = {A_COW, A_PIG, A_SHEEP, A_CHICKEN, A_COW, A_SHEEP, A_TUMBLER};
+        static const uint8_t HERD[] = {A_COW, A_PIG, A_SHEEP, A_CHICKEN, A_COW, A_SHEEP, A_TUMBLER, A_COW, A_PIG, A_SHEEP, A_CHICKEN, A_WOLF};
         kind = HERD[rnd(z) % sizeof HERD];
     }
     /* shellbacks keep near water: some within 6 blocks */
@@ -208,7 +344,7 @@ static int crowded(const Animals *z, const Animal *a, fix nx, fix nz, fix px, fi
 {
     for (int i = -1; i < ANIMALS_MAX; i++) {
         const Animal *o = i < 0 ? 0 : &z->a[i];
-        if (o && (o == a || !o->alive))
+        if (o && (o == a || !o->alive || o->realm != a->realm || o->dying_ms))
             continue;
         const fix ox = o ? o->x : px, oz = o ? o->z : pz;
         const fix gx = size_of(nx - ox), gz = size_of(nz - oz);
@@ -226,13 +362,15 @@ static int crowded(const Animals *z, const Animal *a, fix nx, fix nz, fix px, fi
 static int go(Animals *z, Animal *a, const World *w, fix move, fix px, fix pz)
 {
     const fix nx = a->x + fmul(fsin(a->yaw), move), nz = a->z + fmul(fcos(a->yaw), move);
-    const int fy = FLOOR(a->y);
+    const int fy = FLOOR(a->y + FIX_ONE / 2);
     const int y = stand_at(w, FLOOR(nx), FLOOR(nz), fy + 1, fy - 2);
-    if (y < 0 || crowded(z, a, nx, nz, px, pz))
-        return 1;                       /* a wall, a drop, water or someone */
+    if (y < 0 || crowded(z, a, nx, nz, px, pz) ||
+        (a->kind != A_FOLK && block_door(world_get(w, FLOOR(nx), y, FLOOR(nz)))))
+        return 1;                       /* a wall, a drop, water, a door or someone */
+    const fix to = feet(w, FLOOR(nx), y, FLOOR(nz));
     a->x = nx, a->z = nz;
-    a->rise = clampi(a->rise + a->y - FIX(y), -FIX(2), FIX(2));
-    a->y = FIX(y);
+    a->rise = clampi(a->rise + a->y - to, -FIX(2), FIX(2));
+    a->y = to;
     return 0;
 }
 
@@ -279,7 +417,8 @@ static int go_about(Animals *z, Animal *a, const World *w, fix px, fix pz, int n
     if (!v)
         return -1;
     a->greet_ms -= a->greet_ms > 0 ? dt : 0;
-    if (z->night && a->walk_ms > 0 && a->spot != HOME)      /* night fell on the way somewhere */
+    const int in = z->night && a->kind == A_FOLK;           /* (the guard stays out) */
+    if (in && a->walk_ms > 0 && a->spot != HOME)      /* night fell on the way somewhere */
         a->spot = HOME, a->going = 0, a->walk_ms = 60000;
     if (near && a->greet_ms <= 0 && a->walk_ms > 0) {       /* it is you: a look, then on */
         a->greet_ms = GREET_MS, a->walk_ms = -3000;
@@ -296,7 +435,7 @@ static int go_about(Animals *z, Animal *a, const World *w, fix px, fix pz, int n
             return 0;
         }
         a->walk_ms = 30000, a->going = 0;                   /* (never longer for one errand) */
-        a->spot = (uint8_t)(z->night ? HOME : rnd(z) % VILLAGE_SPOTS);
+        a->spot = (uint8_t)(in ? HOME : rnd(z) % VILLAGE_SPOTS);
     }
     a->walk_ms -= dt;
     if (a->dodge_ms) {                                      /* round something, then look again */
@@ -324,24 +463,50 @@ static int go_about(Animals *z, Animal *a, const World *w, fix px, fix pz, int n
     return 1;
 }
 
+/* one of its kind that wants young too, near by */
+static Animal *mate_of(Animals *z, const Animal *a)
+{
+    for (int i = 0; i < ANIMALS_MAX && a->love_ms > 0; i++) {
+        Animal *o = &z->a[i];
+        if (o != a && o->alive && o->kind == a->kind && o->love_ms > 0 && o->realm == a->realm && !o->dying_ms &&
+            size_of(o->x - a->x) < FIX(8) && size_of(o->z - a->z) < FIX(8) && size_of(o->y - a->y) < FIX(3))
+            return o;
+    }
+    return 0;
+}
+
 static void step(Animals *z, Animal *a, const World *w, fix px, fix pz, int dt)
 {
     const fix t = FIX_FRAC(dt, 1000);
     const fix dx = size_of(a->x - px), dz = size_of(a->z - pz);
     const int near = dx <= FIX(3) && dz <= FIX(3), flee = a->flee_ms > 0;
     const int hidden = a->kind == A_SHELLBACK && a->flee_ms > FLEE_MS - TUCK_MS;
+    const Animal *const mate = mate_of(z, a);
     fix fast = 0;                       /* the speed it would like */
     int turn = MOVES[a->kind].turn;
     a->dodge_ms = a->dodge_ms > dt ? a->dodge_ms - dt : 0;
-    const int about = a->kind == A_FOLK && !flee ? go_about(z, a, w, px, pz, near, dt) : -1;
+    const int pet = a->kept && (a->kind == A_WOLF || a->kind == A_CAT);
+    const int chase = a->chase_ms > 0 && !a->sits;
+    const int about = (a->kind == A_FOLK || a->kind == A_GUARD) && !flee && !chase ? go_about(z, a, w, px, pz, near, dt) : -1;
     if (about >= 0) {
         fast = about ? WALK_SPEED * 5 / 4 : 0;
+    } else if (chase) {
+        a->going = 0, a->act = 0;
+        if (!a->dodge_ms)
+            a->want = heading(a->cx - a->x, a->cz - a->z);
+        fast = size_of(a->cx - a->x) < FIX(1) && size_of(a->cz - a->z) < FIX(1) ? 0 : a->kind == A_GUARD ? FIX_FRAC(28, 10) : FIX(4), turn *= 2;
+    } else if (pet && a->sits) {
+        fast = 0;
     } else if (flee) {
         a->going = 0;
         if (!a->dodge_ms)
             a->want = heading(a->x - px, a->z - pz);
         fast = hidden ? 0 : FLEE_SPEED, turn = hidden ? 0 : turn * 3;
-    } else if (a->fed_ms > 0 && !near && a->kind != A_FOLK) {
+    } else if (mate) {
+        if (!a->dodge_ms)
+            a->want = heading(mate->x - a->x, mate->z - a->z);
+        fast = WALK_SPEED * 3 / 2;
+    } else if ((a->fed_ms > 0 || pet) && !near && a->kind != A_FOLK) {
         if (!a->dodge_ms)
             a->want = heading(px - a->x, pz - a->z);
         fast = dx > FIX(5) || dz > FIX(5) ? FLEE_SPEED : WALK_SPEED * 2;   /* catches up */
@@ -445,39 +610,100 @@ static void step(Animals *z, Animal *a, const World *w, fix px, fix pz, int dt)
 void animals_update(Animals *z, const World *w, fix px, fix py, fix pz, int player_yaw,
                     int dt_ms)
 {
+    z->realm = (uint8_t)w->realm, z->born = 0;
     for (int i = 0; i < ANIMALS_MAX; i++) {
         Animal *a = &z->a[i];
         if (!a->alive)
             continue;
-        const fix dx = a->x - px, dz = a->z - pz;
-        const int far = dx > FIX(48) || dx < -FIX(48) || dz > FIX(48) || dz < -FIX(48);
-        if (far || !world_loaded(w, FLOOR(a->x), FLOOR(a->z)) ||
-            (w->realm == REALM_HOLLOW) != (a->kind == A_GLOWMITE)) {
-            a->alive = 0;               /* left behind (or the other realm's) */
+        if (a->hit_ms > 0)
+            a->hit_ms = a->hit_ms > dt_ms ? a->hit_ms - dt_ms : 0;
+        if (a->dying_ms) {
+            a->dying_ms -= dt_ms;
+            a->alive = a->dying_ms > 0;
             continue;
         }
+        const fix dx = a->x - px, dz = a->z - pz;
+        const int far = dx > FIX(48) || dx < -FIX(48) || dz > FIX(48) || dz < -FIX(48) ||
+                        !world_loaded(w, FLOOR(a->x), FLOOR(a->z));
+        if (a->kept) {
+            if (far || a->realm != w->realm)
+                continue;               /* it waits where it is */
+            if ((a->kind == A_WOLF || a->kind == A_CAT) && !a->sits && !a->baby_ms && (size_of(dx) > FIX(14) || size_of(dz) > FIX(14))) {
+                /* left behind: there it is, at your heels */
+                const int ang = player_yaw + DEG(180) + rnd_in(z, -DEG(70), DEG(70));
+                const fix hx = px + fsin(ang) * 3, hz = pz + fcos(ang) * 3;
+                const int y = stand_at(w, FLOOR(hx), FLOOR(hz), FLOOR(py) + 2, FLOOR(py) - 3);
+                if (y >= 0)
+                    a->x = hx, a->z = hz, a->y = feet(w, FLOOR(hx), y, FLOOR(hz)), a->rise = 0, a->speed = 0;
+            }
+        } else if (far || (w->realm == REALM_HOLLOW) != (a->kind == A_GLOWMITE)) {
+            a->alive = 0;               /* left behind (or the other realm's) */
+            continue;
+        } else {
+            a->realm = (uint8_t)w->realm;
+        }
+        a->baby_ms -= a->baby_ms > dt_ms ? dt_ms : a->baby_ms;
+        a->love_ms -= a->love_ms > dt_ms ? dt_ms : a->love_ms;
+        a->shorn_ms -= a->shorn_ms > dt_ms ? dt_ms : a->shorn_ms;
+        a->wait_ms -= a->wait_ms > dt_ms ? dt_ms : a->wait_ms;
         if (a->fed_ms > 0)
             a->fed_ms -= dt_ms;
         if (a->flee_ms > 0)
             a->flee_ms -= dt_ms;
         if (a->heart_ms > 0)
             a->heart_ms -= dt_ms;
+        a->chase_ms -= a->chase_ms > dt_ms ? dt_ms : a->chase_ms;
+        a->bite_ms -= a->bite_ms > dt_ms ? dt_ms : a->bite_ms;
+        if (a->kind == A_SQUID || a->kind == A_BAT) {
+            drift_about(z, a, w, dt_ms);
+            continue;
+        }
         step(z, a, w, px, pz, dt_ms);
+        Animal *const o = mate_of(z, a);
+        if (o && size_of(o->x - a->x) < FIX_FRAC(14, 10) && size_of(o->z - a->z) < FIX_FRAC(14, 10)) {
+            const int k = animals_kept(z) < KEPT_MOST ? animals_put(z, a->kind, a->x, a->y, a->z, a->yaw) : -1;
+            a->love_ms = o->love_ms = 0, a->wait_ms = o->wait_ms = BREED_WAIT_MS;
+            if (k >= 0) {
+                z->a[k].kept = 1, z->a[k].baby_ms = BABY_MS;
+                z->born++, z->bx = a->x, z->by = a->y, z->bz = a->z;
+            }
+        }
     }
     z->spawn_ms += dt_ms;
     if (z->spawn_ms >= SPAWN_EVERY_MS) {
         z->spawn_ms = 0;
         const int village = folk_spawn(z, w, px, pz, player_yaw);
-        if (animals_count(z) < (w->realm == REALM_HOLLOW ? 4 : village ? ANIMALS_MAX - FOLK_MOST : ANIMALS_MAX))
-            try_spawn(z, w, px, py, pz, player_yaw);
+        if (wild_count(z) < (w->realm == REALM_HOLLOW ? 4 : village ? WILD_MOST - FOLK_MOST : WILD_MOST))
+            rnd(z) % 4u ? try_spawn(z, w, px, py, pz, player_yaw) : try_depths(z, w, px, py, pz);
     }
 }
 
 int animals_feed(Animals *z, int i, int item)
 {
     Animal *a = &z->a[i];
-    if (!a->alive || item != animal_food(a->kind))
+    if (!a->alive || a->dying_ms || !animal_likes(a->kind, item))
         return 0;
+    if ((a->kind == A_WOLF || a->kind == A_CAT) && !a->kept) {      /* to be won over: one time in three */
+        if ((a->kind == A_WOLF && item != I_BONES) || animals_kept(z) >= KEPT_MOST)
+            return 0;
+        if (rnd(z) % 3u) {
+            a->act = ACT_SNIFF, a->act_ms = 0, a->act_len = 1000;
+            return 2;
+        }
+        a->kept = 1, a->heart_ms = HEART_MS, a->flee_ms = 0;
+        z->fed_total++;
+        return 1;
+    }
+    if (a->kind == A_WOLF && item == I_BONES)
+        return 0;
+    if (a->kind != A_FOLK) {
+        if (animals_kept(z) < KEPT_MOST)
+            a->kept = 1;                /* yours from now on */
+        if (a->baby_ms)
+            a->baby_ms = a->baby_ms > BABY_MS / 6 ? a->baby_ms - BABY_MS / 6 : 0;     /* grows sooner */
+        else if (!a->wait_ms)
+            a->love_ms = LOVE_MS;
+    }
     a->fed_ms = ANIMAL_FED_MS, a->heart_ms = HEART_MS, a->flee_ms = 0;
     if (a->kind == A_TUMBLER)
         a->joy = 2;
@@ -485,6 +711,20 @@ int animals_feed(Animals *z, int i, int item)
         a->act = ACT_SNIFF, a->act_ms = 0, a->act_len = 1000;
     z->fed_total++;
     return 1;
+}
+
+int animals_tell(Animals *z, int i)
+{
+    Animal *a = &z->a[i];
+    if (!a->alive || !a->kept || (a->kind != A_WOLF && a->kind != A_CAT))
+        return -1;
+    a->chase_ms = 0;
+    return a->sits = !a->sits;
+}
+
+int animal_fights(const Animal *a)
+{
+    return a->alive && !a->dying_ms && !a->baby_ms && ((a->kind == A_WOLF && a->kept && !a->sits) || a->kind == A_GUARD);
 }
 
 void animals_scare(Animals *z, int i, fix px, fix pz)
@@ -498,6 +738,49 @@ void animals_scare(Animals *z, int i, fix px, fix pz)
     }
 }
 
+int animals_shear(Animals *z, int i)
+{
+    Animal *a = &z->a[i];
+    if (!a->alive || a->kind != A_SHEEP || a->baby_ms || a->shorn_ms || a->dying_ms)
+        return 0;
+    a->shorn_ms = SHORN_MS;
+    return rnd_in(z, 1, 3);
+}
+
+int animals_strike(Animals *z, int i, int points, fix px, fix pz, int plenty, Left *left)
+{
+    Animal *a = &z->a[i];
+    if (!a->alive || a->dying_ms)
+        return 0;
+    if (a->kind != A_GUARD)
+        animals_scare(z, i, px, pz);
+    a->love_ms = 0, a->sits = 0;
+    if (a->kind == A_FOLK || a->kind == A_GUARD)
+        return 0;
+    a->hit_ms = 260;
+    a->hp -= points;
+    if (a->hp > 0)
+        return 0;
+    a->dying_ms = ANIMAL_DYING_MS;
+    *left = (Left){{0, 0}, {0, 0}, 0};
+    if (a->baby_ms)
+        return 1;
+    static const struct { uint8_t item[2], least[2], most[2]; } LEAVES[A_KINDS] = {
+        [A_TUMBLER] = {{I_LEATHER, 0}, {0, 0}, {1, 0}}, [A_SHELLBACK] = {{B_REEDS, 0}, {0, 0}, {2, 0}},
+        [A_GLOWMITE] = {{B_GLOWCAP, 0}, {0, 0}, {1, 0}}, [A_COW] = {{I_BEEF, I_LEATHER}, {1, 0}, {3, 2}},
+        [A_PIG] = {{I_PORK, 0}, {1, 0}, {3, 0}}, [A_SHEEP] = {{I_MUTTON, B_WOOL}, {1, 1}, {2, 1}},
+        [A_CHICKEN] = {{I_CHICKEN, I_FEATHER}, {1, 0}, {1, 2}},
+        [A_CAT] = {{I_STRING, 0}, {0, 0}, {2, 0}}, [A_GOAT] = {{I_MUTTON, I_LEATHER}, {1, 0}, {2, 1}},
+        [A_SQUID] = {{I_SLIMEBALL, 0}, {1, 0}, {2, 0}}};
+    for (int k = 0; k < 2; k++)
+        if (LEAVES[a->kind].item[k] && !(k && a->kind == A_SHEEP && a->shorn_ms)) {
+            left->item[k] = LEAVES[a->kind].item[k];
+            left->n[k] = (uint8_t)rnd_in(z, LEAVES[a->kind].least[k], LEAVES[a->kind].most[k] + plenty);
+        }
+    left->xp = rnd_in(z, 1, 3);
+    return 1;
+}
+
 /* ---- shapes: boxes in sixteenths of a block, x across, y up, z forward ---- */
 
 typedef struct {
@@ -508,7 +791,8 @@ typedef struct {
     uint8_t skin, front;         /* skins.h: all round, and on its face */
 } Part;
 
-enum { P_BODY, P_LEFT, P_RIGHT, P_HEART, P_HEAD, P_EARS, P_TAIL };   /* ears turn with the head */
+enum { P_BODY, P_LEFT, P_RIGHT, P_HEART, P_HEAD, P_EARS, P_TAIL,    /* ears turn with the head */
+       P_ARM_L, P_ARM_R, P_WING, P_COLLAR };                         /* a guard's arms; a bat's wings; on one that is yours */
 
 /* half sizes in 1/32 so that half-sixteenths fit; each kind's body first */
 #define FUR 158, 124, 90, 0
@@ -652,6 +936,77 @@ static const Part CHICKEN[] = {
 };
 #undef YELLOW
 #undef WHITE
+#define GREY 172, 168, 166, 0
+static const Part WOLF[] = {
+    {0, 9, 3, 8, 8, 6, 156, 152, 152, 0, P_BODY, SK_FUR, 0},        /* a thick mane */
+    {0, 9, -3, 6, 6, 9, GREY, P_BODY, SK_FUR, 0},
+    {0, 11, 8, 6, 6, 4, GREY, P_HEAD, SK_FUR, SK_WOLF_FACE},
+    {0, 10, 11, 3, 3, 4, 206, 196, 182, 0, P_HEAD, SK_FUR, 0},
+    {0, 11, 13, 1, 1, 1, 40, 34, 34, 0, P_HEAD, 0, 0},
+    {-2, 15, 7, 2, 2, 1, 132, 128, 128, 0, P_EARS, 0, 0}, {2, 15, 7, 2, 2, 1, 132, 128, 128, 0, P_EARS, 0, 0},
+    {0, 10, -10, 2, 2, 7, GREY, P_TAIL, SK_FUR, 0},
+    {-2, 3, 3, 2, 6, 2, GREY, P_LEFT, SK_FUR, 0}, {2, 3, 3, 2, 6, 2, GREY, P_RIGHT, SK_FUR, 0},
+    {-2, 3, -6, 2, 6, 2, GREY, P_RIGHT, SK_FUR, 0}, {2, 3, -6, 2, 6, 2, GREY, P_LEFT, SK_FUR, 0},
+    {0, 10, 6, 7, 7, 1, 206, 52, 46, 0, P_COLLAR, 0, 0},
+};
+#undef GREY
+#define GINGER 212, 142, 68, 0
+static const Part CAT[] = {
+    {0, 7, -1, 4, 5, 11, GINGER, P_BODY, SK_TABBY, 0},
+    {0, 10, 6, 5, 4, 4, GINGER, P_HEAD, SK_TABBY, SK_CAT_FACE},
+    {0, 9, 8, 3, 2, 1, 240, 226, 204, 0, P_HEAD, 0, 0},
+    {-2, 12, 6, 1, 2, 1, 176, 108, 50, 0, P_EARS, 0, 0}, {2, 12, 6, 1, 2, 1, 176, 108, 50, 0, P_EARS, 0, 0},
+    {0, 10, -7, 1, 6, 1, GINGER, P_TAIL, SK_TABBY, 0}, {0, 13, -8, 1, 1, 3, 240, 226, 204, 0, P_TAIL, 0, 0},
+    {-1, 2, 3, 2, 5, 2, GINGER, P_LEFT, SK_TABBY, 0}, {1, 2, 3, 2, 5, 2, GINGER, P_RIGHT, SK_TABBY, 0},
+    {-1, 2, -5, 2, 5, 2, GINGER, P_RIGHT, SK_TABBY, 0}, {1, 2, -5, 2, 5, 2, GINGER, P_LEFT, SK_TABBY, 0},
+    {0, 8, 4, 5, 5, 1, 62, 128, 190, 0, P_COLLAR, 0, 0},
+};
+#undef GINGER
+#define CREAM 226, 218, 200, 0
+#define KEEL 150, 142, 128, 0
+static const Part GOAT[] = {
+    {0, 13, 0, 9, 10, 14, CREAM, P_BODY, SK_WOOL, 0},
+    {0, 20, 9, 5, 7, 8, CREAM, P_HEAD, SK_FUR, SK_GOAT_FACE},
+    {0, 15, 11, 2, 4, 1, 176, 166, 148, 0, P_HEAD, SK_FUR, 0},      /* its beard */
+    {-2, 25, 7, 1, 5, 2, KEEL, P_HEAD, SK_BONE, 0}, {2, 25, 7, 1, 5, 2, KEEL, P_HEAD, SK_BONE, 0},
+    {-2, 27, 5, 1, 2, 3, KEEL, P_HEAD, SK_BONE, 0}, {2, 27, 5, 1, 2, 3, KEEL, P_HEAD, SK_BONE, 0},
+    {-3, 4, 5, 3, 8, 3, CREAM, P_LEFT, SK_SHEEP_LEG, 0}, {3, 4, 5, 3, 8, 3, CREAM, P_RIGHT, SK_SHEEP_LEG, 0},
+    {-3, 4, -5, 3, 8, 3, CREAM, P_RIGHT, SK_SHEEP_LEG, 0}, {3, 4, -5, 3, 8, 3, CREAM, P_LEFT, SK_SHEEP_LEG, 0},
+};
+#undef KEEL
+#undef CREAM
+#define INK 60, 88, 116, 0
+static const Part SQUID[] = {
+    {0, 12, 0, 9, 11, 9, INK, P_BODY, SK_FUR, SK_SQUID_FACE},
+    {0, 18, 0, 6, 2, 6, 74, 104, 134, 0, P_BODY, SK_FUR, 0},
+    {-3, 3, 3, 2, 8, 2, 78, 108, 136, 0, P_LEFT, SK_FUR, 0}, {3, 3, 3, 2, 8, 2, 78, 108, 136, 0, P_RIGHT, SK_FUR, 0},
+    {-3, 3, -3, 2, 8, 2, 78, 108, 136, 0, P_RIGHT, SK_FUR, 0}, {3, 3, -3, 2, 8, 2, 78, 108, 136, 0, P_LEFT, SK_FUR, 0},
+    {0, 2, 4, 2, 9, 2, INK, P_RIGHT, SK_FUR, 0}, {0, 2, -4, 2, 9, 2, INK, P_LEFT, SK_FUR, 0},
+};
+#undef INK
+#define DUSK 84, 70, 66, 0
+static const Part BAT[] = {
+    {0, 5, 0, 3, 5, 3, DUSK, P_BODY, SK_FUR, 0},
+    {0, 9, 1, 4, 4, 4, 98, 82, 76, 0, P_HEAD, SK_FUR, SK_BAT_FACE},
+    {-2, 12, 1, 2, 3, 1, 122, 92, 86, 0, P_EARS, 0, 0}, {2, 12, 1, 2, 3, 1, 122, 92, 86, 0, P_EARS, 0, 0},
+    {-5, 6, 0, 9, 6, 1, 62, 50, 50, 0, P_WING, SK_FUR, 0}, {5, 6, 0, 9, 6, 1, 62, 50, 50, 0, P_WING, SK_FUR, 0},
+};
+#undef DUSK
+/* the village's guard: plates of iron riveted over a stove, its fire showing in the chest */
+#define IRON 196, 192, 186, 0
+#define RUST 158, 138, 122, 0
+static const Part GUARD[] = {
+    {0, 26, 0, 16, 12, 10, IRON, P_BODY, SK_PLATES, 0},
+    {0, 17, 0, 9, 7, 7, RUST, P_BODY, SK_ROCK, 0},
+    {0, 26, 5, 6, 6, 1, 92, 78, 74, 0, P_BODY, 0, 0}, {0, 26, 6, 4, 4, 1, 255, 176, 72, 1, P_BODY, 0, 0},
+    {0, 36, 1, 8, 8, 8, IRON, P_HEAD, SK_ROCK, SK_GUARD_FACE},
+    {0, 40, 1, 10, 1, 10, RUST, P_HEAD, 0, 0},                      /* the brim of its hat */
+    {-11, 21, 0, 5, 23, 6, IRON, P_ARM_L, SK_ROCK, 0}, {11, 21, 0, 5, 23, 6, IRON, P_ARM_R, SK_ROCK, 0},
+    {-11, 10, 0, 6, 4, 7, RUST, P_ARM_L, 0, 0}, {11, 10, 0, 6, 4, 7, RUST, P_ARM_R, 0, 0},
+    {-4, 7, 0, 6, 14, 7, RUST, P_LEFT, SK_ROCK, 0}, {4, 7, 0, 6, 14, 7, RUST, P_RIGHT, SK_ROCK, 0},
+};
+#undef RUST
+#undef IRON
 static const Part HEART[] = {
     {-1, 0, 0, 2, 2, 1, 250, 120, 160, 1, P_HEART, 0, 0},
     {1, 0, 0, 2, 2, 1, 250, 120, 160, 1, P_HEART, 0, 0},
@@ -661,7 +1016,8 @@ static const Part HEART[] = {
 #define COUNT(a) ((int)(sizeof(a) / sizeof((a)[0])))
 static const struct { const Part *p; int n; } BUILT[A_KINDS] = {
     {TUMBLER, COUNT(TUMBLER)}, {SHELLBACK, COUNT(SHELLBACK)}, {GLOWMITE, COUNT(GLOWMITE)}, {FOLK, COUNT(FOLK)},
-    {COW, COUNT(COW)}, {PIG, COUNT(PIG)}, {SHEEP, COUNT(SHEEP)}, {CHICKEN, COUNT(CHICKEN)}};
+    {COW, COUNT(COW)}, {PIG, COUNT(PIG)}, {SHEEP, COUNT(SHEEP)}, {CHICKEN, COUNT(CHICKEN)},
+    {WOLF, COUNT(WOLF)}, {CAT, COUNT(CAT)}, {GOAT, COUNT(GOAT)}, {SQUID, COUNT(SQUID)}, {BAT, COUNT(BAT)}, {GUARD, COUNT(GUARD)}};
 
 static const struct { const Part *p; int n; } JOBS[FOLK_JOBS] = {
     {FARMER, COUNT(FARMER)}, {LIBRARIAN, COUNT(LIBRARIAN)}, {CLERIC, COUNT(CLERIC)}, {SMITH, COUNT(SMITH)},
@@ -676,20 +1032,25 @@ static fix hop_lift(const Animal *a)
     return fmul(a->hop_h, 4 * fmul(u, FIX_ONE - u));
 }
 
-int animals_boxes(const Animals *z, RBox *out, int max)
+int animals_boxes(const Animals *z, RBox *out, int max) { return animals_boxes_but(z, 0, out, max); }
+
+int animals_boxes_but(const Animals *z, unsigned skip, RBox *out, int max)
 {
     int n = 0;
     for (int i = 0; i < ANIMALS_MAX; i++) {
         const Animal *a = &z->a[i];
-        if (!a->alive)
+        if (!a->alive || a->realm != z->realm || (skip >> i & 1))
             continue;
+        /* the young: half as big, with a big head; the dying shrink away */
+        const fix whole = a->dying_ms ? FIX(a->dying_ms) / ANIMAL_DYING_MS : FIX_ONE;
+        const fix size = a->baby_ms ? whole / 2 : whole, head = a->baby_ms ? whole * 3 / 4 : whole;
         const Part *p = BUILT[a->kind].p;
         const int nb = BUILT[a->kind].n, job = (a->look & 7) % FOLK_JOBS;
         const int np = nb + (a->kind == A_FOLK ? JOBS[job].n : 0);
         const fix s = fsin(a->yaw), c = fcos(a->yaw);
         const fix hs = fsin(a->yaw + a->head), hc = fcos(a->yaw + a->head);
         /* all of these in 1/16 */
-        static const int8_t NECK[A_KINDS] = {2, 7, 6, 0, 8, 6, 7, 3};
+        static const int8_t NECK[A_KINDS] = {2, 7, 6, 0, 8, 6, 7, 3, 6, 4, 6, 0, 0, 0};
         const fix neck = FIX(NECK[a->kind]), hip = FIX(HIP[a->kind]);
         const fix swing = fmul(a->gait, fsin(a->stride)) * 3 / 2;
         const fix pick_l = fmul(a->gait, fcos(a->stride)), pick_r = -pick_l;   /* feet lifted */
@@ -712,8 +1073,30 @@ int animals_boxes(const Animals *z, RBox *out, int max)
             fix lx = FIX(q->x), ly = FIX(q->y) + lift, lz = FIX(q->z);
             fix ps = s, pc = c;
             int yaw = a->yaw, tilt = 0;
+            if (q->part == P_COLLAR && !a->kept)
+                continue;
+            if (a->sits && q->part != P_HEAD && q->part != P_EARS && q->part != P_HEART && q->z < 0) {
+                /* sitting: down on its haunches, the back legs along the ground */
+                const int leg = q->part == P_LEFT || q->part == P_RIGHT;
+                ly = leg ? FIX_ONE : ly - FIX(3) - FIX_ONE / 2, lz += leg ? FIX(2) : 0;
+                tilt = leg ? DEG(90) : q->part == P_BODY ? DEG(22) : 0;
+            }
             switch (q->part) {
+            case P_ARM_L: case P_ARM_R: {     /* from the shoulder: both up as it strikes */
+                const fix hang = FIX(31 - q->y);
+                tilt = a->bite_ms > 600 ? (int)(fsin((a->bite_ms - 600) * (ANGLE_STEPS / 2) / 400) * DEG(120) >> 16) : (q->part == P_ARM_L ? -legs : legs) / 2;
+                ly = FIX(31) - fmul(hang, fcos(tilt & ANGLE_MASK)), lz += fmul(hang, fsin(tilt & ANGLE_MASK));
+                break;
+            }
+            case P_WING: {
+                const int side = q->x < 0 ? -1 : 1, beat = DEG(6) + (int)(fsin(a->stride * 2) * DEG(36) >> 16);
+                lx = side * (FIX(1) + fcos(beat & ANGLE_MASK) * 9 / 2), lz = -fsin(beat & ANGLE_MASK) * 9 / 2;
+                yaw += side * beat;
+                break;
+            }
             case P_LEFT: case P_RIGHT: {
+                if (a->sits)
+                    break;
                 if (hip) {
                     tilt = q->part == P_LEFT ? legs : -legs;
                     if (tilt) {
@@ -768,6 +1151,19 @@ int animals_boxes(const Animals *z, RBox *out, int max)
                 b->r = c3[0], b->g = c3[1], b->b = c3[2];
             }
             b->group = (uint8_t)(i + 1), b->tilt = tilt & ANGLE_MASK, b->same = 0, b->tint = 0;
+            if (a->shorn_ms && b->skin == SK_WOOL) {           /* shorn: thinner, and bare */
+                b->skin = SK_FUR, b->r = 226, b->g = 196, b->b = 176;
+                b->hx -= FIX_ONE / 16, b->hy -= FIX_ONE / 16, b->hz -= FIX_ONE / 16;
+            }
+            if (size != FIX_ONE && q->part != P_HEART) {
+                const fix k = q->part == P_HEAD || q->part == P_EARS ? head : size;
+                const fix y0 = a->y + a->rise;
+                b->x = a->x + fmul(b->x - a->x, size), b->z = a->z + fmul(b->z - a->z, size);
+                b->y = y0 + fmul(b->y - y0, size) + (k - size) / 6;
+                b->hx = fmul(b->hx, k), b->hy = fmul(b->hy, k), b->hz = fmul(b->hz, k);
+            }
+            if (a->hit_ms || a->dying_ms)
+                b->tint = 120, b->tr = 255, b->tg = 40, b->tb = 30;
         }
     }
     return n;
@@ -780,7 +1176,7 @@ int animals_pick(const Animals *z, fix ox, fix oy, fix oz, fix dx, fix dy, fix d
     fix best_t = max_dist;
     for (int i = 0; i < ANIMALS_MAX; i++) {
         const Animal *a = &z->a[i];
-        if (!a->alive)
+        if (!a->alive || a->dying_ms || a->realm != z->realm)
             continue;
         /* a box round it, the same each way (it is small): the ray's slab test */
         const fix r = FIX_FRAC(HALF[a->kind], 16);

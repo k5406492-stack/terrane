@@ -1,0 +1,280 @@
+"""Make terrane_textures.tns, the texture pack file the game reads at its start, from a pack you
+have: a .zip or folder in the layout block games use (assets/*/textures/block, item), or a folder
+of 16 x 16 PNGs under this game's own names. Nothing is downloaded, and no pack comes with this
+game: whose pictures you use is up to you, and a file made from somebody's pack is for yourself,
+not for passing on.
+
+  py tools/make_textures.py PACK.zip            build/terrane_textures.tns from it
+  py tools/make_textures.py FOLDER --out F.tns  the same, to another file
+  py tools/make_textures.py --export FOLDER     the game's own pictures as PNGs: change some, and
+                                                make a pack of the folder
+  py tools/make_textures.py --show F.tns PNG    a sheet of what is in such a file
+
+Copy the file beside terrane.tns; delete it there and the game has its own pictures again. Pictures
+the pack doesn't have stay the game's own. Creatures and the chest keep theirs always (they are
+built differently). Needs Pillow."""
+import io, os, re, struct, sys, zipfile
+from PIL import Image
+
+HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+KEY = 0xF81F
+MAGIC = b"TERRANE PICS 1\n\0"
+BLOCK, SPRITE, ITEM = 0, 1, 2
+FOLDERS = {BLOCK: "blocks", SPRITE: "sprites", ITEM: "items"}
+GRASS, LEAF, PINE, BIRCH = (145, 189, 89), (119, 171, 47), (97, 153, 97), (128, 167, 85)
+DRY, RAIN, WATER = (191, 183, 85), (89, 201, 60), (63, 118, 228)
+
+# our name: what it is called in a pack (the first there is), and a colour if it is kept grey
+BLOCKS = {
+    "GRASS TOP": ("grass_block_top grass_top", GRASS), "GRASS SIDE": ("grass_block_side grass_side", None), "DIRT": ("dirt", None),
+    "STONE": ("stone", None), "SAND": ("sand", None), "LOG SIDE": ("oak_log log_oak", None), "LOG TOP": ("oak_log_top log_oak_top", None),
+    "LEAVES": ("oak_leaves leaves_oak", LEAF), "PLANKS": ("oak_planks planks_oak", None), "WATER": ("water_still", WATER),
+    "COAL ORE": ("coal_ore", None), "GRAVEL": ("gravel", None), "CLAY": ("clay", None), "SANDSTONE": ("sandstone sandstone_normal", None),
+    "SANDSTONE TOP": ("sandstone_top", None), "SNOW": ("snow", None), "SNOW SIDE": ("grass_block_snow grass_side_snowed", None), "ICE": ("ice", None),
+    "SLATE": ("deepslate", None), "COBBLE": ("cobblestone", None), "BRICKS": ("bricks brick", None), "MOSSY BRICKS": ("mossy_stone_bricks stonebrick_mossy", None),
+    "NEEDLES": ("spruce_leaves leaves_spruce", PINE), "IRON ORE": ("iron_ore", None), "COPPER ORE": ("copper_ore", None), "AMBER ORE": ("emerald_ore", None),
+    "CRYSTAL ORE": ("diamond_ore", None), "MUD": ("mud", None), "PEAT": ("podzol_top dirt_podzol_top", None), "DRY GRASS TOP": ("grass_block_top grass_top", DRY),
+    "RED SAND": ("red_sand", None), "PACKED SNOW": ("snow", None), "PACKED ICE": ("packed_ice ice_packed", None), "CHALK": ("calcite", None),
+    "RED ROCK": ("red_terracotta hardened_clay_stained_red", None), "OCHRE ROCK": ("orange_terracotta hardened_clay_stained_orange", None),
+    "CREAM ROCK": ("white_terracotta hardened_clay_stained_white", None), "BASALT SIDE": ("basalt_side", None), "BASALT TOP": ("basalt_top", None),
+    "MARBLE": ("polished_diorite stone_diorite_smooth", None), "PALE LOG SIDE": ("birch_log log_birch", None), "PALE LOG TOP": ("birch_log_top log_birch_top", None),
+    "PALE LEAVES": ("birch_leaves leaves_birch", BIRCH), "SAVANNA LOG SIDE": ("acacia_log log_acacia", None), "SAVANNA LOG TOP": ("acacia_log_top log_acacia_top", None),
+    "SAVANNA LEAVES": ("acacia_leaves leaves_acacia", DRY), "RAIN LOG SIDE": ("jungle_log log_jungle", None), "RAIN LOG TOP": ("jungle_log_top log_jungle_top", None),
+    "RAIN LEAVES": ("jungle_leaves leaves_jungle", RAIN), "THORN SIDE": ("cactus_side", None), "THORN TOP": ("cactus_top", None), "GLASS": ("glass", None),
+    "GLOW MOSS": ("warped_nylium", None), "GLOW MOSS SIDE": ("warped_nylium_side", None), "STALK SIDE": ("warped_stem", None), "STALK TOP": ("warped_stem_top", None),
+    "CAP TOP": ("warped_wart_block", None), "BONE SIDE": ("bone_block_side", None), "BONE TOP": ("bone_block_top", None),
+    "RUIN BRICKS": ("cracked_stone_bricks stonebrick_cracked", None), "PATH TOP": ("dirt_path_top grass_path_top", None), "HAY SIDE": ("hay_block_side", None),
+    "HAY TOP": ("hay_block_top", None), "DARK PLANKS": ("dark_oak_planks planks_big_oak", None), "SAVANNA PLANKS": ("acacia_planks planks_acacia", None),
+    "DOOR": ("oak_door_bottom door_wood_lower", None), "DOOR TOP": ("oak_door_top door_wood_upper", None), "BOOKSHELF": ("bookshelf", None),
+    "WORKBENCH TOP": ("crafting_table_top", None), "WORKBENCH SIDE": ("crafting_table_side", None), "FURNACE": ("furnace_front furnace_front_off", None),
+    "FURNACE LIT": ("furnace_front_on", None), "SOIL": ("farmland farmland_dry", None), "WET SOIL": ("farmland_moist farmland_wet", None),
+    "WOOL": ("white_wool wool_colored_white", None), "RUNE TOP": ("enchanting_table_top", None), "RUNE SIDE": ("enchanting_table_side", None),
+    "OBSIDIAN": ("obsidian", None), "SPARK ORE": ("redstone_ore", None), "SPARK BLOCK": ("redstone_block", None), "LAMP": ("redstone_lamp redstone_lamp_off", None),
+    "LAMP LIT": ("redstone_lamp_on", None), "KEG SIDE": ("tnt_side", None), "KEG TOP": ("tnt_top", None), "GOLD ORE": ("gold_ore", None),
+    "PALE PLANKS": ("birch_planks planks_birch", None), "RAIN PLANKS": ("jungle_planks planks_jungle", None), "IRON BLOCK": ("iron_block", None),
+    "GOLD BLOCK": ("gold_block", None), "COAL BLOCK": ("coal_block", None), "CRYSTAL BLOCK": ("diamond_block", None), "EMBER ROCK": ("netherrack", None),
+    "EMBER BRICKS": ("nether_bricks nether_brick", None), "GLOWROCK": ("glowstone", None), "LAVA": ("lava_still", None), "ASH SAND": ("soul_sand", None),
+    "QUARTZ ORE": ("nether_quartz_ore quartz_ore", None), "QUARTZ": ("quartz_block_side", None), "BLOSSOM LEAVES": ("cherry_leaves", None),
+    "DARK LEAVES": ("dark_oak_leaves leaves_big_oak", LEAF), "DARK LOG SIDE": ("dark_oak_log log_big_oak", None), "DARK LOG TOP": ("dark_oak_log_top log_big_oak_top", None),
+    "PUMPKIN SIDE": ("pumpkin_side", None), "PUMPKIN TOP": ("pumpkin_top", None), "JACK": ("jack_o_lantern pumpkin_face_on", None),
+    "MELON SIDE": ("melon_side", None), "MELON TOP": ("melon_top", None), "TOAD CAP": ("red_mushroom_block mushroom_block_skin_red", None),
+    "TOAD STEM": ("mushroom_stem mushroom_block_skin_stem", None), "MOULD TOP": ("mycelium_top", None), "MOULD SIDE": ("mycelium_side", None),
+    "RED WOOL": ("red_wool wool_colored_red", None), "BLUE WOOL": ("blue_wool wool_colored_blue", None), "YELLOW WOOL": ("yellow_wool wool_colored_yellow", None),
+    "GREEN WOOL": ("green_wool wool_colored_green", None), "BLACK WOOL": ("black_wool wool_colored_black", None), "EMBER MOSS": ("crimson_nylium", None),
+    "EMBER MOSS SIDE": ("crimson_nylium_side", None), "EMBER STALK": ("crimson_stem", None), "EMBER CAP": ("nether_wart_block", None),
+    "POLISHED": ("polished_andesite stone_andesite_smooth", None), "PISTON SIDE": ("piston_side", None), "PISTON FACE": ("piston_top piston_top_normal", None),
+    "STICKY FACE": ("piston_top_sticky", None),
+}
+SPRITES = {
+    "TORCH": ("torch torch_on", None), "LADDER": ("ladder", None), "WHEAT_0": ("wheat_stage1 wheat_stage_1", None), "WHEAT_1": ("wheat_stage4 wheat_stage_4", None),
+    "WHEAT_2": ("wheat_stage7 wheat_stage_7", None), "SAPLING_BROAD": ("oak_sapling sapling_oak", None), "SAPLING_PINE": ("spruce_sapling sapling_spruce", None),
+    "SAPLING_PALE": ("birch_sapling sapling_birch", None), "SAPLING_SAVANNA": ("acacia_sapling sapling_acacia", None), "SAPLING_RAIN": ("jungle_sapling sapling_jungle", None),
+    "SAPLING_BLOSSOM": ("cherry_sapling", None), "SAPLING_DARK": ("dark_oak_sapling sapling_roofed_oak", None), "FLOWER_RED": ("poppy flower_rose", None),
+    "FLOWER_YELLOW": ("dandelion flower_dandelion", None), "TUFT": ("short_grass grass tallgrass", GRASS), "TOAD_BROWN": ("brown_mushroom mushroom_brown", None),
+    "TOAD_RED": ("red_mushroom mushroom_red", None), "DEAD_BUSH": ("dead_bush deadbush", None), "PORTAL": ("nether_portal portal", None),
+    "SPARK_TORCH": ("redstone_torch redstone_torch_on", None), "SPARK_TORCH_OFF": ("redstone_torch_off", None),
+}
+ITEMS = {
+    "STICK": "stick", "COAL": "coal", "AMBER": "emerald", "IRON": "iron_ingot", "COPPER": "copper_ingot", "CRYSTAL": "diamond", "UMBRITE": "netherite_ingot",
+    "SEEDS": "wheat_seeds seeds_wheat", "RAW IRON": "raw_iron", "RAW COPPER": "raw_copper", "RAW BEEF": "beef beef_raw", "STEAK": "cooked_beef beef_cooked",
+    "RAW PORK": "porkchop porkchop_raw", "COOKED PORK": "cooked_porkchop porkchop_cooked", "RAW MUTTON": "mutton mutton_raw", "COOKED MUTTON": "cooked_mutton mutton_cooked",
+    "RAW CHICKEN": "chicken chicken_raw", "COOKED CHICKEN": "cooked_chicken chicken_cooked", "BREAD": "bread", "BERRIES": "sweet_berries", "LEATHER": "leather",
+    "FEATHER": "feather", "STRING": "string", "SHEARS": "shears", "BOW": "bow bow_standby", "ARROW": "arrow", "DEEP HORN": "goat_horn",
+    "SPARK DUST": "redstone redstone_dust", "REPEATER": "repeater", "GOLD": "gold_ingot", "RAW GOLD": "raw_gold", "QUARTZ": "quartz", "BUCKET": "bucket bucket_empty",
+    "WATER BUCKET": "water_bucket bucket_water", "LAVA BUCKET": "lava_bucket bucket_lava", "MILK BUCKET": "milk_bucket bucket_milk", "FLINT AND STEEL": "flint_and_steel",
+    "BLAST POWDER": "gunpowder", "SLIMEBALL": "slime_ball slimeball", "BONES": "bone", "EMBER ROD": "blaze_rod", "TOADSTOOL STEW": "mushroom_stew", "APPLE": "apple",
+    "GOLDEN APPLE": "golden_apple apple_golden", "PUMPKIN PIE": "pumpkin_pie", "MELON SLICE": "melon_slice melon", "BED": "red_bed bed", "DOOR": "oak_door door_wood",
+}
+for ours, theirs in (("WOOD", "wooden wood"), ("STONE", "stone"), ("IRON", "iron"), ("UMBRITE", "netherite diamond")):
+    for tool, name in (("PICK", "pickaxe"), ("AXE", "axe"), ("SPADE", "shovel"), ("SWORD", "sword"), ("HOE", "hoe")):
+        ITEMS[ours + " " + tool] = " ".join(t + "_" + name for t in theirs.split())
+for ours, theirs in (("LEATHER", "leather"), ("COPPER", "copper chainmail"), ("IRON", "iron"), ("UMBRITE", "netherite diamond")):
+    for part, name in (("HELMET", "helmet"), ("COAT", "chestplate"), ("LEGGINGS", "leggings"), ("BOOTS", "boots")):
+        ITEMS[ours + " " + part] = " ".join(t + "_" + name for t in theirs.split())
+# things shown by a block's picture
+FLAT = {"TORCH": "TORCH", "LADDER": "LADDER", "SAPLING": "SAPLING_BROAD", "PINE SAPLING": "SAPLING_PINE", "PALE SAPLING": "SAPLING_PALE",
+        "SAVANNA SAPLING": "SAPLING_SAVANNA", "RAINFOREST SAPLING": "SAPLING_RAIN", "BLOSSOM SAPLING": "SAPLING_BLOSSOM", "DARK SAPLING": "SAPLING_DARK",
+        "RED FLOWER": "FLOWER_RED", "YELLOW FLOWER": "FLOWER_YELLOW", "GRASS TUFT": "TUFT", "BROWN TOADSTOOL": "TOAD_BROWN", "RED TOADSTOOL": "TOAD_RED",
+        "DEAD BUSH": "DEAD_BUSH", "SPARK TORCH": "SPARK_TORCH"}
+
+
+def ours():
+    """(kind, name) -> 256 numbers: the game's own pictures, out of its source."""
+    def numbers(path, array):
+        text = open(os.path.join(HERE, "src", path), encoding="utf-8").read()
+        body = text[text.index(array) + len(array):]
+        body = body[body.index("= {") + 3:]
+        return [int(v, 16) for v in re.findall(r"0x([0-9A-Fa-f]{4})\b", body[:body.index("};")])]
+
+    def names(path, array):
+        text = open(os.path.join(HERE, "src", path), encoding="utf-8").read()
+        body = text[text.index(array):]
+        return re.findall(r'"([^"]*)"', body[:body.index("};")])
+    out = {}
+    for kind, path, pix, namep, narr in ((BLOCK, "assets.h", "uint16_t TEX_PIXELS[TEX_COUNT][TEX_SIZE * TEX_SIZE] ", "assets.h", "*const TEX_NAMES[TEX_COUNT] = {"),
+                                         (SPRITE, "sprites.c", "uint16_t SPRITE_PIXELS[SPRITES][256] ", "sprites.c", "*const SPRITE_NAMES[SPRITES] = {"),
+                                         (ITEM, "icons.c", "uint16_t ICON_PIXELS[ICON_PICTURES][256] ", "items.c", "*const NAMES[ICON_COUNT] = {")):
+        n, v = names(namep, narr), numbers(path, pix)
+        if kind == ITEM:
+            n.append("DOOR")
+        assert len(v) == 256 * len(n), (path, len(v), len(n))
+        for i, name in enumerate(n):
+            out[kind, name] = v[256 * i:256 * i + 256]
+    return out
+
+
+def picture(v):
+    im = Image.new("RGBA", (16, 16))
+    im.putdata([(0, 0, 0, 0) if p == KEY else ((p >> 11) * 255 // 31, (p >> 5 & 63) * 255 // 63, (p & 31) * 255 // 31, 255) for p in v])
+    return im
+
+
+class Pack:
+    def __init__(self, path):
+        self.files = {}
+        if os.path.isdir(path):
+            for root, _, files in os.walk(path):
+                for f in files:
+                    if f.lower().endswith(".png"):
+                        full = os.path.join(root, f)
+                        self.files[os.path.relpath(full, path).replace("\\", "/").lower()] = lambda full=full: open(full, "rb").read()
+        else:
+            z = zipfile.ZipFile(path)
+            for i in z.infolist():
+                if i.filename.lower().endswith(".png") and i.file_size < 32 << 20:
+                    self.files[i.filename.lower()] = lambda i=i: z.read(i)
+        self.by_name = {}
+        for f in sorted(self.files):
+            m = re.search(r"(?:^|/)textures/(blocks?|items?)/([^/]+)\.png$", f)
+            if m:
+                self.by_name.setdefault((m[1][0], m[2]), f)
+
+    def open(self, f):
+        """16 x 16: the first frame of a moving one, made smaller by averaging or bigger by repeating."""
+        im = Image.open(io.BytesIO(self.files[f]()))
+        if im.width > 4096 or im.height > 65536:
+            raise ValueError("too big")
+        im = im.convert("RGBA")
+        side = min(im.width, im.height)
+        im = im.crop((0, 0, side, side))
+        if side != 16:
+            hard = im.getchannel("A").resize((16, 16), Image.BOX)
+            flat = im.convert("RGBa").resize((16, 16), Image.BOX if side > 16 else Image.NEAREST).convert("RGBA")
+            flat.putalpha(hard)
+            im = flat
+        return im
+
+    def own(self, kind, name):
+        return self.files.get(FOLDERS[kind] + "/" + name.lower() + ".png") and self.open(FOLDERS[kind] + "/" + name.lower() + ".png")
+
+    def find(self, where, names):
+        for n in names.split():
+            f = self.by_name.get((where, n))
+            if f:
+                return self.open(f)
+        return None
+
+
+def dots(im):
+    b = im.tobytes()
+    return [tuple(b[i:i + 4]) for i in range(0, len(b), 4)]
+
+
+def grey(im):
+    px = [p for p in dots(im) if p[3] > 127]
+    return bool(px) and sum(max(p[:3]) - min(p[:3]) for p in px) / len(px) < 12
+
+
+def tinted(im, c):
+    if not c or not grey(im):                   # (some packs colour theirs already)
+        return im
+    r, g, b, a = im.split()
+    return Image.merge("RGBA", [ch.point(lambda v, k=k: v * k // 255) for ch, k in zip((r, g, b), c)] + [a])
+
+
+def numbers(im, solid):
+    px = dots(im)
+    if solid:                                   # a block's: what is see-through is dark inside
+        seen = [p for p in px if p[3] > 127] or [(0, 0, 0, 255)]
+        dark = tuple(sum(p[k] for p in seen) * 45 // 100 // len(seen) for k in range(3))
+        px = [tuple((p[k] * p[3] + dark[k] * (255 - p[3])) // 255 for k in range(3)) + (255,) for p in px]
+    out = []
+    for r, g, b, a in px:
+        v = (r * 31 + 127) // 255 << 11 | (g * 63 + 127) // 255 << 5 | (b * 31 + 127) // 255
+        out.append(KEY if a < 128 else v if v != KEY else KEY - 1)
+    return out
+
+
+def make(pack):
+    """[(kind, name, numbers)] of what the pack has."""
+    game, out, sprites = ours(), [], {}
+    for (kind, name) in game:
+        im = pack.own(kind, name)
+        if im is None and kind == BLOCK and name in BLOCKS:
+            im = pack.find("b", BLOCKS[name][0])
+            im = im and tinted(im, BLOCKS[name][1])
+            if im and name == "GRASS SIDE":
+                over = pack.find("b", "grass_block_side_overlay grass_side_overlay")
+                if over:
+                    im = Image.alpha_composite(im, tinted(over, GRASS))
+            if im and name == "WATER":
+                im.putalpha(255)
+        elif im is None and kind == SPRITE and name in SPRITES:
+            im = pack.find("b", SPRITES[name][0])
+            im = im and tinted(im, SPRITES[name][1])
+            if im and name == "PORTAL":
+                im.putalpha(255)
+        elif im is None and kind == ITEM:
+            im = pack.find("i", ITEMS[name]) if name in ITEMS else sprites.get(FLAT.get(name))
+        if im:
+            if kind == SPRITE:
+                sprites[name] = im
+            out.append((kind, name, numbers(im, kind == BLOCK)))
+    return out
+
+
+def as_file(pics):
+    body = b"".join(struct.pack("<B31s256H", kind, name.encode("ascii"), *v) for kind, name, v in pics)
+    h = 2166136261
+    for c in body:
+        h = (h ^ c) * 16777619 & 0xFFFFFFFF
+    return MAGIC + struct.pack("<II", len(pics), h) + body
+
+
+def read(data):
+    n, _ = struct.unpack("<II", data[16:24])
+    for i in range(n):
+        p = struct.unpack_from("<B31s256H", data, 24 + i * 544)
+        yield p[0], p[1].rstrip(b"\0").decode(), p[2:]
+
+
+def main():
+    a = sys.argv[1:]
+    if a[:1] == ["--export"] and len(a) == 2:
+        for (kind, name), v in ours().items():
+            os.makedirs(os.path.join(a[1], FOLDERS[kind]), exist_ok=True)
+            picture(v).save(os.path.join(a[1], FOLDERS[kind], name + ".png"))
+        print(f"the game's own pictures are in {a[1]}")
+    elif a[:1] == ["--show"] and len(a) == 3:
+        pics = list(read(open(a[1], "rb").read()))
+        sheet = Image.new("RGB", (20 * 36, (len(pics) + 19) // 20 * 36), (90, 90, 90))
+        for i, (_, _, v) in enumerate(pics):
+            im = picture(v).resize((32, 32), Image.NEAREST)
+            sheet.paste(im, (i % 20 * 36 + 2, i // 20 * 36 + 2), im)
+        sheet.save(a[2])
+    elif a and not a[0].startswith("-"):
+        to = a[a.index("--out") + 1] if "--out" in a else os.path.join(HERE, "build", "terrane_textures.tns")
+        pics = make(Pack(a[0]))
+        if not pics:
+            sys.exit("no picture in there that the game knows")
+        with open(to, "wb") as f:
+            f.write(as_file(pics))
+        count = [sum(p[0] == k for p in pics) for k in range(3)]
+        print(f"{to}: {count[0]} blocks', {count[1]} plants' and small things', {count[2]} items' pictures "
+              f"of {len(ours())}; the rest stay the game's own")
+    else:
+        sys.exit(__doc__)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,7 +1,7 @@
 #include "items.h"
 #include <string.h>
 
-_Static_assert(B_COUNT <= ITEM_FIRST, "blocks and items would share numbers");
+_Static_assert(B_HELD <= ITEM_FIRST && (int)B_COUNT <= (int)B_SHAPED, "blocks and items would share numbers");
 
 static const char *const NAMES[ICON_COUNT] = {
     "STICK", "COAL", "AMBER", "IRON", "COPPER", "CRYSTAL",
@@ -9,18 +9,38 @@ static const char *const NAMES[ICON_COUNT] = {
     "WOOD AXE", "STONE AXE", "IRON AXE", "UMBRITE AXE",
     "WOOD SPADE", "STONE SPADE", "IRON SPADE", "UMBRITE SPADE",
     "WOOD SWORD", "STONE SWORD", "IRON SWORD", "UMBRITE SWORD",
+    "TORCH", "LADDER", "BED", "FENCE",
+    "PLANK SLAB", "COBBLE SLAB", "BRICK SLAB", "PLANK STAIRS", "COBBLE STAIRS", "BRICK STAIRS",
+    "SAPLING", "PINE SAPLING", "PALE SAPLING", "SAVANNA SAPLING", "RAINFOREST SAPLING", "SEEDS",
+    "RAW IRON", "RAW COPPER", "RAW BEEF", "STEAK", "RAW PORK", "COOKED PORK", "RAW MUTTON", "COOKED MUTTON",
+    "RAW CHICKEN", "COOKED CHICKEN", "BREAD", "BERRIES", "LEATHER", "FEATHER", "STRING", "SHEARS", "BOW", "ARROW",
+    "WOOD HOE", "STONE HOE", "IRON HOE", "UMBRITE HOE",
+    "LEATHER HELMET", "LEATHER COAT", "LEATHER LEGGINGS", "LEATHER BOOTS",
+    "COPPER HELMET", "COPPER COAT", "COPPER LEGGINGS", "COPPER BOOTS",
+    "IRON HELMET", "IRON COAT", "IRON LEGGINGS", "IRON BOOTS",
+    "UMBRITE HELMET", "UMBRITE COAT", "UMBRITE LEGGINGS", "UMBRITE BOOTS",
+    "DEEP HORN", "HOLLOW CROWN",
+    "SPARK DUST", "LEVER", "BUTTON", "PLATE", "SPARK TORCH", "REPEATER", "PISTON", "STICKY PISTON",
+    "GOLD", "RAW GOLD", "QUARTZ", "BUCKET", "WATER BUCKET", "LAVA BUCKET", "MILK BUCKET", "FLINT AND STEEL", "BLAST POWDER",
+    "SLIMEBALL", "BONES", "EMBER ROD",
+    "RED FLOWER", "YELLOW FLOWER", "GRASS TUFT", "BROWN TOADSTOOL", "RED TOADSTOOL", "DEAD BUSH",
+    "BLOSSOM SAPLING", "DARK SAPLING",
+    "TOADSTOOL STEW", "APPLE", "GOLDEN APPLE", "PUMPKIN PIE", "MELON SLICE",
 };
+_Static_assert((int)I_END < (int)RG_ANY_LOG, "items and groups would share numbers");
+_Static_assert(sizeof(Slot) == 6, "a slot has padding (slots are compared as bytes)");
 
 int item_valid(int i)
 {
-    return (item_is_block(i) && !block_liquid((uint8_t)i) && i != B_DOOR_TOP) || (i >= ITEM_FIRST && i < I_END);
+    return (i > B_AIR && i < B_HELD && !block_liquid((uint8_t)i) && i != B_DOOR_TOP && i != B_FURNACE_LIT &&
+            i != B_SOIL && i != B_WET_SOIL) || (i >= ITEM_FIRST && i < I_END);
 }
 
 const char *item_name(int i)
 {
     if (item_is_block(i))
-        return BLOCK_NAMES[i];
-    if (i >= ITEM_FIRST && i < I_END)
+        return BLOCK_NAMES[item_cube(i)];
+    if (i >= ITEM_FIRST && i < I_CUBES)
         return NAMES[i - ITEM_FIRST];
     return "";
 }
@@ -31,63 +51,292 @@ int item_tool(int item, int *level)
         *level = (item - I_WOOD_AXE) % 4 + 1;
         return item < I_WOOD_SPADE ? TOOL_AXE : item < I_WOOD_SWORD ? TOOL_SPADE : TOOL_SWORD;
     }
+    if (item >= I_WOOD_HOE && item <= I_UMBRITE_HOE) {
+        *level = item - I_WOOD_HOE + 1;
+        return TOOL_HOE;
+    }
     *level = item_pick(item);
     return *level ? TOOL_PICK : TOOL_NONE;
 }
 
 int item_blow(int item)
 {
-    static const uint8_t POINTS[][5] = {{1, 1, 1, 1, 1}, {1, 2, 3, 4, 5}, {1, 3, 4, 5, 7}, {1, 2, 2, 3, 4}, {1, 4, 5, 7, 9}};
+    static const uint8_t POINTS[][5] = {{1, 1, 1, 1, 1}, {1, 2, 3, 4, 5}, {1, 7, 9, 9, 9}, {1, 3, 4, 5, 6}, {1, 4, 5, 6, 7},
+                                         {1, 1, 1, 1, 1}};
     int level;
     const int tool = item_tool(item, &level);
     return POINTS[tool][level];
 }
 
+int item_blow_ms(int item)
+{
+    static const uint16_t MS[][5] = {{500, 0, 0, 0, 0}, {0, 833, 833, 833, 833}, {0, 1250, 1250, 1111, 1000}, {0, 1000, 1000, 1000, 1000},
+                                     {0, 625, 625, 625, 625}, {0, 1000, 500, 500, 500}};
+    int level;
+    const int tool = item_tool(item, &level);
+    return MS[tool][level];
+}
+
 int item_stack(int i)
 {
+    return i == I_BUCKET ? 16 : item_life(i) || item_leaves(i) || i == I_BED || i == I_HORN || i == I_CROWN || i == I_STEW ? 1 : STACK_MAX;
+}
+
+int item_leaves(int i) { return i >= I_WATER_BUCKET && i <= I_MILK_BUCKET ? I_BUCKET : 0; }
+
+int item_shape(int i)
+{
+    return i == I_TORCH ? S_TORCH : i == I_LADDER ? S_LADDER : i == I_BED ? S_BED : i == I_FENCE ? S_FENCE
+         : i == B_DOOR ? S_DOOR : i == I_SEEDS ? S_WHEAT
+         : i >= I_SLAB && i < I_STAIRS ? S_SLAB + i - I_SLAB
+         : i >= I_STAIRS && i < I_SAPLING ? S_STAIRS + 4 * (i - I_STAIRS)
+         : i >= I_SAPLING && i < I_SEEDS ? S_SAPLING + i - I_SAPLING
+         : i == I_BLOSSOM_SAPLING ? S_SAPLING + SAP_BLOSSOM : i == I_DARK_SAPLING ? S_SAPLING + SAP_DARK
+         : i >= I_PLANT && i < I_PLANT + PLANTS ? S_PLANT + i - I_PLANT
+         : i == I_SPARK_DUST ? S_WIRE : i == I_LEVER ? S_LEVER : i == I_BUTTON ? S_BUTTON : i == I_PLATE ? S_PLATE
+         : i == I_SPARK_TORCH ? S_SPARK_TORCH : i == I_REPEATER ? S_REPEATER : i == I_PISTON ? S_PISTON
+         : i == I_STICKY_PISTON ? S_PISTON + 10 : 0;
+}
+
+int item_food(int i)
+{
+    switch (i) {
+    case I_BEEF: case I_PORK: return 3;
+    case I_MUTTON: case I_CHICKEN: case I_BERRIES: return 2;
+    case I_COOKED_BEEF: case I_COOKED_PORK: return 8;
+    case I_COOKED_MUTTON: case I_COOKED_CHICKEN: return 6;
+    case I_BREAD: return 5;
+    case I_STEW: return 6;
+    case I_APPLE: case I_GOLD_APPLE: return 4;
+    case I_PIE: return 8;
+    case I_MELON_SLICE: return 2;
+    default: return 0;
+    }
+}
+
+int item_sates(int i)
+{
+    switch (i) {
+    case I_BEEF: case I_PORK: return 1800;
+    case I_MUTTON: case I_CHICKEN: return 1200;
+    case I_BERRIES: return 400;
+    case I_COOKED_BEEF: case I_COOKED_PORK: return 12800;
+    case I_COOKED_MUTTON: return 9600;
+    case I_COOKED_CHICKEN: return 7200;
+    case I_BREAD: return 6000;
+    case I_STEW: return 7200;
+    case I_APPLE: return 2400;
+    case I_GOLD_APPLE: return 9600;
+    case I_PIE: return 4800;
+    case I_MELON_SLICE: return 1200;
+    default: return 0;
+    }
+}
+
+int item_worn(int i) { return i == I_CROWN ? 1 : i >= I_ARMOUR && i < I_ARMOUR + 16 ? (i - I_ARMOUR) % 4 + 1 : 0; }
+
+int item_armour(int i)
+{
+    static const uint8_t POINTS[16] = {1, 3, 2, 1, 2, 4, 3, 1, 2, 6, 5, 2, 3, 8, 6, 3};
+    return i == I_CROWN ? 4 : item_worn(i) ? POINTS[i - I_ARMOUR] : 0;
+}
+
+int item_life(int i)
+{
+    static const uint16_t TOOLS[5] = {0, 59, 131, 250, 1561};
+    static const uint8_t WORN[4] = {11, 16, 15, 13}, OF[4] = {5, 11, 15, 33};
     int level;
-    return item_tool(i, &level) ? 1 : STACK_MAX;
+    if (item_tool(i, &level))
+        return TOOLS[level];
+    if (item_worn(i) && i != I_CROWN)          /* (the crown lasts for ever) */
+        return WORN[(i - I_ARMOUR) % 4] * OF[(i - I_ARMOUR) / 4];
+    return i == I_SHEARS ? 238 : i == I_BOW ? 384 : i == I_LIGHTER ? 64 : 0;
+}
+
+int item_smelted(int i)
+{
+    switch (i) {
+    case I_RAW_IRON: return I_IRON;
+    case I_RAW_COPPER: return I_COPPER;
+    case I_BEEF: case I_PORK: case I_MUTTON: case I_CHICKEN: return i + 1;
+    case B_SAND: case B_RED_SAND: return B_GLASS;
+    case B_COBBLE: return B_STONE;
+    case B_CLAY: return B_CLAY_TILES;
+    case B_STONE: return ITEM_OF(B_POLISHED);
+    case B_EMBER_ROCK: return B_EMBER_BRICKS;
+    case I_RAW_GOLD: return I_GOLD;
+    case ITEM_OF(B_DARK_LOG):
+    case B_LOG: case B_PALE_LOG: case B_SAVANNA_LOG: case B_RAIN_LOG: return I_COAL;    /* charcoal */
+    default: return 0;
+    }
+}
+
+int item_burns(int i)
+{
+    switch (i) {
+    case I_COAL: return 80000;
+    case ITEM_OF(B_COAL_BLOCK): return 800000;
+    case I_LAVA_BUCKET: return 1000000;
+    case I_EMBER_ROD: return 120000;
+    case ITEM_OF(B_DARK_LOG): case B_PALE_PLANKS: case B_RAIN_PLANKS:
+    case B_LOG: case B_PALE_LOG: case B_SAVANNA_LOG: case B_RAIN_LOG: case B_PLANKS: case B_DARK_PLANKS:
+    case B_SAVANNA_PLANKS: case B_CHEST: case B_WORKBENCH: case B_BOOKSHELF: case I_STAIRS: case I_FENCE: case I_LADDER: return 15000;
+    case I_SLAB: return 7500;
+    case I_STICK: case I_SAPLING: case I_PINE_SAPLING: case I_PALE_SAPLING: case I_SAVANNA_SAPLING:
+    case I_RAIN_SAPLING: case I_BLOSSOM_SAPLING: case I_DARK_SAPLING: case I_PLANT + PLANT_DEAD: return 5000;
+    default: return 0;
+    }
+}
+
+int enchant_fits(int item, int kind)
+{
+    int level;
+    const int tool = item_tool(item, &level), dig = tool == TOOL_PICK || tool == TOOL_AXE || tool == TOOL_SPADE;
+    switch (kind) {
+    case E_SWIFT: return dig;
+    case E_LASTING: return item_life(item) > 0;
+    case E_PLENTY: return tool == TOOL_PICK || tool == TOOL_SWORD;
+    case E_KEEN: return tool == TOOL_SWORD || tool == TOOL_AXE || item == I_BOW;
+    case E_WARDING: return item_worn(item) != 0;
+    case E_FORCE: return tool == TOOL_SWORD || item == I_BOW;
+    default: return 0;
+    }
+}
+
+int enchant_valid(int item, uint8_t e)
+{
+    return !e || ((e & 3) && enchant_fits(item, e >> 2));
+}
+
+const char *enchant_name(uint8_t e)
+{
+    static const char *const N[ENCHANTS][3] = {
+        {"", "", ""}, {"SWIFT I", "SWIFT II", "SWIFT III"}, {"LASTING I", "LASTING II", "LASTING III"},
+        {"PLENTY I", "PLENTY II", "PLENTY III"}, {"KEEN I", "KEEN II", "KEEN III"},
+        {"WARDING I", "WARDING II", "WARDING III"}, {"FORCE I", "FORCE II", "FORCE III"}};
+    return e >> 2 < ENCHANTS && (e & 3) ? N[e >> 2][(e & 3) - 1] : "";
+}
+
+int xp_for(int l)
+{
+    return l <= 16 ? l * (l + 6) : l <= 31 ? (5 * l * l - 81 * l + 720) / 2 : (9 * l * l - 325 * l + 4440) / 2;
+}
+
+int xp_level(int xp, int *into, int *of)
+{
+    int l = 0;
+    while (xp_for(l + 1) <= xp)
+        l++;
+    *into = xp - xp_for(l), *of = xp_for(l + 1) - xp_for(l);
+    return l;
+}
+
+int slot_wear(Slot *s, int by, uint32_t rnd)
+{
+    const int life = s->count ? item_life(s->item) : 0;
+    if (!life || rnd % (uint32_t)(1 + enchant_level(s->enchant, E_LASTING)))
+        return 0;
+    if (s->wear + by < life) {
+        s->wear = (uint16_t)(s->wear + by);
+        return 0;
+    }
+    memset(s, 0, sizeof *s);
+    return 1;
+}
+
+/* the shaped ones of 2.0, and saplings */
+static int drop_small(int block, int x, int y, int z)
+{
+    const uint8_t b = (uint8_t)block;
+    if (shape_plant(b)) {
+        if (b == S_PLANT + PLANT_TUFT)               /* now and then the seeds in it */
+            return ((uint32_t)x * 73856093u ^ (uint32_t)y * 19349663u ^ (uint32_t)z * 83492791u) >> 7 & 3 ? 0 : I_SEEDS;
+        return b == S_PLANT + PLANT_DEAD ? I_STICK : I_PLANT + b - S_PLANT;
+    }
+    return shape_sapling(b) ? (b - S_SAPLING >= SAP_BLOSSOM ? I_BLOSSOM_SAPLING + b - S_SAPLING - SAP_BLOSSOM : I_SAPLING + b - S_SAPLING)
+         : shape_wire(b) ? I_SPARK_DUST : shape_lever(b) ? I_LEVER : shape_button(b) ? I_BUTTON : shape_plate(b) ? I_PLATE
+         : shape_spark_torch(b) ? I_SPARK_TORCH : shape_repeater(b) ? I_REPEATER
+         : shape_piston(b) ? piston_sticky(b) ? I_STICKY_PISTON : I_PISTON : 0;
 }
 
 int item_drop(int block, int x, int y, int z)
 {
     switch (block) {
-    case B_AIR: case B_WATER: case B_GLOWWATER: return 0;
+    case B_AIR: case B_WATER: case B_GLOWWATER: case B_LAVA: return 0;
+    case B_SPARK_ORE: return I_SPARK_DUST;
+    case B_GOLD_ORE: return I_RAW_GOLD;
+    case B_QUARTZ_ORE: return I_QUARTZ;
+    case B_LAMP_LIT: return B_LAMP;
+    case B_MELON: return I_MELON_SLICE;
+    case B_MOULD: return B_DIRT;
+    case B_EMBER_MOSS: return B_EMBER_ROCK;
+    case B_TOAD_CAP: return I_PLANT + ((x ^ z ^ y) & 1 ? PLANT_TOAD_RED : PLANT_TOAD_BROWN);
     case B_UMBRITE_ORE: return I_UMBRITE;
     case B_GLOW_MOSS: return B_CINDER;
-    case B_GRASS: case B_DRY_GRASS: case B_PATH: return B_DIRT;
+    case B_GRASS: case B_DRY_GRASS: case B_PATH: case B_SOIL: case B_WET_SOIL: return B_DIRT;
     case B_DOOR_TOP: return B_DOOR;
+    case B_FURNACE_LIT: return B_FURNACE;
     case B_STONE: return B_COBBLE;
     case B_COAL_ORE: return I_COAL;
     case B_AMBER_ORE: return I_AMBER;
-    case B_IRON_ORE: return I_IRON;
-    case B_COPPER_ORE: return I_COPPER;
+    case B_IRON_ORE: return I_RAW_IRON;
+    case B_COPPER_ORE: return I_RAW_COPPER;
     case B_CRYSTAL_ORE: return I_CRYSTAL;
     case B_LEAVES: case B_NEEDLES: case B_PALE_LEAVES: case B_SAVANNA_LEAVES:
-    case B_RAIN_LEAVES: case B_AMBER_LEAVES: case B_RUST_LEAVES: {
-        /* one leaf block in five gives a stick, the same ones every time */
+    case B_RAIN_LEAVES: case B_AMBER_LEAVES: case B_RUST_LEAVES: case B_BLOSSOM_LEAVES: case B_DARK_LEAVES: {
+        /* one leaf block in twenty gives a sapling and one in fifty a stick, the same ones every time */
         uint32_t h = (uint32_t)x * 73856093u ^ (uint32_t)y * 19349663u ^ (uint32_t)z * 83492791u;
         h ^= h >> 13, h *= 0x5bd1e995u, h ^= h >> 15;
-        return h % 5 == 0 ? I_STICK : 0;
+        if ((block == B_LEAVES || block == B_DARK_LEAVES) && h % 100 == 7)
+            return I_APPLE;
+        return h % 50 == 0 ? I_STICK : h % 20 != 1 ? 0 : block == B_BLOSSOM_LEAVES ? I_BLOSSOM_SAPLING
+             : block == B_DARK_LEAVES ? I_DARK_SAPLING : block == B_NEEDLES ? I_PINE_SAPLING
+             : block == B_PALE_LEAVES ? I_PALE_SAPLING : block == B_SAVANNA_LEAVES ? I_SAVANNA_SAPLING
+             : block == B_RAIN_LEAVES ? I_RAIN_SAPLING : I_SAPLING;
     }
-    default: return block;
+    case B_GRAVEL: {                       /* a flint in it, one time in ten */
+        uint32_t h = (uint32_t)x * 83492791u ^ (uint32_t)y * 73856093u ^ (uint32_t)z * 19349663u;
+        h ^= h >> 13, h *= 0x5bd1e995u, h ^= h >> 15;
+        return h % 10 == 0 ? B_FLINT : B_GRAVEL;
     }
+    default:
+        return !block_shaped((uint8_t)block) ? ITEM_OF(block)
+             : block == S_FENCE ? I_FENCE : shape_torch((uint8_t)block) ? I_TORCH : shape_ladder((uint8_t)block) ? I_LADDER
+             : shape_door((uint8_t)block) ? B_DOOR : shape_bed((uint8_t)block) ? I_BED
+             : shape_slab((uint8_t)block) ? I_SLAB + (block - S_SLAB) % MATS
+             : shape_stairs((uint8_t)block) ? I_STAIRS + (block - S_STAIRS) / 4
+             : shape_wheat((uint8_t)block) ? I_SEEDS : drop_small(block, x, y, z);
+    }
+}
+
+int item_drop_most(int block, int *least)
+{
+    *least = block == B_SPARK_ORE ? 4 : block == B_MELON ? 3 : 1;
+    return block == B_SPARK_ORE ? 5 : block == B_MELON ? 7 : 1;
 }
 
 int block_needs(int block)
 {
+    if (IN_RANGE(block, S_WIRE, S_END - S_WIRE))
+        return 0;
+    if (block_shaped((uint8_t)block))
+        block = shape_like((uint8_t)block);
     switch (block) {
     case B_STONE: case B_COBBLE: case B_COAL_ORE: case B_SANDSTONE: case B_BRICKS:
     case B_MOSSY_BRICKS: case B_CHALK: case B_RED_ROCK: case B_OCHRE_ROCK:
     case B_CREAM_ROCK: case B_FLINT: case B_CLAY_TILES:
     case B_CINDER: case B_GLOW_MOSS: case B_BONE: case B_RUIN_BRICKS: case B_RIFT_STONE:
-    case B_FURNACE: case B_BELL: case B_PLASTER:
+    case B_FURNACE: case B_FURNACE_LIT: case B_BELL: case B_PLASTER:
+    case B_BASALT: case B_MARBLE: case B_SLATE: case B_GLOAM: case B_RUNE_TABLE:
+    case B_SPARK_BLOCK: case B_EMBER_ROCK: case B_EMBER_BRICKS: case B_QUARTZ_ORE: case B_QUARTZ: case B_COAL_BLOCK:
+    case B_EMBER_MOSS: case B_POLISHED:
         return 1;
-    case B_AMBER_ORE: case B_COPPER_ORE: case B_IRON_ORE: case B_BASALT: case B_MARBLE:
-    case B_SLATE: case B_GLOAM:
+    case B_AMBER_ORE: case B_COPPER_ORE: case B_IRON_ORE: case B_IRON_BLOCK:
         return 2;
-    case B_CRYSTAL_ORE: case B_UMBRITE_ORE:
+    case B_CRYSTAL_ORE: case B_UMBRITE_ORE: case B_SPARK_ORE: case B_GOLD_ORE: case B_GOLD_BLOCK: case B_CRYSTAL_BLOCK:
         return 3;
+    case B_OBSIDIAN:
+        return 4;
     default:
         return 0;
     }
@@ -101,39 +350,63 @@ int item_pick(int item)
 
 int block_tool(int block)
 {
+    if (block_shaped((uint8_t)block))
+        block = shape_like((uint8_t)block);
     if (block_needs(block))
         return TOOL_PICK;
     switch (block) {
     case B_LOG: case B_PALE_LOG: case B_SAVANNA_LOG: case B_RAIN_LOG: case B_PLANKS:
     case B_CHEST: case B_GLOWCAP_STALK: case B_THORN: case B_DARK_PLANKS: case B_SAVANNA_PLANKS:
-    case B_DOOR: case B_DOOR_TOP: case B_BOOKSHELF: case B_WORKBENCH:
+    case B_DOOR: case B_DOOR_TOP: case B_BOOKSHELF: case B_WORKBENCH: case B_DARK_LOG: case B_PALE_PLANKS: case B_RAIN_PLANKS:
+    case B_PUMPKIN: case B_JACK: case B_MELON: case B_TOAD_CAP: case B_TOAD_STEM: case B_EMBER_STALK:
         return TOOL_AXE;
     case B_GRASS: case B_DRY_GRASS: case B_DIRT: case B_SAND: case B_RED_SAND: case B_GRAVEL:
     case B_CLAY: case B_MUD: case B_PEAT: case B_SCREE: case B_SNOW: case B_PACKED_SNOW:
-    case B_PATH:
+    case B_PATH: case B_SOIL: case B_WET_SOIL: case B_ASH_SAND: case B_MOULD:
         return TOOL_SPADE;
     default:
         return TOOL_NONE;
     }
 }
 
-int break_ms(int block, int held)
+int block_gives(int block, int held) { return item_pick(held) >= block_needs(block); }
+
+int break_ms_rune(int block, int held, int swift)
 {
+    const int gives = block_gives(block, held), right = block_tool(block);
+    int hard = block == B_OBSIDIAN ? 1000 : BLOCK_HARDNESS[block_shaped((uint8_t)block) ? 0 : block];
+    if (block_shaped((uint8_t)block)) {
+        const uint8_t b = (uint8_t)block;
+        hard = shape_portal(b) ? 0 : shape_torch(b) || shape_wheat(b) || shape_sapling(b) || shape_plant(b) || shape_wire(b) ||
+               shape_spark_torch(b) || shape_repeater(b) ? 1 : shape_lever(b) || shape_button(b) || shape_plate(b) ? 10
+             : shape_piston(b) || shape_head(b) ? 30 : shape_bed(b) ? 4 : shape_ladder(b) ? 8
+             : shape_door(b) ? 60 : 40;
+    }
+    if (!hard)
+        return -1;
+    if (hard == 1)
+        return 50;
     int level;
     const int tool = item_tool(held, &level);
-    if (!BLOCK_HARDNESS[block] || item_pick(held) < block_needs(block))
-        return -1;
-    static const int speed[5] = {10, 20, 30, 50, 80}; /* tenths: hand, wood, stone, iron, umbrite */
     /* only the right tool is quicker; anything else is as slow as a hand */
-    return BLOCK_HARDNESS[block] * 100 * 10 / (tool && tool == block_tool(block) ? speed[level] : 10);
+    const int speed = tool && tool == right ? 2 * level + (swift ? swift * swift + 1 : 0) : 1;
+    return hard * (gives ? 75 : 250) / speed;
 }
+
+int break_ms(int block, int held) { return break_ms_rune(block, held, 0); }
 
 static int matches(int item, int want)
 {
     if (want == RG_ANY_LOG)
-        return item == B_LOG || item == B_PALE_LOG || item == B_SAVANNA_LOG || item == B_RAIN_LOG;
+        return item == B_LOG || item == B_PALE_LOG || item == B_SAVANNA_LOG || item == B_RAIN_LOG ||
+               item == ITEM_OF(B_DARK_LOG);
     if (want == RG_ANY_SAND)
         return item == B_SAND || item == B_RED_SAND;
+    if (want == RG_ANY_PLANKS)
+        return item == B_PLANKS || item == B_DARK_PLANKS || item == B_SAVANNA_PLANKS ||
+               item == B_PALE_PLANKS || item == B_RAIN_PLANKS;
+    if (want == RG_ANY_WOOL)
+        return item == B_WOOL || (item >= ITEM_OF(B_RED_WOOL) && item <= ITEM_OF(B_BLACK_WOOL));
     return item == want;
 }
 
@@ -148,13 +421,15 @@ int inv_room(const Slot *inv, int item)
     return room;
 }
 
-int inv_add(Slot *inv, int item, int n)
+static int slots_add(Slot *inv, int slots, int item, int n)
 {
     for (int pass = 0; pass < 2 && n > 0; pass++)
-        for (int i = 0; i < BAG_SLOTS && n > 0; i++) {
+        for (int i = 0; i < slots && n > 0; i++) {
             Slot *s = &inv[i];
             if (pass == 0 ? (s->count && s->item == item) : !s->count) {
                 const int put = item_stack(item) - s->count < n ? item_stack(item) - s->count : n;
+                if (!s->count)
+                    memset(s, 0, sizeof *s);
                 s->item = (uint8_t)item;
                 s->count = (uint8_t)(s->count + put);
                 n -= put;
@@ -162,6 +437,23 @@ int inv_add(Slot *inv, int item, int n)
         }
     return n;
 }
+
+int inv_add(Slot *inv, int item, int n) { return slots_add(inv, BAG_SLOTS, item, n); }
+
+void slots_put(Slot *inv, int slots, Slot *s)
+{
+    if (!s->wear && !s->enchant) {
+        s->count = (uint8_t)slots_add(inv, slots, s->item, s->count);
+    } else {                                 /* (a stack of one, then) */
+        for (int i = 0; i < slots && s->count; i++)
+            if (!inv[i].count)
+                inv[i] = *s, s->count = 0;
+    }
+    if (!s->count)
+        memset(s, 0, sizeof *s);
+}
+
+void inv_put(Slot *inv, Slot *s) { slots_put(inv, BAG_SLOTS, s); }
 
 int inv_count(const Slot *inv, int want)
 {
@@ -182,69 +474,139 @@ void inv_take(Slot *inv, int want, int n)
         s->count = (uint8_t)(s->count - t);
         n -= t;
         if (!s->count)
-            s->item = 0;
+            memset(s, 0, sizeof *s);
     }
 }
 
 /* (in the order of the recipe book, five to a row) */
 const Recipe RECIPES[] = {
     {B_PLANKS, 4, {RG_ANY_LOG}, {1}, 0},
-    {I_STICK, 4, {B_PLANKS}, {2}, 0},
-    {B_CHEST, 1, {B_PLANKS}, {8}, "AAAA AAAA"},
-    {B_GLASS, 2, {RG_ANY_SAND, I_COAL}, {2, 1}, 0},
-    {B_LANTERN, 2, {B_GLASS, I_AMBER}, {1, 1}, 0},
+    {I_STICK, 4, {RG_ANY_PLANKS}, {2}, 0},
+    {B_CHEST, 1, {RG_ANY_PLANKS}, {8}, "AAAA AAAA"},
+    {I_TORCH, 4, {I_COAL, I_STICK}, {1, 1}, "A  B     "},
+    {B_FURNACE, 1, {B_COBBLE}, {8}, "AAAA AAAA"},
     /* the tools, by level */
 #define PICK "AAA B  B "
 #define AXE "AA AB  B "
 #define SPADE " A  B  B "
-    {I_WOOD_PICK, 1, {B_PLANKS, I_STICK}, {3, 2}, PICK},
+    {I_WOOD_PICK, 1, {RG_ANY_PLANKS, I_STICK}, {3, 2}, PICK},
     {I_STONE_PICK, 1, {B_COBBLE, I_STICK}, {3, 2}, PICK},
     {I_IRON_PICK, 1, {I_IRON, I_STICK}, {3, 2}, PICK},
-    {I_UMBRITE_PICK, 1, {I_UMBRITE, I_COPPER, I_STICK}, {3, 1, 1}, "AAA B  C "},
+    {I_UMBRITE_PICK, 1, {I_UMBRITE, I_STICK}, {3, 2}, PICK},
     {B_RIFT_STONE, 2, {I_CRYSTAL, B_SLATE}, {1, 2}, 0},      /* the way to the Hollow */
-    {I_WOOD_AXE, 1, {B_PLANKS, I_STICK}, {3, 2}, AXE},
+    {I_WOOD_AXE, 1, {RG_ANY_PLANKS, I_STICK}, {3, 2}, AXE},
     {I_STONE_AXE, 1, {B_COBBLE, I_STICK}, {3, 2}, AXE},
     {I_IRON_AXE, 1, {I_IRON, I_STICK}, {3, 2}, AXE},
-    {I_UMBRITE_AXE, 1, {I_UMBRITE, I_COPPER, I_STICK}, {3, 1, 1}, "AA AB  C "},
+    {I_UMBRITE_AXE, 1, {I_UMBRITE, I_STICK}, {3, 2}, AXE},
     {B_LANTERN, 2, {B_GLASS, B_GLOWCAP}, {1, 1}, 0},
-    {I_WOOD_SPADE, 1, {B_PLANKS, I_STICK}, {1, 2}, SPADE},
+    {I_WOOD_SPADE, 1, {RG_ANY_PLANKS, I_STICK}, {1, 2}, SPADE},
     {I_STONE_SPADE, 1, {B_COBBLE, I_STICK}, {1, 2}, SPADE},
     {I_IRON_SPADE, 1, {I_IRON, I_STICK}, {1, 2}, SPADE},
-    {I_UMBRITE_SPADE, 1, {I_UMBRITE, I_COPPER, I_STICK}, {1, 1, 1}, " A  B  C "},
+    {I_UMBRITE_SPADE, 1, {I_UMBRITE, I_STICK}, {1, 2}, SPADE},
+    {B_LANTERN, 2, {B_GLASS, I_AMBER}, {1, 1}, 0},
+#define HOE "AA  B  B "
+    {I_WOOD_HOE, 1, {RG_ANY_PLANKS, I_STICK}, {2, 2}, HOE},
+    {I_STONE_HOE, 1, {B_COBBLE, I_STICK}, {2, 2}, HOE},
+    {I_IRON_HOE, 1, {I_IRON, I_STICK}, {2, 2}, HOE},
+    {I_UMBRITE_HOE, 1, {I_UMBRITE, I_STICK}, {2, 2}, HOE},
+    {I_SHEARS, 1, {I_IRON}, {2}, " A A     "},
 #define SWORD " A  A  B "
-    {I_WOOD_SWORD, 1, {B_PLANKS, I_STICK}, {2, 1}, SWORD},
+    {I_WOOD_SWORD, 1, {RG_ANY_PLANKS, I_STICK}, {2, 1}, SWORD},
     {I_STONE_SWORD, 1, {B_COBBLE, I_STICK}, {2, 1}, SWORD},
     {I_IRON_SWORD, 1, {I_IRON, I_STICK}, {2, 1}, SWORD},
-    {I_UMBRITE_SWORD, 1, {I_UMBRITE, I_COPPER, I_STICK}, {2, 1, 1}, "AA  B  C "},
-    {B_RUIN_BRICKS, 4, {B_CINDER}, {4}, 0},
+    {I_UMBRITE_SWORD, 1, {I_UMBRITE, I_STICK}, {2, 1}, SWORD},
+    {I_BOW, 1, {I_STICK, I_STRING}, {3, 3}, " ABA B AB"},
+    /* to eat, to wear, to live with */
+    {I_BREAD, 1, {B_WHEAT}, {3}, "AAA      "},
+    {I_BED, 1, {RG_ANY_WOOL, RG_ANY_PLANKS}, {3, 3}, "AAABBB   "},
+    {I_LADDER, 3, {I_STICK}, {7}, "A AAAAA A"},
+    {I_ARROW, 4, {B_FLINT, I_STICK, I_FEATHER}, {1, 1, 1}, " A  B  C "},
+    {B_WOOL, 1, {I_STRING}, {4}, 0},
+#define WEAR(OF, M) {I_ARMOUR + 4 * (OF), 1, {M}, {5}, "AAAA A   "}, {I_ARMOUR + 4 * (OF) + 1, 1, {M}, {8}, "A AAAAAAA"}, \
+                    {I_ARMOUR + 4 * (OF) + 2, 1, {M}, {7}, "AAAA AA A"}, {I_ARMOUR + 4 * (OF) + 3, 1, {M}, {4}, "A AA A   "}
+    WEAR(0, I_LEATHER),
+    {B_WORKBENCH, 1, {RG_ANY_PLANKS}, {4}, 0},
+    WEAR(1, I_COPPER),
+    {B_BOOKSHELF, 1, {RG_ANY_PLANKS, I_LEATHER, B_REEDS}, {6, 1, 2}, "AAACBCAAA"},
+    WEAR(2, I_IRON),
+    {B_RUNE_TABLE, 1, {I_CRYSTAL, B_SLATE, I_AMBER}, {2, 4, 1}, " C ABABBB"},
+    WEAR(3, I_UMBRITE),
+    {I_HORN, 1, {B_BONE, I_UMBRITE, I_CRYSTAL}, {4, 2, 1}, "A A BCAAB"},
     /* to build with */
-    {B_STONE, 4, {B_COBBLE, I_COAL}, {4, 1}, 0},
+    {B_RUIN_BRICKS, 4, {B_CINDER}, {4}, 0},
+    {I_FENCE, 3, {RG_ANY_PLANKS, I_STICK}, {4, 2}, "ABAABA   "},
+#define SLAB "AAA      "
+#define STEPS "A  AA AAA"
+    {I_SLAB, 6, {RG_ANY_PLANKS}, {3}, SLAB},
+    {I_COBBLE_SLAB, 6, {B_COBBLE}, {3}, SLAB},
+    {I_BRICK_SLAB, 6, {B_BRICKS}, {3}, SLAB},
+    {I_STAIRS, 4, {RG_ANY_PLANKS}, {6}, STEPS},
+    {I_COBBLE_STAIRS, 4, {B_COBBLE}, {6}, STEPS},
+    {I_BRICK_STAIRS, 4, {B_BRICKS}, {6}, STEPS},
     {B_BRICKS, 4, {B_COBBLE}, {4}, 0},
     {B_MOSSY_BRICKS, 2, {B_BRICKS, B_REEDS}, {2, 1}, 0},
     {B_SANDSTONE, 2, {RG_ANY_SAND}, {4}, 0},
-    {B_CLAY_TILES, 4, {B_CLAY, I_COAL}, {4, 1}, 0},
     {B_GRASS, 2, {B_DIRT, B_REEDS}, {2, 1}, 0},
     {B_PACKED_SNOW, 1, {B_SNOW}, {4}, 0},
     {B_PACKED_ICE, 1, {B_ICE}, {4}, 0},
-    {B_DOOR, 3, {B_PLANKS}, {6}, "AA AA AA "},
+    {B_DOOR, 3, {RG_ANY_PLANKS}, {6}, "AA AA AA "},
     {B_HAY, 1, {B_WHEAT}, {9}, 0},
+    /* 2.0: the wiring */
+    {I_SPARK_TORCH, 1, {I_SPARK_DUST, I_STICK}, {1, 1}, "A  B     "},
+    {I_LEVER, 1, {I_STICK, B_COBBLE}, {1, 1}, "A  B     "},
+    {I_BUTTON, 1, {B_STONE}, {1}, 0},
+    {I_PLATE, 1, {B_STONE}, {2}, "AA       "},
+    {I_REPEATER, 1, {I_SPARK_TORCH, I_SPARK_DUST, B_STONE}, {2, 1, 3}, "ABACCC   "},
+    {I_PISTON, 1, {RG_ANY_PLANKS, B_COBBLE, I_IRON, I_SPARK_DUST}, {3, 4, 1, 1}, "AAABCBBDB"},
+    {I_STICKY_PISTON, 1, {I_SLIMEBALL, I_PISTON}, {1, 1}, "A  B     "},
+    {B_LAMP, 1, {I_SPARK_DUST, B_GLOWROCK}, {4, 1}, " A ABA A "},
+    {B_KEG, 1, {I_POWDER, RG_ANY_SAND}, {5, 4}, "ABABABABA"},
+    {I_LIGHTER, 1, {I_IRON, B_FLINT}, {1, 1}, 0},
+    {I_BUCKET, 1, {I_IRON}, {3}, "A A A    "},
+    /* to eat */
+    {I_STEW, 1, {I_PLANT + PLANT_TOAD_BROWN, I_PLANT + PLANT_TOAD_RED, RG_ANY_PLANKS}, {1, 1, 1}, 0},
+    {I_PIE, 1, {B_PUMPKIN, B_WHEAT, I_BERRIES}, {1, 1, 1}, 0},
+    {I_GOLD_APPLE, 1, {I_GOLD, I_APPLE}, {8, 1}, "AAAABAAAA"},
+    {ITEM_OF(B_JACK), 1, {B_PUMPKIN, I_TORCH}, {1, 1}, "A  B     "},
+    /* nine in one, and back */
+#define NINE(B, I) {B, 1, {I}, {9}, "AAAAAAAAA"}, {I, 9, {B}, {1}, 0}
+    NINE(B_IRON_BLOCK, I_IRON),
+    NINE(B_GOLD_BLOCK, I_GOLD),
+    NINE(B_SPARK_BLOCK, I_SPARK_DUST),
+    NINE(ITEM_OF(B_COAL_BLOCK), I_COAL),
+    NINE(ITEM_OF(B_CRYSTAL_BLOCK), I_CRYSTAL),
+    {ITEM_OF(B_QUARTZ), 1, {I_QUARTZ}, {4}, 0},
+    {ITEM_OF(B_MELON), 1, {I_MELON_SLICE}, {9}, "AAAAAAAAA"},
+    {B_BONE, 1, {I_BONES}, {9}, "AAAAAAAAA"},
+    /* the other woods' boards, and dyed wool */
+    {B_PALE_PLANKS, 4, {B_PALE_LOG}, {1}, 0},
+    {B_SAVANNA_PLANKS, 4, {B_SAVANNA_LOG}, {1}, 0},
+    {B_RAIN_PLANKS, 4, {B_RAIN_LOG}, {1}, 0},
+    {B_DARK_PLANKS, 4, {ITEM_OF(B_DARK_LOG)}, {1}, 0},
+    {ITEM_OF(B_RED_WOOL), 1, {B_WOOL, I_PLANT + PLANT_RED}, {1, 1}, 0},
+    {ITEM_OF(B_YELLOW_WOOL), 1, {B_WOOL, I_PLANT + PLANT_YELLOW}, {1, 1}, 0},
+    {ITEM_OF(B_BLUE_WOOL), 1, {B_WOOL, I_RAW_COPPER}, {1, 1}, 0},
+    {ITEM_OF(B_GREEN_WOOL), 1, {B_WOOL, B_THORN}, {1, 1}, 0},
+    {ITEM_OF(B_BLACK_WOOL), 1, {B_WOOL, I_COAL}, {1, 1}, 0},
 };
 const int RECIPE_COUNT = (int)(sizeof RECIPES / sizeof RECIPES[0]);
 _Static_assert(sizeof RECIPES / sizeof RECIPES[0] <= RECIPES_MAX, "too many for the book");
 
 const char *group_name(int want)
 {
-    return want == RG_ANY_LOG ? "LOG" : want == RG_ANY_SAND ? "SAND" : item_name(want);
+    return want == RG_ANY_LOG ? "LOG" : want == RG_ANY_SAND ? "SAND" : want == RG_ANY_PLANKS ? "PLANKS" : want == RG_ANY_WOOL ? "WOOL" : item_name(want);
 }
+
+static int needs_all(const Recipe *r) { return r->need_n[0] + r->need_n[1] + r->need_n[2] + r->need_n[3]; }
 
 int recipe_ok(const Slot *inv, const Recipe *r)
 {
-    for (int k = 0; k < 3; k++)
+    for (int k = 0; k < NEEDS; k++)
         if (r->need[k] && inv_count(inv, r->need[k]) < r->need_n[k])
             return 0;
     Slot after[BAG_SLOTS];                 /* is there room once the ingredients are gone? */
     memcpy(after, inv, sizeof after);
-    for (int k = 0; k < 3; k++)
+    for (int k = 0; k < NEEDS; k++)
         if (r->need[k])
             inv_take(after, r->need[k], r->need_n[k]);
     return inv_add(after, r->item, r->count) == 0;
@@ -254,24 +616,40 @@ int recipe_make(Slot *inv, const Recipe *r)
 {
     if (!recipe_ok(inv, r))
         return -1;
-    for (int k = 0; k < 3; k++)
+    for (int k = 0; k < NEEDS; k++)
         if (r->need[k])
             inv_take(inv, r->need[k], r->need_n[k]);
     inv_add(inv, r->item, r->count);
     return 0;
 }
 
+int recipe_small(const Recipe *r)
+{
+    if (!r->shape)
+        return needs_all(r) <= 4;
+    int lo_x = 2, hi_x = 0, lo_y = 2, hi_y = 0;
+    for (int i = 0; i < GRID_CELLS; i++)
+        if (r->shape[i] != ' ') {
+            const int x = i % 3, y = i / 3;
+            lo_x = x < lo_x ? x : lo_x, hi_x = x > hi_x ? x : hi_x;
+            lo_y = y < lo_y ? y : lo_y, hi_y = y > hi_y ? y : hi_y;
+        }
+    return hi_x - lo_x < 2 && hi_y - lo_y < 2;
+}
+
 #define BAG_BYTES (BAG_SLOTS * sizeof(Slot))
 
 /* r made in inv, what's missing first; inv is spoilt if it can't (the caller has a copy).
  * *steps: how many more things may be made, so that it ends. */
-static int make_with_parts(Slot *inv, const Recipe *r, int depth, int *steps)
+static int make_with_parts(Slot *inv, const Recipe *r, int depth, int *steps, int bench)
 {
+    if (!bench && !recipe_small(r))
+        return -1;
     for (;;) {
         int k = 0;
-        while (k < 3 && (!r->need[k] || inv_count(inv, r->need[k]) >= r->need_n[k]))
+        while (k < NEEDS && (!r->need[k] || inv_count(inv, r->need[k]) >= r->need_n[k]))
             k++;
-        if (k == 3)
+        if (k == NEEDS)
             return recipe_make(inv, r);
         int q = 0;
         for (; q < RECIPE_COUNT; q++) {
@@ -281,7 +659,7 @@ static int make_with_parts(Slot *inv, const Recipe *r, int depth, int *steps)
                 return -1;
             Slot after[BAG_SLOTS];
             memcpy(after, inv, BAG_BYTES);
-            if (make_with_parts(after, &RECIPES[q], depth - 1, steps) == 0) {
+            if (make_with_parts(after, &RECIPES[q], depth - 1, steps, bench) == 0) {
                 memcpy(inv, after, BAG_BYTES);
                 break;                   /* made some: look again (it may have used others) */
             }
@@ -291,24 +669,26 @@ static int make_with_parts(Slot *inv, const Recipe *r, int depth, int *steps)
     }
 }
 
-int recipe_make_all_parts(Slot *inv, const Recipe *r)
+int recipe_make_all_parts(Slot *inv, const Recipe *r, int bench)
 {
     Slot after[BAG_SLOTS];
     int steps = 40;
     memcpy(after, inv, BAG_BYTES);
-    if (make_with_parts(after, r, 3, &steps))
+    if (make_with_parts(after, r, 3, &steps, bench))
         return -1;
     memcpy(inv, after, BAG_BYTES);
     return 0;
 }
 
-int recipe_can(const Slot *inv, const Recipe *r)
+int recipe_can(const Slot *inv, const Recipe *r, int bench)
 {
+    if (!bench && !recipe_small(r))
+        return CAN_NOT;
     if (recipe_ok(inv, r))
         return CAN_NOW;
     Slot after[BAG_SLOTS];
     memcpy(after, inv, BAG_BYTES);
-    return recipe_make_all_parts(after, r) == 0 ? CAN_WITH_PARTS : CAN_NOT;
+    return recipe_make_all_parts(after, r, bench) == 0 ? CAN_WITH_PARTS : CAN_NOT;
 }
 
 void recipe_layout(const Recipe *r, uint8_t want[GRID_CELLS])
@@ -322,8 +702,8 @@ void recipe_layout(const Recipe *r, uint8_t want[GRID_CELLS])
     }
     /* any way round: in the middle, a square or row by row */
     static const uint8_t few[5][4] = {{0}, {4}, {1, 4}, {3, 4, 5}, {0, 1, 3, 4}};
-    const int total = r->need_n[0] + r->need_n[1] + r->need_n[2];
-    for (int k = 0, at = 0; k < 3; k++)
+    const int total = needs_all(r);
+    for (int k = 0, at = 0; k < NEEDS; k++)
         for (int n = 0; n < r->need_n[k]; n++, at++)
             want[total < 5 ? few[total][at] : at] = r->need[k];
 }
@@ -351,23 +731,25 @@ int grid_match(const Slot *grid)
         filled += grid[i].count > 0;
     if (!filled)
         return -1;
+    int any = -1;
     for (int q = 0; q < RECIPE_COUNT; q++) {
         const Recipe *r = &RECIPES[q];
-        if (filled != r->need_n[0] + r->need_n[1] + r->need_n[2])
+        if (filled != needs_all(r))
             continue;
         if (!r->shape) {                 /* the right things, anywhere */
-            int left[3] = {r->need_n[0], r->need_n[1], r->need_n[2]}, ok = 1;
+            int left[NEEDS] = {r->need_n[0], r->need_n[1], r->need_n[2], r->need_n[3]}, ok = 1;
             for (int i = 0; i < GRID_CELLS; i++) {
                 int k = 0;
-                while (k < 3 && !(left[k] && matches(grid[i].item, r->need[k])))
+                while (k < NEEDS && !(left[k] && matches(grid[i].item, r->need[k])))
                     k++;
-                if (grid[i].count && k == 3)
+                if (grid[i].count && k == NEEDS)
                     ok = 0;
                 else if (grid[i].count)
                     left[k]--;
             }
-            if (ok)
+            if (ok && r->need[0] != RG_ANY_LOG)
                 return q;
+            any = ok ? q : any;              /* (a wood with boards of its own makes those) */
             continue;
         }
         uint8_t want[GRID_CELLS];
@@ -377,7 +759,7 @@ int grid_match(const Slot *grid)
                 if (laid_out(grid, want, d % 5 - 2, d / 5 - 2, m))
                     return q;
     }
-    return -1;
+    return any;
 }
 
 int grid_return(Slot *inv, Slot *grid)
@@ -387,9 +769,7 @@ int grid_return(Slot *inv, Slot *grid)
         left = 0;
         for (int i = 0; i < GRID_CELLS; i++) {
             if (grid[i].count)
-                grid[i].count = (uint8_t)inv_add(inv, grid[i].item, grid[i].count);
-            if (!grid[i].count)
-                grid[i].item = 0;
+                inv_put(inv, &grid[i]);
             left += grid[i].count;
         }
         if (!left)
@@ -399,7 +779,7 @@ int grid_return(Slot *inv, Slot *grid)
             const Slot s = inv[i];
             if (!s.count || s.count == item_stack(s.item))
                 continue;
-            inv[i].item = inv[i].count = 0;
+            memset(&inv[i], 0, sizeof inv[i]);
             inv_add(inv, s.item, s.count);
         }
     }
@@ -416,7 +796,7 @@ int grid_make(Slot *inv, Slot *grid)
     memcpy(left, grid, sizeof left);
     for (int i = 0; i < GRID_CELLS; i++)
         if (left[i].count && !--left[i].count)
-            left[i].item = 0;
+            memset(&left[i], 0, sizeof left[i]);
     if (inv_add(bag, RECIPES[q].item, RECIPES[q].count))
         return -2;
     /* the rest of the grid must still fit in the bag with it */

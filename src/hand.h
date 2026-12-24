@@ -23,6 +23,7 @@ typedef struct {
     int swing;               /* into a swing or a put: 0 .. ARM_KEYS * 256 (arm_pose.h) */
     int roll;                /* what it holds is turned, angle steps (+ clockwise) */
     int light[3];            /* 256: full */
+    int draw;                /* a bow, drawn so far: 0 .. 256 (the game sets it) */
 } Hand;
 
 void hand_reset(Hand *h, const Player *p, int item);

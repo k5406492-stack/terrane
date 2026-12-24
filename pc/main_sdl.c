@@ -1,13 +1,13 @@
 /* Terrane test window for the PC: the same game code as the calculator, shown 3x larger.
  *
  *   W A S D  or keypad 8 4 6 2: walk       Space or keypad 5: jump
- *   W twice quickly, or left Shift with W: run
+ *   W twice quickly: run; left Shift: sneak
  *   arrow keys: look (like the touchpad)   click in the window: mouse look (F2 lets go)
  *   Tab: the bag and recipes (creative: every block); in it arrows or WASD, Enter, Esc,
  *        X or keypad *: make many / send across, +: put one, /: put half
  *   left mouse or C: break                 right mouse or Enter: place
  *   Q / E: change the slot's block (creative)
- *   1-8 or wheel or + -: hotbar             F1: half detail   F3: position   Esc: save, quit
+ *   1-9 or wheel or + -: hotbar             F1: half detail   F3: position   Esc: save, quit
  *   V or F5: the camera: your eyes, behind you, in front of you
  *   P or the Menu key: pause (resume, save now, detail, shading, step sway, view, position,
  *      save and quit)
@@ -225,6 +225,10 @@ int main(int argc, char **argv)
     if (max_frames)
         mode = MODE_CREATIVE;           /* the scripted walk builds and digs at once */
     have_paths = saving && savefile_paths(&paths, argv[0]) == 0;
+    SavePaths here;
+    const int pictures = savefile_paths(&here, argv[0]) == 0 ? savefile_textures(&here) : 0;
+    if (pictures)
+        glog_line(&glog, 0, "texture pack: %d pictures", pictures);
     int choice = 0;
     uint8_t *save = 0;
     long save_len = 0;
@@ -309,7 +313,7 @@ int main(int argc, char **argv)
                 else if (k == SDLK_F3) game.show_info = !game.show_info;
                 else if (k == SDLK_t) in.skip_time = 1;
                 else if (k == SDLK_v || k == SDLK_F5) in.view = 1;
-                else if (k >= SDLK_1 && k <= SDLK_8) in.hotbar_slot = k - SDLK_1 + 1;
+                else if (k >= SDLK_1 && k <= SDLK_9) in.hotbar_slot = k - SDLK_1 + 1;
                 else if (k == SDLK_EQUALS || k == SDLK_PLUS || k == SDLK_KP_PLUS) in.hotbar_delta = 1;
                 else if (k == SDLK_MINUS || k == SDLK_KP_MINUS) in.hotbar_delta = -1;
                 else if (k == SDLK_e || k == SDLK_RIGHTBRACKET) in.block_delta = 1;
@@ -340,7 +344,7 @@ int main(int argc, char **argv)
         in.break_held = key[SDL_SCANCODE_C] || (buttons & SDL_BUTTON_LMASK);
         in.place_held = key[SDL_SCANCODE_RETURN] || key[SDL_SCANCODE_KP_ENTER] ||
                         (buttons & SDL_BUTTON_RMASK);
-        in.run = key[SDL_SCANCODE_LSHIFT];
+        in.sneak = key[SDL_SCANCODE_LSHIFT];
         in.turn_x = key[SDL_SCANCODE_RIGHT] - key[SDL_SCANCODE_LEFT];
         in.turn_y = key[SDL_SCANCODE_UP] - key[SDL_SCANCODE_DOWN];
         in.look_dx = mouse_dx * 3, in.look_dy = -mouse_dy * 3;

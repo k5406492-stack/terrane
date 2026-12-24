@@ -2,6 +2,7 @@
 
 #include "render.h"
 #include "skins.h"
+#include "sprites.h"
 #include "assets.h"
 #include "draw.h"
 #include "far.h"
@@ -48,9 +49,17 @@ typedef struct {
 } DayColours;
 static const int LAMPLIGHT[3] = {256, 204, 118};
 
+/* A light's number is the day's light, and RENDER_LIGHTS more for each step of bad weather
+ * (render_set_storm): everything is greyer and darker, the sky and the distance most. */
+#define STORMS 8
+#define LIGHT_OF(level) ((level) % RENDER_LIGHTS)
+#define STORM_OF(level) ((level) / RENDER_LIGHTS)
+static int storm;
+
 static void day_colours(int level, DayColours *d)
 {
-    const int u = level * 256 / (RENDER_LIGHTS - 1);     /* 0 night, 128 dusk, 256 day */
+    const int bad = STORM_OF(level);
+    const int u = LIGHT_OF(level) * 256 / (RENDER_LIGHTS - 1);     /* 0 night, 128 dusk, 256 day */
     const int k = u < 128 ? 0 : 1, f = u < 128 ? u : u - 128;
     for (int c = 0; c < 3; c++) {
 #define BLEND(T) ((T)[k][c] + ((T)[k + 1][c] - (T)[k][c]) * f / 128)
@@ -59,49 +68,66 @@ static void day_colours(int level, DayColours *d)
         d->top[c] = BLEND(KEY_TOP);
         d->sun[c] = BLEND(KEY_SUN);
 #undef BLEND
+    }
+    if (bad) {
+        static const int GREY[3] = {244, 252, 268};
+        const int fog = (d->fog[0] + 2 * d->fog[1] + d->fog[2]) / 4, lit = (d->light[0] + 2 * d->light[1] + d->light[2]) / 4;
+        for (int c = 0; c < 3; c++) {
+            const int g = fog * GREY[c] / 256 * 3 / 4;
+            d->fog[c] += (g - d->fog[c]) * bad / STORMS;
+            d->top[c] += (g * 7 / 8 - d->top[c]) * bad / STORMS;
+            d->light[c] += (lit * GREY[c] / 256 * 25 / 32 - d->light[c]) * bad / STORMS;
+        }
+    }
+    for (int c = 0; c < 3; c++) {
         if (d->light[c] == 255)
             d->light[c] = 256;
         d->window[c] = d->light[c] + (LAMPLIGHT[c] - d->light[c]) * (u < 160 ? 160 - u : 0) / 176;
     }
 }
 
-static const int HOLLOW_LIGHT[3] = {150, 138, 196};
+static const int HOLLOW_LIGHT[3] = {150, 138, 196}, EMBER_LIGHT[3] = {244, 190, 170};
 
 void render_light_at(int light, int realm, int underground, int rgb[3])
 {
     DayColours d;
-    day_colours(underground ? RENDER_LIGHTS - 1 : light, &d);
+    day_colours(underground ? RENDER_LIGHTS - 1 : light + storm * RENDER_LIGHTS, &d);
     for (int c = 0; c < 3; c++)
-        rgb[c] = realm == REALM_HOLLOW ? HOLLOW_LIGHT[c] : d.light[c];
+        rgb[c] = realm == REALM_HOLLOW ? HOLLOW_LIGHT[c] : realm == REALM_EMBER ? EMBER_LIGHT[c] : d.light[c];
 }
 
 /* Textures that glow: lit the same by day and night, and in the dim Hollow. */
 static int tex_glows(int t)
 {
     return t == TEX_LANTERN || t == TEX_GLOW_MOSS || t == TEX_CAP_TOP || t == TEX_CAP_UNDER ||
-           t == TEX_GLOWWATER || t == TEX_RIFT_STONE;
+           t == TEX_GLOWWATER || t == TEX_RIFT_STONE || t == TEX_FURNACE_LIT || t == TEX_RUNE_TOP ||
+           t == TEX_LAVA || t == TEX_LAMP_LIT || t == TEX_GLOWROCK || t == TEX_JACK;
 }
 
 /* The Hollow (part F): its rock sky lets no day in; the land is lit a dim violet and the
  * dark it fades into is violet too. */
-#define HOLLOW_R 24
-#define HOLLOW_G 16
-#define HOLLOW_B 40
+static const int CAVE_FOG[REALMS][3] = {{CAVE_R, CAVE_G, CAVE_B}, {24, 16, 40}, {98, 34, 20}};
+#define CAVE_SKY RGB(CAVE_FOG[cave_realm][0], CAVE_FOG[cave_realm][1], CAVE_FOG[cave_realm][2])
 static int cave_realm = REALM_SURFACE;      /* what lit_cave is built for */
+/* how far you see there, and how wide a band of the table is: the ember world's glow carries further */
+#define EMBER_BAND 4
+static int cave_view(void) { return cave_realm == REALM_EMBER ? 44 : CAVE_BLOCKS; }
+static int cave_band(void) { return cave_realm == REALM_EMBER ? EMBER_BAND : (CAVE_BLOCKS + NBANDS - 1) / NBANDS; }
+
 
 /* lit[band][face][texture][texel]: every texel already shaded, fogged and in RGB565, out
  * in the open and underground; the frame's pair is lit_now and band_now. */
 typedef uint16_t Lit[NBANDS][NFACES][TEX_COUNT][TEX_SIZE * TEX_SIZE];
 static Lit lit_open, lit_cave, lit_sharp;  /* (lit_sharp: the open air at full detail) */
-static int8_t sharp_level[2 * NBANDS];     /* the light each half band of lit_sharp was built for */
-static uint8_t band_open[VIEW_BLOCKS + 1], band_sharp[VIEW_BLOCKS + 1], band_cave[VIEW_BLOCKS + 1];
+static int16_t sharp_level[2 * NBANDS];     /* the light each half band of lit_sharp was built for */
+static uint8_t band_open[VIEW_BLOCKS + 1], band_sharp[VIEW_BLOCKS + 1], band_cave[VIEW_BLOCKS + 1], band_ember[VIEW_BLOCKS + 1];
 /* under water: the open air's bands (and its fog) squeezed into the short view */
 static uint8_t band_water[VIEW_BLOCKS + 1];
 static const uint16_t (*lit_now)[NFACES][TEX_COUNT][TEX_SIZE * TEX_SIZE] = lit_open;
 static const uint8_t *band_now = band_open;
 static int ready;
 static int day_level = RENDER_LIGHTS - 1, day_sun_at, day_things;
-static int8_t band_level[2 * NBANDS];   /* the light each half band of lit_open was built for */
+static int16_t band_level[2 * NBANDS];   /* the light each half band of lit_open was built for */
 static int day_rebuilt;             /* half bands rebuilt since render_day_work last asked */
 static int idle_level = -1, light_shown = RENDER_LIGHTS - 1;    /* render_day_idle */
 /* recip[i]: 2^16 / (1 + i / 256) less 1, and in the low half 16 times the fall to the next */
@@ -286,7 +312,7 @@ static int band_mid16(int band, int cave)
 {
     if (cave == 2)
         return (sharp_edge[band] + sharp_edge[band + 1]) * 8;
-    const int bb = (CAVE_BLOCKS + NBANDS - 1) / NBANDS;
+    const int bb = cave_band();
     return cave ? band * bb * 16 + bb * 8 : (open_edge[band] + open_edge[band + 1]) * 8;
 }
 
@@ -296,7 +322,7 @@ static int band_fog(int band, int cave)
     if (cave != 1)
         return open_fog(band_mid16(band, cave));
 #endif
-    const int view = cave == 1 ? CAVE_BLOCKS : VIEW_MOVE;
+    const int view = cave == 1 ? cave_view() : VIEW_MOVE;
     cave = cave == 1;
     const int start = cave ? 200 : 400, most = cave ? 240 : 216;
     int mid = band_mid16(band, cave) / 16;
@@ -362,15 +388,12 @@ static void build_faces(int set, int band, int level, int f0, int f1)
     uint16_t part[3][3][256];                     /* lit by the day, glowing, and windows */
     DayColours d;
     day_colours(cave ? RENDER_LIGHTS - 1 : level, &d);
-    const int hollow = cave && cave_realm == REALM_HOLLOW;
-    if (hollow)
+    if (cave && cave_realm != REALM_SURFACE)
         for (int k = 0; k < 3; k++)
-            d.light[k] = d.window[k] = HOLLOW_LIGHT[k];
+            d.light[k] = d.window[k] = (cave_realm == REALM_HOLLOW ? HOLLOW_LIGHT : EMBER_LIGHT)[k];
     const int amount = band_fog(band, set);
     const int mid16 = band_mid16(band, set);
-    const int fog[3] = {hollow ? HOLLOW_R : cave ? CAVE_R : d.fog[0],
-                        hollow ? HOLLOW_G : cave ? CAVE_G : d.fog[1],
-                        hollow ? HOLLOW_B : cave ? CAVE_B : d.fog[2]};
+    const int *const fog = cave ? CAVE_FOG[cave_realm] : d.fog;
     for (int f = f0; f < f1; f++) {
         for (int glow = 0; glow < 3; glow++)
             for (int k = 0; k < 3; k++)
@@ -395,7 +418,7 @@ static void build_faces(int set, int band, int level, int f0, int f1)
     }
     if (set != 1)
         for (int h = f0 / (NFACES / 2); h < f1 / (NFACES / 2); h++)
-            (set == 0 ? band_level : sharp_level)[2 * band + h] = (int8_t)level;
+            (set == 0 ? band_level : sharp_level)[2 * band + h] = (int16_t)level;
 }
 
 /* Bring up to n halves of a table (0 the open air's, 2 the sharpened picture's) to `level`,
@@ -404,7 +427,7 @@ static void build_faces(int set, int band, int level, int f0, int f1)
 static int turn_halves(int set, int level, int n)
 {
     static int next[3];
-    const int8_t *const at = set == 0 ? band_level : sharp_level;
+    const int16_t *const at = set == 0 ? band_level : sharp_level;
     int built = 0;
     for (int i = 0; i < 2 * NBANDS && built < n; i++) {
         const int h = next[set];
@@ -418,7 +441,7 @@ static int turn_halves(int set, int level, int n)
     return built;
 }
 
-static int all_at(const int8_t *at, int level)
+static int all_at(const int16_t *at, int level)
 {
     for (int h = 0; h < 2 * NBANDS; h++)
         if (at[h] != level)
@@ -470,9 +493,11 @@ int render_sharp_ready(void)
     return 1;
 }
 
+void render_set_storm(int amount) { storm = clampi(amount, 0, 256) * STORMS / 256; }
+
 void render_set_day(int light, int sun, int sky_things)
 {
-    day_level = clampi(light, 0, RENDER_LIGHTS - 1);
+    day_level = clampi(light, 0, RENDER_LIGHTS - 1) + storm * RENDER_LIGHTS;
     day_sun_at = sun & ANGLE_MASK;
     day_things = sky_things;
 }
@@ -571,6 +596,7 @@ void render_init(void)
             b++;
         band_sharp[d] = (uint8_t)b;
         band_cave[d] = (uint8_t)(d / cb < NBANDS ? d / cb : NBANDS - 1);
+        band_ember[d] = (uint8_t)(d / EMBER_BAND < NBANDS ? d / EMBER_BAND : NBANDS - 1);
         band_water[d] = (uint8_t)(d * NBANDS / CAVE_BLOCKS < NBANDS ? d * NBANDS / CAVE_BLOCKS
                                                                      : NBANDS - 1);
     }
@@ -635,6 +661,7 @@ int render_ball_seen(const Camera *c, fix x, fix y, fix z, fix radius)
 /* Everything a ray needs that is the same for the whole frame. */
 typedef struct {
     const uint8_t *blocks;
+    const uint8_t *gap_lo, *gap_hi;          /* the other realms' caverns (world.h) */
     const uint8_t *tops[TOP_LEVELS], *cols; /* height maps for jumps (world.h), or no_skip */
     int x, y, z;              /* camera's block */
     fix ox, oy, oz;           /* camera position */
@@ -646,7 +673,7 @@ typedef struct {
     int32_t target;
     int skip_water;           /* the camera is under water: look through it */
     uint32_t tmax;            /* how far rays go, 16.16 */
-    int cave;                 /* underground: use cave_dir */
+    int cave;                 /* which of RAYS: 16 underground (cave_dir), 24 in the other realms' caverns, 0 */
     uint16_t up_sky;          /* seen by rays that leave over the top of the world */
     uint32_t ao_t;            /* how far corner shading goes (ambient occlusion, below) */
     uint32_t far_t;           /* from here a texture is one flat colour */
@@ -932,7 +959,7 @@ static SHADE_ATTR uint16_t shade_hit(const Ray *r, fix dx, fix dy, fix dz,
 #define COL_OPEN(base, y) ((void)cols, 0)
 #endif
 /* Is there a block in cell base+y that this ray stops at? (sets b) */
-#define SOLID(base, y) (!COL_OPEN(base, y) && STOPS(base, y))
+#define SOLID(base, y) (!(!gaps && COL_OPEN(base, y)) && STOPS(base, y))
 #define STOPS(base, y) ((!above || (unsigned)(y) < WORLD_H) && \
                         (b = blocks[(base) + (y)]) != 0 && !(skip_water && b == B_WATER))
 
@@ -1015,7 +1042,8 @@ static SHADE_ATTR uint16_t shade_hit(const Ray *r, fix dx, fix dy, fix dz,
  * patch and step from there. The patch edge crossed tells one coordinate; the other is
  * found by counting back from the patch's far edge (at most 2^LOG - 1 lines). y is kept
  * cell-exact all the way by counting y lines off. Ties go as in the step loop. */
-#define FLY(LOG, MAP, FAIL)                                                                 \
+/* ROOF (when gaps): nothing at or above it is known to be empty either: a cavern's (world.h: gap_hi) */
+#define FLY(LOG, MAP, ROOF, FAIL)                                                               \
     {                                                                                       \
         const int m = (1 << (LOG)) - 1;                                                     \
         const uint32_t cap = T_INF >> 6;                                                    \
@@ -1033,7 +1061,8 @@ static SHADE_ATTR uint16_t shade_hit(const Ray *r, fix dx, fix dy, fix dz,
             const int ptop = (MAP)[((uint32_t)px << (WORLD_XZ_LOG - (LOG))) | (uint32_t)pz];\
             FT("patch %d,%d top %d  y %d tmy %u  tpx %u tpz %u  tt %u\n", px, pz, ptop, y, tmy,\
                tpx, tpz, tt);                                                               \
-            if (y < ptop)                                                                   \
+            const int roof = gaps ? (ROOF)[((uint32_t)px << (WORLD_XZ_LOG - (LOG))) | (uint32_t)pz] : 0;\
+            if (y < ptop || (gaps && y >= roof))                                            \
                 break;                                                                      \
             STAT(stat_tries++);                                                             \
             uint32_t te = tpx <= tpz ? tpx : tpz;                                           \
@@ -1044,6 +1073,11 @@ static SHADE_ATTR uint16_t shade_hit(const Ray *r, fix dx, fix dy, fix dz,
                 const uint32_t k = (uint32_t)(y - ptop);                                    \
                 if (k == 0 || (tdy < cap && tmy + k * tdy < te))                           \
                     break;                             /* dips into this patch */           \
+            }                                                                               \
+            if (gaps && sy > 0 && tmy < te) {                                               \
+                const uint32_t k = (uint32_t)(roof - 1 - y);                                \
+                if (k == 0 || (tdy < cap && tmy + k * tdy < te))                           \
+                    break;                             /* rises into its roof */            \
             }                                                                               \
             if (far)                                                                        \
                 return sky;                                                                 \
@@ -1354,7 +1388,7 @@ static int far_rows, far_mark_x;
  * `base` (x and z live in its bits), so the loop needs few registers. */
 static inline __attribute__((always_inline)) uint16_t
 cast_dir(const Ray *r, fix dx, fix dy, fix dz, uint32_t tdy, uint16_t sky,
-         const int sx, const int sy, const int sz, const int above)
+         const int sx, const int sy, const int sz, const int above, const int gaps)
 {
     const uint32_t tdx = inverse(dx), tdz = inverse(dz);
     uint32_t tmx = mul16(sx > 0 ? (uint32_t)(FIX_ONE - r->fx) : (uint32_t)r->fx, tdx);
@@ -1444,7 +1478,7 @@ try_jump:
 #if FLIGHT && FLY_UP_LEVEL >= 0
     FLY_UP(TOP_LOG(FLY_LEVEL), r->tops[FLY_LEVEL], TOP_LOG(FLY_UP_LEVEL), r->tops[FLY_UP_LEVEL], next)
 #elif FLIGHT
-    FLY(TOP_LOG(FLY_LEVEL), r->tops[FLY_LEVEL], next)
+    FLY(TOP_LOG(FLY_LEVEL), gaps ? r->gap_lo : r->tops[FLY_LEVEL], r->gap_hi, next)
 #else
     JUMP(TOP_LOG(0), r->tops[0], try_1)
 try_1:
@@ -1816,7 +1850,7 @@ typedef uint16_t RayFn(const Ray *r, fix dx, fix dy, fix dz, uint32_t tdy, uint1
     {                                                                                       \
         hit = AB == 2 ? NO_HIT : SKY_HIT;          /* caves, water: no shortcuts */         \
         return AB == 2 && CAVE_LOOP ? cave_dir(r, dx, dy, dz, tdy, sky, SX, SY, SZ)         \
-                                    : cast_dir(r, dx, dy, dz, tdy, sky, SX, SY, SZ, AB & 1);\
+                                    : cast_dir(r, dx, dy, dz, tdy, sky, SX, SY, SZ, AB & 1, AB == 4);\
     }
 RAY_FN(ray0, 1, 1, 1, 0) RAY_FN(ray1, 1, 1, -1, 0) RAY_FN(ray2, 1, -1, 1, 0)
 RAY_FN(ray3, 1, -1, -1, 0) RAY_FN(ray4, -1, 1, 1, 0) RAY_FN(ray5, -1, 1, -1, 0)
@@ -1826,10 +1860,13 @@ RAY_FN(ray15, -1, -1, -1, 1)
 RAY_FN(ray16, 1, 1, 1, 2) RAY_FN(ray17, 1, 1, -1, 2) RAY_FN(ray18, 1, -1, 1, 2)
 RAY_FN(ray19, 1, -1, -1, 2) RAY_FN(ray20, -1, 1, 1, 2) RAY_FN(ray21, -1, 1, -1, 2)
 RAY_FN(ray22, -1, -1, 1, 2) RAY_FN(ray23, -1, -1, -1, 2)
+RAY_FN(ray24, 1, 1, 1, 4) RAY_FN(ray25, 1, 1, -1, 4) RAY_FN(ray26, 1, -1, 1, 4)
+RAY_FN(ray27, 1, -1, -1, 4) RAY_FN(ray28, -1, 1, 1, 4) RAY_FN(ray29, -1, 1, -1, 4)
+RAY_FN(ray30, -1, -1, 1, 4) RAY_FN(ray31, -1, -1, -1, 4)
 #define NR 0
-static RayFn *const RAYS[24] = {ray0, ray1, ray2, ray3, ray4, ray5, ray6, ray7, NR, NR, ray10, ray11,
+static RayFn *const RAYS[32] = {ray0, ray1, ray2, ray3, ray4, ray5, ray6, ray7, NR, NR, ray10, ray11,
                                 NR, NR, ray14, ray15, ray16, ray17, ray18, ray19, ray20, ray21,
-                                ray22, ray23};
+                                ray22, ray23, ray24, ray25, ray26, ray27, ray28, ray29, ray30, ray31};
 #undef NR
 
 /* How far off a face may be filled between rays 4 apart (2 apart: as far as rays go). A
@@ -1857,7 +1894,7 @@ static __attribute__((noinline)) void fill_row(const Ray *r, uint16_t *out, cons
                                                RowHits *me, const RowHits *a, const RowHits *b)
 {
     static uint16_t odd_c[SCREEN_W] __attribute__((aligned(4)));
-    RayFn *const *const fn = RAYS + ((r->dy < 0 ? 2 : 0) + (r->y >= WORLD_H ? 8 : r->cave ? 16 : 0));
+    RayFn *const *const fn = RAYS + ((r->dy < 0 ? 2 : 0) + (r->y >= WORLD_H ? 8 : r->cave));
     uint16_t *const c = me ? me->c : odd_c;
     uint32_t f;
     flat_key = 0xFFFFFFFFu;
@@ -2004,7 +2041,7 @@ static inline uint16_t cast_one(const Squares *q, const RowRays *w, int i)
         hit = SKY_HIT;
         return w->sky;
     }
-    return RAYS[((x < 0) << 2 | (z < 0)) + (w->dy < 0 ? 2 : 0) + (q->above ? 8 : q->r->cave ? 16 : 0)](
+    return RAYS[((x < 0) << 2 | (z < 0)) + (w->dy < 0 ? 2 : 0) + (q->above ? 8 : q->r->cave)](
         q->r, x, w->dy, z, w->tdy, w->sky);
 }
 
@@ -2408,7 +2445,7 @@ cast_span(const Ray *r, uint16_t *out, int n, const int scale, fix dx, fix dy, f
         hit = above == 2 ? NO_HIT : SKY_HIT;       /* (until it hits something) */
 #endif
         uint16_t c = above == 2 && CAVE_LOOP ? cave_dir(r, dx, dy, dz, tdy, sky, sx, sy, sz)
-                                : cast_dir(r, dx, dy, dz, tdy, sky, sx, sy, sz, above & 1);
+                                : cast_dir(r, dx, dy, dz, tdy, sky, sx, sy, sz, above & 1, above == 4);
 #ifndef NO_FAR
 #ifdef FILL_RAYS
         if (c == sky && hit != SKY_HIT && hit != NO_HIT)
@@ -2457,7 +2494,16 @@ cast_spans(const Ray *r, uint16_t *out, int n, const int scale, fix dx, fix dy, 
     case 20: SPAN(-1, 1, 1, 2); break;
     case 21: SPAN(-1, 1, -1, 2); break;
     case 22: SPAN(-1, -1, 1, 2); break;
-    default: SPAN(-1, -1, -1, 2); break;
+    case 23: SPAN(-1, -1, -1, 2); break;
+    /* the other realms' caverns (4: over their gaps) */
+    case 24: SPAN(1, 1, 1, 4); break;
+    case 25: SPAN(1, 1, -1, 4); break;
+    case 26: SPAN(1, -1, 1, 4); break;
+    case 27: SPAN(1, -1, -1, 4); break;
+    case 28: SPAN(-1, 1, 1, 4); break;
+    case 29: SPAN(-1, 1, -1, 4); break;
+    case 30: SPAN(-1, -1, 1, 4); break;
+    default: SPAN(-1, -1, -1, 4); break;
     }
 #undef SPAN
 }
@@ -2479,7 +2525,7 @@ static void cast_row(const Ray *r, uint16_t *out, int rw, int scale, fix dx, fix
 #endif
         return;
     }
-    const int ky = (dy < 0) << 1 | (r->y >= WORLD_H ? 8 : r->cave ? 16 : 0);
+    const int ky = (dy < 0) << 1 | (r->y >= WORLD_H ? 8 : r->cave);
     for (int col = 0; col < rw;) {
         const int xneg = dx < 0, zneg = dz < 0;
         int n = 1;
@@ -2640,7 +2686,7 @@ static void draw_sky_things(uint16_t *fb, const View *v, const DayColours *dc)
     fix d[3];
     int px, py;
     /* stars: out at night, fading through dusk and dawn */
-    const int star_amount = clampi((RENDER_LIGHTS * 14 / 32 - day_level) * 256 / (RENDER_LIGHTS * 10 / 32), 0, 256);
+    const int star_amount = clampi((RENDER_LIGHTS * 14 / 32 - LIGHT_OF(day_level)) * 256 / (RENDER_LIGHTS * 10 / 32), 0, 256);
     if (star_amount > 0)
         for (int i = 0; i < NSTARS; i++) {
             sky_turn(star_dir[i], day_sun_at, d);
@@ -2747,7 +2793,7 @@ static void draw_clouds(uint16_t *fb, const Camera *cam, const View *v, const Da
     /* squares and 16.16 parts of one: where the eye is, and how far up the sheet is */
     const uint32_t eu = (uint32_t)(cam->x / CLOUD_CELL), ev = (uint32_t)(cam->z / CLOUD_CELL);
     const fix rise = up / CLOUD_CELL;
-    const int day = day_level * 256 / (RENDER_LIGHTS - 1), thick = 70 + day * 110 / 256;
+    const int day = LIGHT_OF(day_level) * 256 / (RENDER_LIGHTS - 1), thick = 70 + day * 110 / 256;
     int col[3];
     for (int q = 0; q < 3; q++)
         col[q] = dc->light[q] * 250 >> 8;
@@ -2805,6 +2851,10 @@ static int box_n;
 int render_boxes_drawn;
 
 void render_set_boxes(const RBox *boxes, int n) { box_list = boxes, box_n = n; }
+
+static const RSprite *sprite_list;
+static int sprite_n;
+void render_set_sprites(const RSprite *list, int n) { sprite_list = list, sprite_n = n; }
 
 static struct { int x, y, z, stage; } crack;
 
@@ -3138,7 +3188,7 @@ __attribute__((noinline)) static void draw_crack(uint16_t *fb, const World *w, c
     const int block = world_get(w, crack.x, crack.y, crack.z);
     const fix eye[3] = {s->ex - FIX(crack.x), s->ey - FIX(crack.y), s->ez - FIX(crack.z)};
     const char most = (char)('0' + crack.stage);
-    if (!block_firm((uint8_t)block))
+    if (!block_firm((uint8_t)block) || block_shaped((uint8_t)block))
         return;
     /* turned one of four ways, by where the block is */
     const int flip = (crack.x * 7 + crack.y * 5 + crack.z * 3) & 3;
@@ -3146,8 +3196,9 @@ __attribute__((noinline)) static void draw_crack(uint16_t *fb, const World *w, c
         const int axis = k >> 1, on = k & 1 ? 1 : -1;
         if (k & 1 ? eye[axis] <= FIX_ONE : eye[axis] >= 0)
             continue;                              /* turned away */
-        if (block_firm(world_get(w, crack.x + (axis == 0 ? on : 0), crack.y + (axis == 1 ? on : 0),
-                                  crack.z + (axis == 2 ? on : 0))))
+        const uint8_t by = world_get(w, crack.x + (axis == 0 ? on : 0), crack.y + (axis == 1 ? on : 0),
+                                     crack.z + (axis == 2 ? on : 0));
+        if (block_firm(by) && !block_shaped(by))
             continue;                              /* against another block */
         const int whole = crack_seen(w, s, k, 1, 1) && crack_seen(w, s, k, 15, 1) &&
                           crack_seen(w, s, k, 1, 15) && crack_seen(w, s, k, 15, 15);
@@ -3281,9 +3332,800 @@ static void draw_group(uint16_t *fb, const World *w, const BoxScene *s, int at, 
     }
 }
 
-static void draw_boxes(uint16_t *fb, const World *w, const BoxScene *s)
+/* ---- shaped blocks (shapes.h) ----
+ *
+ * The rays never meet these: their cells hold air. Each one in view is drawn over the land in
+ * its turn among the boxes, from far to near (by the way from cell to cell, which is right for
+ * things that keep to their cells), its parts from far to near too, and of each the sides that
+ * face you. A side is filled row by row between its edges; where on it a pixel looks is worked
+ * out exactly every SPAN pixels, and in even steps between. If a block may stand before it, the
+ * way to the ends of every other row is looked along, and where that changes in between. (Every
+ * pixel of each one's rectangle looked along by itself, a farm close by took 37 million
+ * instructions, four times all the rest of a picture.) */
+#define SPAN 16
+typedef struct {
+    uint8_t axis;                /* the coordinate it holds still: x, y, z; 3, 4: corner to corner */
+    uint8_t keyed;               /* has see-through dots */
+    uint8_t a, b;                /* the two it runs along */
+    fix c;                       /* where it is, from the eye */
+    fix lo[2], hi[2];            /* its reach along those, from the eye */
+    fix from[2];                 /* its picture's first texel there */
+    int8_t sa, sb;               /* a texel along a and b: how far on in px */
+    int16_t base;
+    const uint16_t *px;
+} Side;
+
+typedef struct { int x, y, z; fix far; uint8_t id; } ShapeAt;
+#define SHAPES_SEEN 320
+static ShapeAt shapes[SHAPES_SEEN];
+static int shapes_n;
+static int32_t shape_target = -1;
+int render_shapes_drawn;
+
+/* a sprite in the light and the fog there; the last few kept */
+static const uint16_t *sprite_lit(const BoxScene *s, int spr, int shade, int f)
 {
-    enum { MAXB = 272 };
+    enum { KEPT = 64 };
+    static struct { uint32_t key; uint16_t px[256]; } kept[KEPT];
+    static uint32_t light_was;
+    const int glow = spr == SPR_TORCH || spr == SPR_FLAME;
+    const uint32_t light = (uint32_t)s->light[0] | (uint32_t)s->light[1] << 10 | (uint32_t)s->light[2] << 20;
+    const uint32_t air = light * 31u ^ (uint32_t)(s->fog[0] << 16 | s->fog[1] << 8 | s->fog[2]);
+    if (air != light_was) {
+        light_was = air;
+        for (int i = 0; i < KEPT; i++)
+            kept[i].key = 0;
+    }
+    f &= ~15;
+    const uint32_t key = 1u << 31 | (uint32_t)spr << 20 | (uint32_t)shade << 9 | (uint32_t)f;
+    const int at = (int)((key * 2654435761u) >> 26);
+    if (kept[at].key == key)
+        return kept[at].px;
+    kept[at].key = key;
+    for (int i = 0; i < 256; i++) {
+        const uint16_t p = SPRITE_PIXELS[spr][i];
+        const int c[3] = {(p >> 11) << 3, ((p >> 5) & 63) << 2, (p & 31) << 3};
+        uint16_t v = p == SPRITE_KEY ? SPRITE_KEY : box_colour(s, c, glow ? 256 : shade, f, glow);
+        kept[at].px[i] = v;
+    }
+    return kept[at].px;
+}
+
+/* The sides of a part in the cell at (cx, cy, cz) from the eye that face it; returns how many. */
+static int part_sides(const BoxScene *s, const ShapePart *p, const fix cell[3], int dist, int f, Side *out)
+{
+    int n = 0;
+    fix lo[3], hi[3];
+    for (int i = 0; i < 3; i++)
+        lo[i] = cell[i] + p->lo[i] * (FIX_ONE / 16), hi[i] = cell[i] + p->hi[i] * (FIX_ONE / 16);
+#define FROM(Q) (cell[Q] - p->shift[Q] * (FIX_ONE / 16))
+    if (p->kind != PART_BOX) {
+        Side *o = &out[n++];
+        const int slant = p->kind >= PART_D1;
+        o->axis = (uint8_t)(slant ? 3 + (p->kind == PART_D2) : p->kind == PART_X ? 0 : 2);
+        o->a = p->kind == PART_X ? 2 : 0, o->b = 1;
+        o->c = slant ? (p->kind == PART_D1 ? cell[0] - cell[2] : cell[0] + cell[2] + FIX_ONE) : lo[o->axis];
+        o->keyed = 1;
+        for (int q = 0; q < 2; q++) {
+            const int w = q ? o->b : o->a;
+            o->lo[q] = lo[w], o->hi[q] = hi[w], o->from[q] = FROM(w);
+        }
+        o->sa = 1, o->sb = -16, o->base = 240;
+        o->px = sprite_lit(s, p->tex[1] - SPRITE, slant ? 224 : 208, f);
+        return n;
+    }
+    for (int axis = 0; axis < 3; axis++) {
+        if (lo[axis] <= 0 && hi[axis] >= 0)
+            continue;                              /* the eye is between its two */
+        const int far_one = hi[axis] < 0;          /* the side of its higher coordinate */
+        const int tex = p->tex[axis != 1 ? 1 : far_one ? 0 : 2];
+        const int face = axis == 0 ? F_X : axis == 2 ? F_Z : far_one ? F_TOP : F_BOTTOM;
+        Side *o = &out[n++];
+        o->axis = (uint8_t)axis, o->c = far_one ? hi[axis] : lo[axis];
+        o->a = axis == 0 ? 2 : 0, o->b = axis == 1 ? 2 : 1;
+        for (int q = 0; q < 2; q++) {
+            const int w = q ? o->b : o->a;
+            o->lo[q] = lo[w], o->hi[q] = hi[w], o->from[q] = FROM(w);
+        }
+        if (axis != 1)
+            o->sa = 1, o->sb = -16, o->base = 240;
+        else if (p->turn == SIDE_N)
+            o->sa = 1, o->sb = 16, o->base = 0;
+        else if (p->turn == SIDE_S)
+            o->sa = -1, o->sb = -16, o->base = 255;
+        else if (p->turn == SIDE_W)
+            o->sa = 16, o->sb = -1, o->base = 15;
+        else
+            o->sa = -16, o->sb = 1, o->base = 240;
+        o->keyed = tex >= SPRITE;
+        o->px = tex >= SPRITE ? sprite_lit(s, tex - SPRITE, FACE_SHADE[face], f)
+                              : lit_now[band_now[dist]][face][tex];
+    }
+#undef FROM
+    return n;
+}
+
+/* The pixels the box lo .. hi (from the eye) can lie in, cut off just before the eye; 0: none. */
+static int shape_rect(const BoxScene *s, const fix lo[3], const fix hi[3], int r[4])
+{
+    const fix near = FIX_ONE / 32;
+    fix q[8][3];
+    int in = 0;
+    for (int i = 0; i < 8; i++) {
+        const fix x = i & 1 ? hi[0] : lo[0], y = i & 2 ? hi[1] : lo[1], z = i & 4 ? hi[2] : lo[2];
+        q[i][0] = fmul(x, s->v.r[0]) + fmul(z, s->v.r[2]);
+        q[i][1] = fmul(x, s->v.u[0]) + fmul(y, s->v.u[1]) + fmul(z, s->v.u[2]);
+        q[i][2] = fmul(x, s->v.f[0]) + fmul(y, s->v.f[1]) + fmul(z, s->v.f[2]);
+        in |= (q[i][2] >= near) << i;
+    }
+    if (!in)
+        return 0;
+    r[0] = r[1] = 1 << 20, r[2] = r[3] = -(1 << 20);
+#define SEEN(H, V, A) do {                                                                      \
+        const int64_t by = (int64_t)(A) * PIX_K;                                                \
+        const int px = SCREEN_W / 2 + (int)((int64_t)(H) * 65536 / by), py = SCREEN_H / 2 - (int)((int64_t)(V) * 65536 / by); \
+        r[0] = px < r[0] ? px : r[0], r[2] = px > r[2] ? px : r[2];                             \
+        r[1] = py < r[1] ? py : r[1], r[3] = py > r[3] ? py : r[3];                             \
+    } while (0)
+    for (int i = 0; i < 8; i++) {
+        if (in >> i & 1)
+            SEEN(q[i][0], q[i][1], q[i][2]);
+        for (int b = 1; b < 8 && in != 255; b <<= 1) {       /* an edge through the plane before the eye */
+            const int j = i | b;
+            if (j == i || (in >> i & 1) == (in >> j & 1))
+                continue;
+            const fix t = (fix)((int64_t)(near - q[i][2]) * 65536 / (q[j][2] - q[i][2]));
+            SEEN(q[i][0] + fmul(q[j][0] - q[i][0], t), q[i][1] + fmul(q[j][1] - q[i][1], t), near);
+        }
+    }
+#undef SEEN
+    return 1;
+}
+
+/* Is there no block at all between the eye and this cell, whichever part of it one looks at?
+ * Slab by slab along the way it is farthest off: what lies between the eye and a cell is, in
+ * each, a rectangle that grows evenly from the eye's point to the cell's side. */
+static int all_clear(const World *w, const BoxScene *s, const int e[3], const int to[3], int water)
+{
+    const fix o[3] = {s->ex, s->ey, s->ez};
+    int m = 0, far = 0;
+    for (int i = 0; i < 3; i++) {
+        const int n = to[i] < e[i] ? e[i] - to[i] : to[i] - e[i];
+        if (n > far)
+            far = n, m = i;
+    }
+    if (far < 2) {                                 /* next to it, or one across a corner */
+        for (int x = e[0] < to[0] ? e[0] : to[0]; x <= (e[0] < to[0] ? to[0] : e[0]); x++)
+            for (int y = e[1] < to[1] ? e[1] : to[1]; y <= (e[1] < to[1] ? to[1] : e[1]); y++)
+                for (int z = e[2] < to[2] ? e[2] : to[2]; z <= (e[2] < to[2] ? to[2] : e[2]); z++) {
+                    const uint8_t b = (unsigned)y < WORLD_H ? w->blocks[WIDX(x, y, z)] : 0;
+                    if (b && (x != e[0] || y != e[1] || z != e[2]) && !(water && b == B_WATER))
+                        return 0;
+                }
+        return 1;
+    }
+    const int up = to[m] > e[m], p = m == 0 ? 1 : 0, q = m == 2 ? 1 : 2;
+    /* from the eye to the cell's far side along m, and how the four edges go per block of it */
+    const fix deep = up ? FIX(to[m] + 1) - o[m] : o[m] - FIX(to[m]);
+    const uint32_t near_inv = inverse(deep - FIX_ONE), far_inv = inverse(deep);
+    fix at[4][2];                                  /* p low, p high, q low, q high: now, per block */
+    for (int i = 0; i < 4; i++) {
+        const int k = i < 2 ? p : q;
+        const fix gap = FIX(to[k] + (i & 1)) - o[k];
+        /* the edge that spreads the most: to the near side if it leads away, else to the far one */
+        const uint32_t inv = (gap > 0) == (i & 1) ? near_inv : far_inv;
+        at[i][1] = (fix)((int64_t)gap * inv >> 16);
+        at[i][0] = o[k];
+    }
+    fix gone = 0, next = up ? FIX(e[m] + 1) - o[m] : o[m] - FIX(e[m]);
+    int c[3];
+    for (int n = 0; n <= far; n++, gone = next, next += FIX_ONE) {
+        fix lo[2], hi[2];
+        for (int k = 0; k < 2; k++) {
+            const fix l = at[2 * k][1], h = at[2 * k + 1][1];
+            /* (a hair in from the edge: rounding must not touch the block it stands on) */
+            lo[k] = at[2 * k][0] + fmul(l, l < 0 ? next : gone) + FIX_ONE / 128;
+            hi[k] = at[2 * k + 1][0] + fmul(h, h > 0 ? next : gone) - FIX_ONE / 128;
+        }
+        const int last = n == far;                 /* its own slab: not past itself */
+        int p0 = FLOOR(lo[0]), p1 = FLOOR(hi[0]), q0 = FLOOR(lo[1]), q1 = FLOOR(hi[1]);
+        if (last)
+            p0 = clampi(p0, to[p] < e[p] ? to[p] : e[p], to[p]), p1 = clampi(p1, to[p], to[p] > e[p] ? to[p] : e[p]),
+            q0 = clampi(q0, to[q] < e[q] ? to[q] : e[q], to[q]), q1 = clampi(q1, to[q], to[q] > e[q] ? to[q] : e[q]);
+        c[m] = up ? e[m] + n : e[m] - n;
+        for (c[p] = p0; c[p] <= p1; c[p]++)
+            for (c[q] = q0; c[q] <= q1; c[q]++) {
+                if ((unsigned)c[1] >= WORLD_H)
+                    continue;
+                const uint8_t b = w->blocks[WIDX(c[0], c[1], c[2])];
+                if (b && !(water && b == B_WATER) && (n || c[0] != e[0] || c[1] != e[1] || c[2] != e[2]))
+                    return 0;                      /* (the eye's own does not count) */
+            }
+    }
+    return 1;
+}
+
+/* Does the ray along d from the eye reach the cell `to` with no block before it? */
+static int way_clear(const World *w, const BoxScene *s, const int e[3], const fix d[3], const uint32_t inv[3],
+                     const int to[3], int water)
+{
+    const fix o[3] = {s->ex, s->ey, s->ez};
+    int left = 0, p[3] = {e[0], e[1], e[2]};
+    uint32_t next[3];
+    for (int i = 0; i < 3; i++) {
+        const int n = to[i] - e[i];
+        left += n < 0 ? -n : n;
+        const fix frac = o[i] & (FIX_ONE - 1);
+        const uint64_t t = (uint64_t)(uint32_t)(d[i] > 0 ? FIX_ONE - frac : frac) * inv[i] >> 16;
+        next[i] = n == 0 ? T_INF : t > T_INF ? T_INF : (uint32_t)t;
+    }
+    while (--left > 0) {
+        const int i = next[0] <= next[1] ? (next[0] <= next[2] ? 0 : 2) : (next[1] <= next[2] ? 1 : 2);
+        p[i] += to[i] > e[i] ? 1 : -1;
+        next[i] = p[i] == to[i] ? T_INF : next[i] + inv[i];
+        if ((unsigned)p[1] < WORLD_H) {
+            const uint8_t b = w->blocks[WIDX(p[0], p[1], p[2])];
+            if (b && !(water && b == B_WATER))
+                return 0;
+        }
+    }
+    return 1;
+}
+
+/* One of them, and whether something can stand before it. */
+typedef struct {
+    const World *w;
+    const BoxScene *s;
+    const int *clip;
+    int e[3], to[3];             /* the eye's cell and its own */
+    int water, clear, lit;
+    int loose;                   /* far off: what hides a part of one row hides as much of the next */
+} Sight;
+
+static int sees(const Sight *g, int x, int y)
+{
+    const View *v = &g->s->v;
+    const fix hx = (x - SCREEN_W / 2) * PIX_K + PIX_K / 2, vy = (SCREEN_H / 2 - y) * PIX_K - PIX_K / 2;
+    const fix d[3] = {v->f[0] + fmul(v->u[0], vy) + fmul(v->r[0], hx), v->f[1] + fmul(v->u[1], vy),
+                      v->f[2] + fmul(v->u[2], vy) + fmul(v->r[2], hx)};
+    const uint32_t inv[3] = {inverse(d[0]), inverse(d[1]), inverse(d[2])};
+    return way_clear(g->w, g->s, g->e, d, inv, g->to, g->water);
+}
+
+/* where between a (seen or not) and b (the other) that changes: the first pixel like b */
+static int change(const Sight *g, int a, int b, int y, int at_a)
+{
+    while (b - a > 1) {
+        const int m = (a + b) / 2;
+        if (sees(g, m, y) == at_a)
+            a = m;
+        else
+            b = m;
+    }
+    return b;
+}
+
+/* the part of pixels *x0 .. *x1 - 1 of row y that is seen; 0: none */
+static int seen_part(const Sight *g, int y, int *x0, int *x1)
+{
+    const int a = *x0, b = *x1 - 1, l = sees(g, a, y), r = b == a ? l : sees(g, b, y);
+    if (l && r)
+        return 1;
+    if (l) {
+        *x1 = change(g, a, b, y, 1);
+    } else if (r) {
+        *x0 = change(g, a, b, y, 0);
+    } else {
+        const int m = (a + b) / 2;
+        if (b - a < 4 || !sees(g, m, y))
+            return 0;
+        *x0 = change(g, a, m, y, 0), *x1 = change(g, m, b, y, 1);
+    }
+    return *x0 < *x1;
+}
+
+typedef struct { fix x, y; } Spot;            /* on the screen, in pixels */
+
+/* The pixels whose middles lie in the polygon p, by rows, within clip: from[y] .. to[y] - 1.
+ * Those with a common edge neither overlap nor leave a gap. 0: none; the rows go to *y0, *y1. */
+static int polygon_rows(const Spot *p, int n, const int clip[4], int16_t *from, int16_t *to, int *y0, int *y1)
+{
+    fix lo = p[0].y, hi = p[0].y;
+    for (int i = 1; i < n; i++)
+        lo = p[i].y < lo ? p[i].y : lo, hi = p[i].y > hi ? p[i].y : hi;
+    const int top = clampi(FLOOR(lo + FIX_ONE / 2 - 1), clip[1], clip[3] + 1);
+    const int bottom = clampi(FLOOR(hi + FIX_ONE / 2 - 1), clip[1], clip[3] + 1);
+    if (top >= bottom)
+        return 0;
+    for (int y = top; y < bottom; y++)
+        from[y] = SCREEN_W, to[y] = 0;
+    for (int i = 0; i < n; i++) {
+        Spot a = p[i], b = p[i + 1 == n ? 0 : i + 1];
+        if (a.y > b.y || (a.y == b.y && a.x > b.x)) {
+            const Spot q = a;
+            a = b, b = q;
+        }
+        const int e0 = clampi(FLOOR(a.y + FIX_ONE / 2 - 1), top, bottom), e1 = clampi(FLOOR(b.y + FIX_ONE / 2 - 1), top, bottom);
+        if (e0 >= e1)
+            continue;
+        fix slope = 0, x = a.x / 2 + b.x / 2;
+        if (b.y - a.y >= FIX_ONE) {
+            slope = (fix)((int64_t)(b.x - a.x) * inverse(b.y - a.y) >> 16);
+            x = a.x + (fix)((int64_t)slope * (FIX(e0) + FIX_ONE / 2 - a.y) >> 16);
+        }
+        for (int y = e0; y < e1; y++, x += slope) {
+            const int at = clampi(FLOOR(x + FIX_ONE / 2 - 1), clip[0], clip[2] + 1);
+            from[y] = at < from[y] ? (int16_t)at : from[y], to[y] = at > to[y] ? (int16_t)at : to[y];
+        }
+    }
+    *y0 = top, *y1 = bottom;
+    return 1;
+}
+
+/* A side's corners on the screen, what lies behind the eye cut off; how many (0: all of it) */
+static int side_corners(const BoxScene *s, const Side *o, Spot out[5])
+{
+    const fix near = FIX_ONE / 16;
+    fix q[4][3];
+    for (int i = 0; i < 4; i++) {
+        fix at[3];
+        const fix a = i == 1 || i == 2 ? o->hi[0] : o->lo[0], b = i >= 2 ? o->hi[1] : o->lo[1];
+        if (o->axis < 3)
+            at[o->axis] = o->c, at[o->a] = a, at[o->b] = b;
+        else
+            at[0] = a, at[1] = b, at[2] = o->axis == 3 ? a - o->c : o->c - a;
+        q[i][0] = fmul(at[0], s->v.r[0]) + fmul(at[2], s->v.r[2]);
+        q[i][1] = fmul(at[0], s->v.u[0]) + fmul(at[1], s->v.u[1]) + fmul(at[2], s->v.u[2]);
+        q[i][2] = fmul(at[0], s->v.f[0]) + fmul(at[1], s->v.f[1]) + fmul(at[2], s->v.f[2]);
+    }
+    int n = 0;
+#define ON_SCREEN(H, V, A) do {                                                                  \
+        const uint32_t inv = inverse(A);                                                         \
+        const fix h = (fix)((int64_t)(H) * inv >> 16), u = (fix)((int64_t)(V) * inv >> 16);      \
+        out[n].x = FIX(SCREEN_W / 2) + (fix)((int64_t)h * (int)(65536ll * 65536 / PIX_K) >> 16); \
+        out[n++].y = FIX(SCREEN_H / 2) - (fix)((int64_t)u * (int)(65536ll * 65536 / PIX_K) >> 16); \
+    } while (0)
+    for (int i = 0; i < 4; i++) {
+        const fix *a = q[i], *b = q[(i + 1) & 3];
+        if (a[2] >= near)
+            ON_SCREEN(a[0], a[1], a[2]);
+        if ((a[2] >= near) != (b[2] >= near)) {
+            /* (always from the same end: the two sides of an edge are cut at one spot) */
+            const fix *l = a[2] < b[2] ? a : b, *m = a[2] < b[2] ? b : a;
+            const fix t = fdiv(near - l[2], m[2] - l[2]);
+            ON_SCREEN(l[0] + fmul(m[0] - l[0], t), l[1] + fmul(m[1] - l[1], t), near);
+        }
+    }
+#undef ON_SCREEN
+    return n;
+}
+
+/* n pixels of a picture (16 x 16) from its row r and column c on, both 16.16 of all of it */
+static inline void span_fill(uint16_t *out, const uint16_t *px, uint32_t r, uint32_t c, int32_t dr, int32_t dc,
+                             int n, int keyed, int lit)
+{
+#define TEXEL px[(r >> 8 & 0xF0) | (c >> 12 & 15)]
+    if (!keyed)
+        for (; n > 0; n--, r += (uint32_t)dr, c += (uint32_t)dc)
+            *out++ = TEXEL;
+    else if (!lit)
+        for (; n > 0; n--, out++, r += (uint32_t)dr, c += (uint32_t)dc) {
+            const uint16_t q = TEXEL;
+            if (q != SPRITE_KEY)
+                *out = q;
+        }
+    else
+        for (; n > 0; n--, out++, r += (uint32_t)dr, c += (uint32_t)dc) {
+            const uint16_t q = TEXEL;
+            if (q != SPRITE_KEY)
+                *out = lighten(q);
+        }
+#undef TEXEL
+}
+
+static int draw_side(uint16_t *fb, const Sight *g, const Side *o)
+{
+    Spot p[5];
+    int16_t from[SCREEN_H], to[SCREEN_H];
+    int y0, y1;
+    const int n = side_corners(g->s, o, p);
+    if (n < 3 || !polygon_rows(p, n, g->clip, from, to, &y0, &y1))
+        return 0;
+    const View *v = &g->s->v;
+    const uint32_t c = (uint32_t)(o->c < 0 ? -o->c : o->c);
+    const fix per = o->axis < 3 ? v->r[o->axis] : o->axis == 3 ? v->r[0] - v->r[2] : v->r[0] + v->r[2];
+    /* the picture's rows and columns along a and b, either way round */
+    const int across = o->sa == 1 || o->sa == -1;             /* its columns run along a */
+    const uint32_t flip_a = o->sa < 0 ? ~0u : 0, flip_b = o->sb < 0 ? ~0u : 0;
+    const uint16_t *const px = o->px;
+    const int keyed = o->keyed || g->lit, level = o->axis == 1;
+    /* where the ray at pixel (X, Y) meets it: along a and b, from the eye */
+    fix row[3], den0 = 0;
+#define TO_ROW(Y) do {                                                                           \
+        const fix vy = (SCREEN_H / 2 - (Y)) * PIX_K - PIX_K / 2;                                 \
+        for (int k = 0; k < 3; k++)                                                              \
+            row[k] = v->f[k] + fmul(v->u[k], vy);                                                \
+        den0 = o->axis < 3 ? row[o->axis] : o->axis == 3 ? row[0] - row[2] : row[0] + row[2];    \
+    } while (0)
+#define MEET(X, T, PA, PB) do {                                                                  \
+        const fix hx = ((X) - SCREEN_W / 2) * PIX_K + PIX_K / 2;                                 \
+        const uint32_t t = (T);                                                                  \
+        PA = (fix)((int64_t)(row[o->a] + fmul(v->r[o->a], hx)) * t >> 16);                       \
+        PB = (fix)((int64_t)(o->b == 1 ? row[1] : row[2] + fmul(v->r[2], hx)) * t >> 16);        \
+    } while (0)
+#define DEN(X) (den0 + fmul(per, ((X) - SCREEN_W / 2) * PIX_K + PIX_K / 2))
+    /* Nearly the same distance all over (a quarter more at most, less where its texels are
+     * big): then the picture lies on it evenly, wrong by half a texel at most, and its slopes
+     * are worked out once. */
+    int xl = SCREEN_W, xr = 0, even = 0;
+    for (int y = y0; y < y1; y++)
+        xl = from[y] < xl ? from[y] : xl, xr = to[y] > xr ? to[y] : xr;
+    if (xl >= xr)
+        return 0;
+    int32_t ax = 0, ay = 0, bx = 0, by = 0, a0 = 0, b0 = 0, along_r = 0, along_c = 0;
+    {
+        fix least = FIX(1000), most = 0;
+        for (int i = 0; i < 4; i++) {
+            if (!(i & 1))
+                TO_ROW(i ? y1 : y0 - 1);
+            fix d = DEN(i & 1 ? xr : xl - 1);
+            d = (d ^ o->c) < 0 ? 0 : d < 0 ? -d : d;
+            least = d < least ? d : least, most = d > most ? d : most;
+        }
+        even = least > 16 && most - least < least >> (xr - xl > 64 || y1 - y0 > 64 ? 5 : 2);
+    }
+    if (even) {
+        const int xm = (xl + xr) / 2, ym = (y0 + y1) / 2, w = (xr - xl) / 2 + 1, h = (y1 - y0) / 2 + 1;
+        fix p0, q0, p1, q1;
+        TO_ROW(ym);
+        MEET(xm, (uint32_t)((uint64_t)c * inverse(DEN(xm)) >> 16), a0, b0);
+        MEET(xm - w, (uint32_t)((uint64_t)c * inverse(DEN(xm - w)) >> 16), p0, q0);
+        MEET(xm + w, (uint32_t)((uint64_t)c * inverse(DEN(xm + w)) >> 16), p1, q1);
+        ax = (p1 - p0) / (2 * w), bx = (q1 - q0) / (2 * w);
+        TO_ROW(ym - h);
+        MEET(xm, (uint32_t)((uint64_t)c * inverse(DEN(xm)) >> 16), p0, q0);
+        TO_ROW(ym + h);
+        MEET(xm, (uint32_t)((uint64_t)c * inverse(DEN(xm)) >> 16), p1, q1);
+        ay = (p1 - p0) / (2 * h), by = (q1 - q0) / (2 * h);
+        a0 -= ax * xm + ay * ym, b0 -= bx * xm + by * ym;       /* at pixel (0, 0) */
+        along_r = across ? (flip_b ? -bx : bx) : (flip_a ? -ax : ax);
+        along_c = across ? (flip_a ? -ax : ax) : (flip_b ? -bx : bx);
+    }
+    int cut0 = 0, cut1 = 0, cut = 0;                          /* loose: the part seen of the row before */
+    int state = 2, any = 0;                                   /* the row before: 0 hidden, 1 seen, 2 look */
+    for (int y = y0; y < y1; y++) {
+        int x0 = from[y], x1 = to[y];
+        if (x0 >= x1)
+            continue;
+        if (!g->clear) {
+            if (cut && (y & 1)) {
+                x0 = cut0 > x0 ? cut0 : x0, x1 = cut1 < x1 ? cut1 : x1;
+                if (x0 >= x1)
+                    continue;
+            } else if ((state == 2 && !g->loose) || y == y0 || !(y & 1)) {
+                const int w0 = x0, w1 = x1;
+                cut = 0;
+                if (!seen_part(g, y, &x0, &x1)) {
+                    state = 0;
+                    continue;
+                }
+                state = x0 == w0 && x1 == w1 ? 1 : 2;
+                cut = state == 2 && g->loose, cut0 = x0 == w0 ? 0 : x0, cut1 = x1 == w1 ? SCREEN_W : x1;
+            } else if (!state) {
+                continue;
+            }
+        }
+        any = 1;
+        uint32_t r0 = 0, c0 = 0, r1, c1;
+        uint16_t *out = fb + y * SCREEN_W + x0;
+        if (even) {
+            /* both ends within the side, if need be by moving the row's picture a little */
+            const int k = x1 - x0 - 1;
+            fix pa = a0 + ax * x0 + ay * y, pb = b0 + bx * x0 + by * y;
+            fix l = ax < 0 ? pa + ax * k : pa, h = ax < 0 ? pa : pa + ax * k;
+            pa += h >= o->hi[0] ? o->hi[0] - 1 - h : l < o->lo[0] ? o->lo[0] - l : 0;
+            l = bx < 0 ? pb + bx * k : pb, h = bx < 0 ? pb : pb + bx * k;
+            pb += h >= o->hi[1] ? o->hi[1] - 1 - h : l < o->lo[1] ? o->lo[1] - l : 0;
+            const uint32_t ua = (uint32_t)(pa - o->from[0]) ^ flip_a, ub = (uint32_t)(pb - o->from[1]) ^ flip_b;
+            r0 = across ? ub : ua, c0 = across ? ua : ub;
+            span_fill(out, px, r0, c0, along_r, along_c, k + 1, keyed, g->lit);
+            continue;
+        }
+        TO_ROW(y);
+        const uint32_t flat = level ? (uint32_t)((uint64_t)c * inverse(den0) >> 16) : 0;
+        /* where the middle of pixel X looks, row and column of the picture in 16.16 of all of it */
+#define LOOK(X, ROW, COL) do {                                                                   \
+            fix pa, pb;                                                                          \
+            MEET(X, level ? flat : (uint32_t)((uint64_t)c * inverse(DEN(X)) >> 16), pa, pb);     \
+            pa = pa < o->lo[0] ? o->lo[0] : pa >= o->hi[0] ? o->hi[0] - 1 : pa;                  \
+            pb = pb < o->lo[1] ? o->lo[1] : pb >= o->hi[1] ? o->hi[1] - 1 : pb;                  \
+            const uint32_t ua = (uint32_t)(pa - o->from[0]) ^ flip_a, ub = (uint32_t)(pb - o->from[1]) ^ flip_b; \
+            ROW = across ? ub : ua, COL = across ? ua : ub;                                      \
+        } while (0)
+        LOOK(x0, r0, c0);
+        for (int x = x0; x < x1;) {
+            int k = x1 - 1 - x;                               /* on to the last pixel, or SPAN further */
+            int32_t dr = 0, dc = 0;
+            r1 = r0, c1 = c0;
+            if (k > SPAN && !level)
+                k = SPAN;
+            if (k > 0) {
+                LOOK(x + k, r1, c1);
+                if (k == SPAN)
+                    dr = (int32_t)(r1 - r0) / SPAN, dc = (int32_t)(c1 - c0) / SPAN;
+                else
+                    dr = (int32_t)(r1 - r0) / k, dc = (int32_t)(c1 - c0) / k;
+            }
+            x += k;
+            if (x == x1 - 1)
+                k++, x++;                                     /* and that one too */
+            span_fill(out, px, r0, c0, dr, dc, k, keyed, g->lit);
+            out += k;
+            r0 = r1, c0 = c1;
+        }
+#undef LOOK
+#undef DEN
+#undef MEET
+#undef TO_ROW
+    }
+    return any;
+}
+
+/* Could part a hide some of part b (both from the eye)? Not if a plane lies between them with
+ * the eye on b's side of it. Those that run into each other: the later in the list. */
+static int may_hide(const fix a[2][3], const fix b[2][3], int later)
+{
+    int apart = 0;
+    for (int k = 0; k < 3; k++) {
+        if (a[0][k] >= b[1][k]) {
+            if (a[0][k] >= 0)
+                return 0;
+            apart = 1;
+        }
+        if (a[1][k] <= b[0][k]) {
+            if (a[1][k] <= 0)
+                return 0;
+            apart = 1;
+        }
+    }
+    return apart || later;
+}
+
+/* A plant some way off: is all of it seen (1), or none (0)? Four looks at it, for they stand about
+ * by the hundred; -1: some of it, so row by row. */
+int render_plant_looks = 1;
+static int plant_seen(const Sight *g, const fix cell[3])
+{
+    const fix in = FIX_ONE / 8, lo[3] = {cell[0] + in, cell[1], cell[2] + in},
+              hi[3] = {cell[0] + FIX_ONE - in, cell[1] + FIX_FRAC(13, 16), cell[2] + FIX_ONE - in};
+    int r[4], n = 0;
+    if (!shape_rect(g->s, lo, hi, r))
+        return -1;
+    const int side = (r[2] - r[0]) / 5, top = r[1] + 1, low = r[3] - 1;
+    if (r[0] < 0 || r[1] < 0 || r[2] >= SCREEN_W || r[3] >= SCREEN_H)
+        return -1;                       /* (over the edge of the screen: as the near ones) */
+    n = sees(g, r[0] + side, low) + sees(g, r[2] - side, low);
+    if (n == 1)
+        return -1;
+    n += sees(g, r[0] + side, top);
+    if (n == 1 || n == 2)
+        return -1;
+    n += sees(g, r[2] - side, top);
+    return n == 4 ? 1 : n ? -1 : 0;
+}
+
+static void draw_shape(uint16_t *fb, const World *w, const BoxScene *s, const ShapeAt *a, const int clip[4])
+{
+    Sight g = {.w = w, .s = s, .clip = clip, .e = {FLOOR(s->ex), FLOOR(s->ey), FLOOR(s->ez)}, .to = {a->x, a->y, a->z}};
+    const fix cell[3] = {FIX(a->x) - s->ex, FIX(a->y) - s->ey, FIX(a->z) - s->ez};
+    /* the light and fog, by how far off its middle is */
+    const fix mx = cell[0] + FIX_ONE / 2, my = cell[1] + FIX_ONE / 2, mz = cell[2] + FIX_ONE / 2;
+    const fix dist = (fix)isqrt64((uint64_t)((int64_t)mx * mx + (int64_t)my * my + (int64_t)mz * mz));
+    if (dist >= FIX(s->view))
+        return;
+    int f = ((int)((dist >> 6) * 1000 / (FIX(s->view) >> 6)) - 200) * 1000 / 800;
+    f = f <= 0 ? 0 : 240 * f / 1000 * f / 1000;
+#ifndef NO_FAR
+    if (!s->cave && s->view == VIEW_MOVE)
+        f = open_fog((int)(dist >> 12));
+#endif
+    g.water = (unsigned)g.e[1] < WORLD_H && w->blocks[WIDX(g.e[0], g.e[1], g.e[2])] == B_WATER;
+    const int far_plant = shape_plant(a->id) && dist > FIX(8) && render_plant_looks, look = far_plant ? plant_seen(&g, cell) : -1;
+    if (!look)
+        return;
+    g.loose = shape_plant(a->id) && dist > FIX(4) && render_plant_looks;
+    g.clear = look == 1 || all_clear(w, s, g.e, g.to, g.water);
+    g.lit = (int32_t)WIDX(a->x, a->y, a->z) == shape_target;
+    ShapePart part[SHAPE_PARTS];
+    fix at[SHAPE_PARTS][2][3];
+    const int parts = shape_parts(a->id, world_joins(w, a->x, a->y, a->z, a->id), part);
+    for (int i = 0; i < parts; i++)
+        for (int k = 0; k < 3; k++)
+            at[i][0][k] = cell[k] + part[i].lo[k] * (FIX_ONE / 16), at[i][1][k] = cell[k] + part[i].hi[k] * (FIX_ONE / 16);
+    int drawn = 0;
+    if (part[0].kind >= PART_D1 && far_plant) {         /* (so far off, whichever is in front looks the same) */
+        for (int i = 0; i < 2; i++) {
+            Side side;
+            part_sides(s, &part[i], cell, FLOOR(dist), f, &side);
+            drawn |= draw_side(fb, &g, &side);
+        }
+    } else if (part[0].kind >= PART_D1) {
+        /* two sheets through each other: their four halves, from far to near */
+        Side half[4];
+        fix far[4];
+        int order[4];
+        for (int i = 0; i < 4; i++) {
+            part_sides(s, &part[i / 2], cell, FLOOR(dist), f, &half[i]);
+            const fix mid = (half[i].lo[0] + half[i].hi[0]) / 2;
+            half[i].lo[0] = i & 1 ? mid : half[i].lo[0], half[i].hi[0] = i & 1 ? half[i].hi[0] : mid;
+            const fix x = (half[i].lo[0] + half[i].hi[0]) / 2, z = half[i].axis == 3 ? x - half[i].c : half[i].c - x;
+            far[i] = fmul(x, x) + fmul(z, z);
+            int j = i;
+            for (; j > 0 && far[order[j - 1]] < far[i]; j--)
+                order[j] = order[j - 1];
+            order[j] = i;
+        }
+        for (int i = 0; i < 4; i++)
+            drawn |= draw_side(fb, &g, &half[order[i]]);
+    } else {
+        for (unsigned left = (1u << parts) - 1; left;) {
+            int next = -1;
+            for (int i = 0; i < parts && next < 0; i++) {
+                int hides = !(left >> i & 1);
+                for (int k = 0; k < parts && !hides; k++)
+                    hides = k != i && (left >> k & 1) && may_hide(at[i], at[k], i > k);
+                next = hides ? next : i;
+            }
+            next = next < 0 ? __builtin_ctz(left) : next;
+            left &= ~(1u << next);
+            Side side[3];
+            const int n = part_sides(s, &part[next], cell, FLOOR(dist), f, side);
+            for (int i = 0; i < n; i++) {
+                /* sheets farther off and nearly edge on: hardly a pixel wide */
+                const fix c = side[i].c < 0 ? -side[i].c : side[i].c;
+                if (part[next].kind == PART_BOX || dist < FIX(4) || c * 5 > dist)
+                    drawn |= draw_side(fb, &g, &side[i]);
+            }
+        }
+    }
+    render_shapes_drawn += drawn;
+}
+
+/* Is the way along d (as far ahead as t) from the eye clear of blocks? */
+static int open_to(const World *w, const BoxScene *s, const int e[3], const fix d[3], fix far, int water)
+{
+    const fix o[3] = {s->ex, s->ey, s->ez};
+    uint32_t next[3], inv[3];
+    int p[3] = {e[0], e[1], e[2]};
+    for (int i = 0; i < 3; i++) {
+        const fix frac = o[i] & (FIX_ONE - 1);
+        inv[i] = inverse(d[i]);
+        const uint64_t t = (uint64_t)(uint32_t)(d[i] > 0 ? FIX_ONE - frac : frac) * inv[i] >> 16;
+        next[i] = t > T_INF ? T_INF : (uint32_t)t;
+    }
+    for (int n = 0; n < 200; n++) {
+        const int i = next[0] <= next[1] ? (next[0] <= next[2] ? 0 : 2) : (next[1] <= next[2] ? 1 : 2);
+        if (next[i] >= (uint32_t)far)
+            return 1;
+        p[i] += d[i] > 0 ? 1 : -1;
+        next[i] += inv[i];
+        if ((unsigned)p[1] < WORLD_H) {
+            const uint8_t b = w->blocks[WIDX(p[0], p[1], p[2])];
+            if (b && !(water && b == B_WATER))
+                return 0;
+        }
+    }
+    return 0;
+}
+
+static void draw_sprite(uint16_t *fb, const World *w, const BoxScene *s, const RSprite *p)
+{
+    const View *v = &s->v;
+    const fix dx = p->x - s->ex, dy = p->y - s->ey, dz = p->z - s->ez;
+    const fix a = fmul(dx, v->f[0]) + fmul(dy, v->f[1]) + fmul(dz, v->f[2]);
+    if (a < FIX_ONE / 4 || a > FIX(s->view))
+        return;
+    const fix h = fmul(dx, v->r[0]) + fmul(dz, v->r[2]), u = fmul(dx, v->u[0]) + fmul(dy, v->u[1]) + fmul(dz, v->u[2]);
+    const int64_t by = (int64_t)a * PIX_K;
+    const int mx = SCREEN_W / 2 + (int)((int64_t)h * 65536 / by), my = SCREEN_H / 2 - (int)((int64_t)u * 65536 / by);
+    const int wide = (int)((int64_t)p->size * 65536 / by);
+    if (wide < 2 || mx + wide < 0 || mx - wide > SCREEN_W || my + wide < 0 || my - wide > SCREEN_H)
+        return;
+    int f = ((int)((a >> 6) * 1000 / (FIX(s->view) >> 6)) - 200) * 1000 / 800;
+    f = f <= 0 ? 0 : 240 * f / 1000 * f / 1000;
+    uint16_t lit[256];
+    for (int i = 0; i < 256; i++) {
+        const uint16_t q = p->px[i];
+        const int c[3] = {(q >> 11) << 3, ((q >> 5) & 63) << 2, (q & 31) << 3};
+        lit[i] = q == SPRITE_KEY ? SPRITE_KEY : box_colour(s, c, 256, f, p->glow);
+    }
+    const int e[3] = {FLOOR(s->ex), FLOOR(s->ey), FLOOR(s->ez)}, to[3] = {FLOOR(p->x), FLOOR(p->y), FLOOR(p->z)};
+    const int water = (unsigned)e[1] < WORLD_H && w->blocks[WIDX(e[0], e[1], e[2])] == B_WATER;
+    const int clear = all_clear(w, s, e, to, water);
+    const int x0 = mx - wide / 2, y0 = my - wide / 2, step = FIX(16) / wide;
+    for (int y = y0 < 0 ? 0 : y0; y < y0 + wide && y < SCREEN_H; y++)
+        for (int x = x0 < 0 ? 0 : x0; x < x0 + wide && x < SCREEN_W; x++) {
+            const uint16_t c = lit[((y - y0) * step >> 16) * 16 + ((x - x0) * step >> 16)];
+            if (c == SPRITE_KEY)
+                continue;
+            if (!clear) {
+                const fix vy = (SCREEN_H / 2 - y) * PIX_K - PIX_K / 2, hx = (x - SCREEN_W / 2) * PIX_K + PIX_K / 2;
+                const fix d[3] = {v->f[0] + fmul(v->u[0], vy) + fmul(v->r[0], hx), v->f[1] + fmul(v->u[1], vy),
+                                  v->f[2] + fmul(v->u[2], vy) + fmul(v->r[2], hx)};
+                if (!open_to(w, s, e, d, a - FIX_ONE / 16, water))
+                    continue;
+            }
+            fb[y * SCREEN_W + x] = c;
+        }
+}
+
+/* The things that face you, put among the shaped blocks (id 0). */
+static void sprites_find(const BoxScene *s)
+{
+    for (int i = 0; i < sprite_n && shapes_n < SHAPES_SEEN; i++) {
+        const RSprite *p = &sprite_list[i];
+        ShapeAt *o = &shapes[shapes_n++];
+        const fix dx = p->x - s->ex, dy = p->y - s->ey, dz = p->z - s->ez;
+        o->x = i, o->y = o->z = 0, o->id = 0;
+        o->far = (dx < 0 ? -dx : dx) + (dy < 0 ? -dy : dy) + (dz < 0 ? -dz : dz);
+    }
+}
+
+/* The shaped blocks that could show, the farthest first. */
+static void shapes_find(const World *w, const BoxScene *s, int view)
+{
+    const int cx = chunk_of(FLOOR(s->ex)), cz = chunk_of(FLOOR(s->ez)), n = view / CHUNK + 1;
+    const View *v = &s->v;
+    const fix tw = SCREEN_W / 2 * PIX_K, th = SCREEN_H / 2 * PIX_K, ball = FIX_FRAC(9, 10);
+    const fix rw = fmul(ball, FIX_ONE + tw), rh = fmul(ball, FIX_ONE + th);
+    shapes_n = 0;
+    for (int i = cx - n; i <= cx + n; i++)
+        for (int k = cz - n; k <= cz + n; k++) {
+            const ShapeSlot *q = &w->shapes[i & (SLOTS - 1)][k & (SLOTS - 1)];
+            if (!q->n || w->slot_cx[i & (SLOTS - 1)][k & (SLOTS - 1)] != i || w->slot_cz[i & (SLOTS - 1)][k & (SLOTS - 1)] != k)
+                continue;
+            for (int m = 0; m < q->n; m++) {
+                const int x = i * CHUNK + (q->at[m] >> 10), z = k * CHUNK + (q->at[m] >> 6 & 15), y = q->at[m] & 63;
+                const fix dx = FIX(x) + FIX_ONE / 2 - s->ex, dy = FIX(y) + FIX_ONE / 2 - s->ey, dz = FIX(z) + FIX_ONE / 2 - s->ez;
+                const fix a = fmul(dx, v->f[0]) + fmul(dy, v->f[1]) + fmul(dz, v->f[2]);
+                if (a < -ball || a > FIX(view))
+                    continue;
+                fix h = fmul(dx, v->r[0]) + fmul(dz, v->r[2]);
+                h = h < 0 ? -h : h;
+                if (h - fmul(tw, a) > rw)
+                    continue;
+                fix u = fmul(dx, v->u[0]) + fmul(dy, v->u[1]) + fmul(dz, v->u[2]);
+                u = u < 0 ? -u : u;
+                if (u - fmul(th, a) > rh)
+                    continue;
+                if (shapes_n == SHAPES_SEEN) {
+                    if (view > 6)
+                        shapes_find(w, s, view * 2 / 3);       /* too many: the nearer ones */
+                    return;
+                }
+                ShapeAt *o = &shapes[shapes_n++];
+                o->x = x, o->y = y, o->z = z, o->id = q->id[m];
+                o->far = (dx < 0 ? -dx : dx) + (dy < 0 ? -dy : dy) + (dz < 0 ? -dz : dz);
+            }
+        }
+}
+
+static void shapes_sort(void)
+{
+    for (int gap = shapes_n > 40 ? 40 : shapes_n / 2; gap > 0; gap = gap == 40 ? 13 : gap > 4 ? 4 : gap > 1 ? 1 : 0)
+        for (int i = gap; i < shapes_n; i++) {
+            const ShapeAt q = shapes[i];
+            int j = i;
+            for (; j >= gap && shapes[j - gap].far < q.far; j -= gap)
+                shapes[j] = shapes[j - gap];
+            shapes[j] = q;
+        }
+}
+
+/* All of it, far to near. clip (x0 y0 x1 y1, inclusive): where the shaped blocks may paint */
+static void draw_boxes(uint16_t *fb, const World *w, const BoxScene *s, const int clip[4])
+{
+    enum { MAXB = 432 };
     int order[MAXB], first[256];            /* (a group is a byte) */
     fix far[MAXB];
     const int all = box_n < MAXB ? box_n : MAXB;
@@ -3306,7 +4148,15 @@ static void draw_boxes(uint16_t *fb, const World *w, const BoxScene *s)
             order[j] = order[j - 1];
         order[j] = i;
     }
-    for (int i = 0; i < n; i++) {
+    int next = 0;                        /* the shaped blocks in their turn */
+    for (int i = 0; i <= n; i++) {
+        for (; next < shapes_n && (i == n || shapes[next].far >= far[order[i]]); next++)
+            if (shapes[next].id)
+                draw_shape(fb, w, s, &shapes[next], clip);
+            else
+                draw_sprite(fb, w, s, &sprite_list[shapes[next].x]);
+        if (i == n)
+            break;
         const RBox *b = &box_list[order[i]];
         if (b->group) {
             draw_group(fb, w, s, order[i], all, far);
@@ -3688,36 +4538,72 @@ int render_boxes_later, render_boxes_left;
 
 static void boxes_now(uint16_t *fb, const World *w, const Camera *cam, int cave, int shut,
                       const DayColours *dc, fix fx, fix fy, fix fz, fix rx, fix rz, fix ux,
-                      fix uy, fix uz)
+                      fix uy, fix uz, int over)
 {
-    const int hollow = cave && cave_realm == REALM_HOLLOW;
     BoxScene bs = {{{fx, fy, fz}, {rx, 0, rz}, {ux, uy, uz}}, cam->x, cam->y, cam->z,
-                   {0}, {0}, shut ? CAVE_BLOCKS : VIEW_MOVE, cave};
+                   {0}, {0}, cave ? cave_view() : shut ? CAVE_BLOCKS : VIEW_MOVE, cave};
     for (int c = 0; c < 3; c++) {
-        bs.light[c] = hollow ? HOLLOW_LIGHT[c] : cave ? 256 : dc->light[c];
-        bs.fog[c] = cave ? (hollow ? (int[]){HOLLOW_R, HOLLOW_G, HOLLOW_B}[c]
-                                   : (int[]){CAVE_R, CAVE_G, CAVE_B}[c])
-                         : dc->fog[c];
+        bs.light[c] = !cave ? dc->light[c] : cave_realm == REALM_SURFACE ? 256
+                    : (cave_realm == REALM_HOLLOW ? HOLLOW_LIGHT : EMBER_LIGHT)[c];
+        bs.fog[c] = cave ? CAVE_FOG[cave_realm][c] : dc->fog[c];
     }
+    int clip[4] = {0, 0, SCREEN_W - 1, SCREEN_H - 1};
+    render_shapes_drawn = 0;
+    shapes_find(w, &bs, bs.view);
+    if (shapes_n && over) {
+        /* over a picture that has the shaped blocks already: only those round the boxes again,
+         * for the ones in front of them */
+        clip[0] = SCREEN_W, clip[1] = SCREEN_H, clip[2] = clip[3] = -1;
+        for (int i = 0; i < box_n + sprite_n; i++) {
+            const RBox *b = &box_list[i];
+            const RSprite *p = i < box_n ? 0 : &sprite_list[i - box_n];
+            const fix out = p ? p->size : b->hx + b->hy + b->hz;
+            const fix mid[3] = {(p ? p->x : b->x) - bs.ex, (p ? p->y : b->y) - bs.ey, (p ? p->z : b->z) - bs.ez};
+            const fix lo[3] = {mid[0] - out, mid[1] - out, mid[2] - out}, hi[3] = {mid[0] + out, mid[1] + out, mid[2] + out};
+            int r[4];
+            if (!shape_rect(&bs, lo, hi, r) || r[2] < 0 || r[3] < 0 || r[0] >= SCREEN_W || r[1] >= SCREEN_H)
+                continue;
+            clip[0] = r[0] < clip[0] ? r[0] : clip[0], clip[1] = r[1] < clip[1] ? r[1] : clip[1];
+            clip[2] = r[2] > clip[2] ? r[2] : clip[2], clip[3] = r[3] > clip[3] ? r[3] : clip[3];
+        }
+        clip[0] = clip[0] < 0 ? 0 : clip[0], clip[1] = clip[1] < 0 ? 0 : clip[1];
+        clip[2] = clip[2] >= SCREEN_W ? SCREEN_W - 1 : clip[2], clip[3] = clip[3] >= SCREEN_H ? SCREEN_H - 1 : clip[3];
+        if (clip[0] > clip[2] || clip[1] > clip[3])
+            shapes_n = 0;
+    }
+    sprites_find(&bs);
+    if (shapes_n)
+        shapes_sort();
     if (crack.stage > 0)
         draw_crack(fb, w, &bs);
-    draw_boxes(fb, w, &bs);
+    draw_boxes(fb, w, &bs, clip);
+}
+
+/* Is any shaped block near enough to be drawn? */
+static int shapes_near(const World *w, const Camera *cam)
+{
+    const int cx = chunk_of(FLOOR(cam->x)), cz = chunk_of(FLOOR(cam->z)), n = VIEW_MOVE / CHUNK + 1;
+    for (int i = cx - n; i <= cx + n; i++)
+        for (int k = cz - n; k <= cz + n; k++)
+            if (w->shapes[i & (SLOTS - 1)][k & (SLOTS - 1)].n)
+                return 1;
+    return 0;
 }
 
 void render_boxes_over(uint16_t *fb, const World *w, const Camera *cam)
 {
     render_boxes_drawn = 0;
     const int x = FLOOR(cam->x), y = FLOOR(cam->y), z = FLOOR(cam->z);
-    if ((box_n > 0 || crack.stage) && world_loaded(w, x, z) && y >= 0) {
+    if ((box_n > 0 || crack.stage || sprite_n) && world_loaded(w, x, z) && y >= 0) {
         const int water = y < WORLD_H && w->blocks[WIDX(x, 0, z) + y] == B_WATER;
         const int cave = world_underground(w, x, y, z);
         DayColours dc;
         day_colours(day_level, &dc);
         fix sy = fsin(cam->yaw), cy = fcos(cam->yaw), sp = fsin(cam->pitch), cp = fcos(cam->pitch);
         boxes_now(fb, w, cam, cave, cave || water, &dc, fmul(sy, cp), sp, fmul(cy, cp), cy, -sy,
-                  -fmul(sy, sp), cp, -fmul(cy, sp));
+                  -fmul(sy, sp), cp, -fmul(cy, sp), 1);
     }
-    box_n = 0, crack.stage = 0;
+    box_n = sprite_n = 0, crack.stage = 0;
 }
 
 /* How far rays may go from (x, z) now, in whole blocks: `most`, or to the nearest
@@ -3767,7 +4653,7 @@ void render_world_part(uint16_t *fb, const World *w, const Camera *cam, int scal
     if (parts == 1) {
         int behind = 0;
         for (int h = 0; h < 2 * NBANDS; h++) {
-            const int d = band_level[h] - day_level;
+            const int d = LIGHT_OF(band_level[h]) - LIGHT_OF(day_level) + 2 * (STORM_OF(band_level[h]) - STORM_OF(day_level));
             behind = d > behind ? d : -d > behind ? -d : behind;
         }
         if (behind)
@@ -3809,11 +4695,11 @@ void render_world_part(uint16_t *fb, const World *w, const Camera *cam, int scal
     const int cave = world_underground(w, FLOOR(cam->x), FLOOR(cam->y), FLOOR(cam->z));
     const int shut = cave || r.skip_water;  /* a short view, stepped in the plain loop */
     const int most = scale == 1 ? VIEW_BLOCKS : VIEW_MOVE;
-    const int view = shut ? CAVE_BLOCKS : inside ? render_view(w, cam->x, cam->z, most) : most;
+    const int view = cave ? cave_view() : shut ? CAVE_BLOCKS : inside ? render_view(w, cam->x, cam->z, most) : most;
     r.tmax = (uint32_t)view << 16;
     r.ao_t = (uint32_t)(!render_ao ? 0 : scale == 1 ? AO_BLOCKS1 : AO_BLOCKS) << 16;
     r.far_t = (uint32_t)LOD_FAR << 16;
-    r.like = day_level * 2 > RENDER_LIGHTS ? 0xE71C : 0xF79E;
+    r.like = LIGHT_OF(day_level) * 2 > RENDER_LIGHTS ? 0xE71C : 0xF79E;
     r.sheen = 0;
     ao_key = 0xFFFFFFFFu;                   /* (blocks may have changed) */
     memset(ao_memo, 0xFF, sizeof ao_memo);
@@ -3829,8 +4715,10 @@ void render_world_part(uint16_t *fb, const World *w, const Camera *cam, int scal
     else if (!day_work && scale == 2)
         sharp_half();
     lit_now = cave ? lit_cave : lit_open;
-    r.cave = shut && render_skip_empty;     /* (no skipping: plain stepping, for tests) */
-    band_now = cave ? band_cave : r.skip_water ? band_water : band_open;
+    /* (no skipping: plain stepping, for tests) */
+    r.cave = !shut || !render_skip_empty ? 0 : cave && !r.skip_water && w->realm != REALM_SURFACE ? 24 : 16;
+    r.gap_lo = w->gap_lo, r.gap_hi = w->gap_hi;
+    band_now = cave ? (cave_realm == REALM_EMBER ? band_ember : band_cave) : r.skip_water ? band_water : band_open;
     if (scale == 1 && band_now == band_open) {  /* a ray per pixel: lit_sharp */
         /* all bands the first time (about 55 ms on the calculator), after that a band a
          * frame as the light changes (but for a sharpened picture's parts, as above) */
@@ -3873,8 +4761,7 @@ void render_world_part(uint16_t *fb, const World *w, const Camera *cam, int scal
             w->tdy = inverse(by);
             uint16_t sky = w->up_sky = sky_colour(by, &dc);
             if (cave)
-                sky = cave_realm == REALM_HOLLOW ? RGB(HOLLOW_R, HOLLOW_G, HOLLOW_B)
-                                                 : RGB(CAVE_R, CAVE_G, CAVE_B);
+                sky = CAVE_SKY;
             else if (r.skip_water)
                 sky = w->up_sky = RGB(dc.fog[0], dc.fog[1], dc.fog[2]);
             w->sky = sky;
@@ -3918,8 +4805,7 @@ void render_world_part(uint16_t *fb, const World *w, const Camera *cam, int scal
         uint16_t sky = sky_colour(by, &dc);
         r.up_sky = sky;                    /* out of a cave mouth: still the sky */
         if (cave)                                /* the far end of a cave: darkness */
-            sky = cave_realm == REALM_HOLLOW ? RGB(HOLLOW_R, HOLLOW_G, HOLLOW_B)
-                                             : RGB(CAVE_R, CAVE_G, CAVE_B);
+            sky = CAVE_SKY;
         else if (r.skip_water)                   /* under water: the same murk all round */
             sky = r.up_sky = RGB(dc.fog[0], dc.fog[1], dc.fog[2]);
         row_sky[row * scale] = row_sky[row * scale + scale - 1] = sky;
@@ -3977,9 +4863,12 @@ void render_world_part(uint16_t *fb, const World *w, const Camera *cam, int scal
     /* the boxes: now, or left for render_boxes_over (not under water: the tint below goes
      * over them too) */
     render_boxes_left = render_boxes_later && !r.skip_water;
-    if ((box_n > 0 || crack.stage) && inside && !render_boxes_left)
-        boxes_now(fb, w, cam, cave, shut, &dc, fx, fy, fz, rx, rz, ux, uy, uz);
-    box_n = 0, crack.stage = 0;            /* each frame sets its own */
+    if (render_boxes_left)
+        box_n = sprite_n = 0, crack.stage = 0;
+    shape_target = target;
+    if (inside && (box_n > 0 || crack.stage || sprite_n || shapes_near(w, cam)))
+        boxes_now(fb, w, cam, cave, shut, &dc, fx, fy, fz, rx, rz, ux, uy, uz, 0);
+    box_n = sprite_n = 0, crack.stage = 0;            /* each frame sets its own */
     if (r.skip_water) {                    /* under water: tint everything blue */
         const uint16_t tint = RGB(40 * dc.light[0] / 256, 90 * dc.light[1] / 256,
                                   200 * dc.light[2] / 256);

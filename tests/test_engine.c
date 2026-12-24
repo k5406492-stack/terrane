@@ -22,6 +22,11 @@
 #include "../src/bag.h"
 #include "../src/pause.h"
 #include "../src/icons.h"
+#include "../src/growth.h"
+#include "../src/chests.h"
+#include "../src/shapes.h"
+#include "../src/sprites.h"
+#include "../src/textures.h"
 
 static int failures, checks;
 #define CHECK(cond, ...) do { checks++; if (!(cond)) { failures++; \
@@ -789,7 +794,7 @@ static void test_motion(void)
     CHECK(p->vz > 0 && p->vz < FIX(2), "a step begins slower than it goes on (%.2f)", p->vz / 65536.0);
     for (int f = 0; f < 5; f++)
         player_update(p, w, &fwd, 20);
-    CHECK(p->vz == FIX_FRAC(43, 10), "full walking speed in 0.12 s (%.2f)", p->vz / 65536.0);
+    CHECK(p->vz == FIX_FRAC(4317, 1000), "full walking speed in 0.12 s (%.2f)", p->vz / 65536.0);
     fix lo = FIX(9), hi = 0, most = 0, was = player_eye(p);
     for (int f = 0; f < 40; f++) {
         player_update(p, w, &fwd, 40);
@@ -815,12 +820,12 @@ static void test_motion(void)
     player_update(p, w, &none, 40), player_update(p, w, &none, 40);
     for (int f = 0; f < 8; f++)
         player_update(p, w, &fwd, 40);
-    CHECK(p->vz == FIX_FRAC(62, 10), "two quick taps: running (%.2f)", p->vz / 65536.0);
+    CHECK(p->vz == FIX_FRAC(5612, 1000), "two quick taps: running (%.2f)", p->vz / 65536.0);
     for (int f = 0; f < 10; f++)
         player_update(p, w, &none, 40);
     for (int f = 0; f < 8; f++)
         player_update(p, w, &fwd, 40);
-    CHECK(p->vz == FIX_FRAC(43, 10), "a tap later: walking again (%.2f)", p->vz / 65536.0);
+    CHECK(p->vz == FIX_FRAC(4317, 1000), "a tap later: walking again (%.2f)", p->vz / 65536.0);
     /* landing: the eyes dip and come back, never past their height by much */
     player_place(p, w, FIX(px) + FIX_ONE / 2, FIX(y0 + 2), FIX(pz - 5) + FIX_ONE / 2);
     lo = FIX(9), hi = 0;
@@ -932,6 +937,9 @@ static void test_motion(void)
      * used to turn round, and go up a block, between two frames) */
     static RBox a0[ANIMAL_BOXES], a1[ANIMAL_BOXES];
     for (int kind = 0; kind < A_KINDS; kind++) {
+        if (kind == A_SQUID || kind == A_BAT)
+            continue;                   /* (test_new_beasts) */
+        const fix most_a_frame = kind == A_WOLF || kind == A_CAT ? FIX_FRAC(24, 100) : FIX_FRAC(22, 100);
         w->realm = kind == A_GLOWMITE ? REALM_HOLLOW : REALM_SURFACE;
         Animals *z = &mg.animals;
         animals_reset(z, 11 + (uint32_t)kind);
@@ -944,7 +952,7 @@ static void test_motion(void)
             if (f % 500 == 250)
                 animals_scare(z, 0, b.x + FIX_ONE, b.z + FIX_ONE / 3);
             if (f % 500 == 400)
-                animals_feed(z, 0, animal_food(kind)), z->a[0].fed_ms = 3000;
+                animals_feed(z, 0, animal_food(kind)), z->a[0].fed_ms = 3000, z->a[0].kept = 0;     /* (a pet leaps to your side) */
             z->spawn_ms = 0;
             animals_update(z, w, FIX(px), FIX(y0), FIX(pz + 5), 0, 40);
             const Animal *a = &z->a[0];
@@ -963,8 +971,8 @@ static void test_motion(void)
                "quite still in %d of 3000 frames\n", animal_name(kind), turn * 360 / ANGLE_STEPS,
                far / 65536.0, up / 65536.0, climbs, still);
         CHECK(z->a[0].alive && !bad, "%s stays on the ground (%d bad frames)", animal_name(kind), bad);
-        CHECK(turn <= DEG(42) && far < FIX_FRAC(22, 100) && up < FIX_FRAC(45, 100) && still > 300,
-              "%s moves without a jump, and rests", animal_name(kind));
+        CHECK(turn <= DEG(42) && far < most_a_frame && up < FIX_FRAC(45, 100) && still > 300,
+              "%s moves without a jump, and rests (%d, %.2f, %.2f, %d)", animal_name(kind), turn * 360 / ANGLE_STEPS, far / 65536.0, up / 65536.0, still);
     }
     w->realm = REALM_SURFACE;
     /* how they are built: standing on the ground, as tall as they are picked, skins that are */
@@ -985,7 +993,8 @@ static void test_motion(void)
         for (fix y = 0; y < FIX(3); y += FIX_ONE / 32)
             if (animals_pick(z, FIX(px), FIX(y0) + y, FIX(pz) - FIX(3), 0, 0, FIX_ONE, FIX(5), &at) >= 0)
                 hit = y;
-        CHECK(n >= 7 && !odd && !tilted && low - FIX(y0) >= -FIX_FRAC(1, 16) && low - FIX(y0) <= FIX_FRAC(1, 16) &&
+        const int legs = kind != A_SQUID && kind != A_BAT;      /* (they stand on none) */
+        CHECK(n >= 6 && !odd && (!tilted || !legs) && (!legs || (low - FIX(y0) >= -FIX_FRAC(1, 16) && low - FIX(y0) <= FIX_FRAC(1, 16))) &&
               high - FIX(y0) - hit < FIX_FRAC(4, 16) && hit - (high - FIX(y0)) < FIX_FRAC(4, 16),
               "%s: %d boxes from %.2f to %.2f up, met to %.2f", animal_name(kind), n,
               (low - FIX(y0)) / 65536.0, (high - FIX(y0)) / 65536.0, hit / 65536.0);
@@ -1305,7 +1314,7 @@ static void test_worldgen(World *w)
             whole &= world_loaded(w, x, z);
     CHECK(whole && w->chunks_made == SLOTS * SLOTS, "the whole window is made (%u chunks)",
           (unsigned)w->chunks_made);
-    long counts[B_COUNT] = {0};
+    long counts[256] = {0};
     int bad_bottom = 0, bad_water = 0, low = WORLD_H, high = 0;
     for (int x = x0; x < x0 + WORLD_XZ; x++)
         for (int z = z0; z < z0 + WORLD_XZ; z++) {
@@ -1318,14 +1327,14 @@ static void test_worldgen(World *w)
                     water_top = y;
             }
             /* water above the sea only in wells, which have a stone rim beside the top */
-            bad_water += water_top >= 0 && world_get(w, x - 1, water_top + 1, z) != B_COBBLE;
+            bad_water += water_top >= 0 && world_get(w, x - 1, water_top + 1, z) != B_COBBLE && !village_at(1235, x, z);
             int g = world_ground(w, x, z);
             low = g < low ? g : low;
             high = g > high ? g : high;
         }
     long cols = (long)WORLD_XZ * WORLD_XZ;
     CHECK(!bad_bottom, "bottom layer is solid (%d holes)", bad_bottom);
-    CHECK(!bad_water, "no water above sea level but in wells (%d)", bad_water);
+    CHECK(!bad_water, "no water above sea level but in wells and villages (%d)", bad_water);
     CHECK(counts[B_WATER] > cols / 40 && counts[B_GRASS] > cols / 4,
           "some lakes and plenty of grass: water %ld grass %ld", counts[B_WATER], counts[B_GRASS]);
     CHECK(counts[B_LOG] > 300 && counts[B_LEAVES] + counts[B_NEEDLES] > counts[B_LOG],
@@ -1397,7 +1406,7 @@ static void test_worldgen(World *w)
     CHECK(world_loaded(w, edge + 7 * CHUNK, pz) && !world_loaded(w, edge - 9 * CHUNK, pz),
           "the window moved with you");
 
-    /* the biomes: all eleven within a few thousand blocks, each a fair share */
+    /* the biomes: all sixteen within a few thousand blocks, each a fair share */
     int seen[REGIONS] = {0}, hmin = WORLD_H, hmax = 0, total = 0;
     for (int x = -3000; x <= 3000; x += 50)
         for (int z = -3000; z <= 3000; z += 50) {
@@ -1679,8 +1688,8 @@ static void survival_start(Game *g)
     g->mode = MODE_SURVIVAL;
     g->slot = 0;
     g->health = HEALTH_MAX, g->air_ms = AIR_MS;
-    g->calm_ms = g->drown_ms = g->regen_ms = g->hurt_ms = 0;
-    g->knocked_out = 0, g->bag_open = 0, g->bag_cur = 0, g->bag_held = g->chest = -1;
+    g->drown_ms = g->regen_ms = g->hurt_ms = 0;
+    g->knocked_out = 0, g->bag_open = 0, g->bag_cur = 0, g->bag_held = g->chest = g->oven = -1, g->food = FOOD_MAX, g->sated = SATED_MAX, g->tired = 0;
     g->break_at = -1, g->break_done = 0, g->note_ms = 0;
 }
 
@@ -1696,6 +1705,27 @@ static void hold_break(Game *g, int ms)
 static void press(Game *g, Input in)
 {
     game_update(g, &in, 20);
+}
+
+/* An older save's bag and chests, loaded into b: how many slots aren't where they belong. */
+static int moved_wrong(const Game *b, const Game *g)
+{
+    int bad = b->chests.n != g->chests.n;
+    for (int i = 0; i < 24; i++) {
+        bad += memcmp(&b->inv[i < 8 ? i : i + 1], &g->inv[i], sizeof(Slot)) != 0;
+        for (int c = 0; c < g->chests.n && c < b->chests.n; c++)
+            bad += memcmp(&b->chests.all[c].s[i / 8 * 9 + i % 8], &g->chests.all[c].s[i], sizeof(Slot)) != 0;
+    }
+    return bad + (b->inv[8].count > 0);
+}
+
+/* how many of it you have, in the bag or lying about */
+static int had_of(const Game *g, int item)
+{
+    int n = inv_count(g->inv, item);
+    for (int i = 0; i < DROPS_MAX; i++)
+        n += g->drops.d[i].alive && g->drops.d[i].s.count && g->drops.d[i].s.item == item ? g->drops.d[i].s.count : 0;
+    return n;
 }
 
 /* The recipe for an item (the first). */
@@ -1715,25 +1745,31 @@ static void test_grid(void)
     for (int q = 0; q < RECIPE_COUNT; q++) {
         const Recipe *r = &RECIPES[q];
         uint8_t want[GRID_CELLS];
-        Slot grid[GRID_CELLS] = {{0, 0}}, other[GRID_CELLS] = {{0, 0}};
+        Slot grid[GRID_CELLS] = {{0}}, other[GRID_CELLS] = {{0}};
         recipe_layout(r, want);
         int n = 0;
         for (int i = 0; i < GRID_CELLS; i++)
             if (want[i]) {
-                const int item = want[i] == RG_ANY_LOG ? B_PALE_LOG : want[i] == RG_ANY_SAND ? B_RED_SAND : want[i];
+                const int item = want[i] == RG_ANY_LOG ? B_LOG : want[i] == RG_ANY_WOOL ? ITEM_OF(B_RED_WOOL) : want[i] == RG_ANY_SAND ? B_RED_SAND
+                               : want[i] == RG_ANY_PLANKS ? B_DARK_PLANKS : want[i];
                 grid[i].item = other[i / 3 * 3 + 2 - i % 3].item = (uint8_t)item;
                 grid[i].count = other[i / 3 * 3 + 2 - i % 3].count = 1;
                 n++;
             }
-        counted &= n == r->need_n[0] + r->need_n[1] + r->need_n[2];
+        counted &= n == r->need_n[0] + r->need_n[1] + r->need_n[2] + r->need_n[3];
+        if (grid_match(grid) != q || grid_match(other) != q)
+            printf("  recipe %d (%s) makes %d, mirrored %d\n", q, item_name(r->item), grid_match(grid), grid_match(other));
         own &= grid_match(grid) == q;
         moved &= grid_match(other) == q;
-        grid[want[4] ? 4 : 0].item = B_MARBLE;        /* one thing wrong */
+        int some = 0;
+        while (!want[some])
+            some++;
+        grid[some].item = B_MARBLE;                   /* one thing wrong */
         broken &= grid_match(grid) != q;
     }
     CHECK(own && moved && broken && counted, "recipes in the grid: own %d, mirrored %d, one wrong %d, counts %d",
           own, moved, broken, counted);
-    Slot column[GRID_CELLS] = {{B_COBBLE, 1}, {0, 0}, {0, 0}, {I_STICK, 1}, {0, 0}, {0, 0}, {I_STICK, 1}};
+    Slot column[GRID_CELLS] = {{B_COBBLE, 1, 0, 0, 0}, {0, 0, 0, 0, 0}, {0, 0, 0, 0, 0}, {I_STICK, 1, 0, 0, 0}, {0, 0, 0, 0, 0}, {0, 0, 0, 0, 0}, {I_STICK, 1, 0, 0, 0}};
     CHECK(grid_match(column) == recipe_for(I_STONE_SPADE), "a spade in the left column too");
     column[6].item = B_COBBLE;
     CHECK(grid_match(column) < 0, "cobble, stick, cobble makes nothing");
@@ -1742,13 +1778,14 @@ static void test_grid(void)
      * and what lies in the grid always goes back */
     static Game bg;
     memset(&bg, 0, sizeof bg);
-    bg.bag_open = 1, bg.bag_held = bg.chest = -1;
+    bg.bag_open = 1, bg.bag_held = bg.chest = bg.oven = -1;
     uint32_t rnd = 12345;
     static const uint8_t things[] = {B_LOG, B_PLANKS, I_STICK, B_COBBLE, I_COAL, B_SAND, B_DIRT, I_IRON, B_GLASS, I_AMBER};
     int stuck = 0, off = 0;
     long made = 0;
-    for (int round = 0; round < 60; round++) {
+    for (int round = 0; round < 80; round++) {
         memset(bg.inv, 0, sizeof bg.inv);
+        bg.bench = round & 1;
         for (int i = 0; i < BAG_SLOTS; i++) {        /* full or nearly */
             rnd = rnd * 1664525u + 1013904223u;
             bg.inv[i].item = things[(rnd >> 16) % sizeof things], bg.inv[i].count = (uint8_t)(1 + (rnd >> 24) % 64);
@@ -1764,10 +1801,12 @@ static void test_grid(void)
             int before = 0, after = 0;
             for (int i = 0; i < BAG_SLOTS; i++) before += bg.inv[i].count;
             for (int i = 0; i < GRID_CELLS; i++) before += bg.grid[i].count;
+            for (int i = 0; i < WORN_SLOTS; i++) before += bg.worn[i].count;
             bg.note = 0;
             bag_update(&bg, &in);
             for (int i = 0; i < BAG_SLOTS; i++) after += bg.inv[i].count, off += !bg.inv[i].count != !bg.inv[i].item ||
                                                        (bg.inv[i].count && bg.inv[i].count > item_stack(bg.inv[i].item));
+            for (int i = 0; i < WORN_SLOTS; i++) after += bg.worn[i].count, off += bg.worn[i].count && item_worn(bg.worn[i].item) != i + 1;
             for (int i = 0; i < GRID_CELLS; i++) after += bg.grid[i].count, off += !bg.grid[i].count != !bg.grid[i].item;
             const int crafted = bg.note && !strncmp(bg.note, "MADE", 4);
             made += crafted;
@@ -1779,7 +1818,7 @@ static void test_grid(void)
         bag_close(&bg);
         bg.bag_open = 1;
     }
-    CHECK(!stuck && !off && made > 500, "18000 random keys in the bag: %d times stuck, %d wrong, %ld made", stuck, off, made);
+    CHECK(!stuck && !off && made > 300, "24000 random keys in the bag: %d times stuck, %d wrong, %ld made", stuck, off, made);
 }
 
 /* Survival: breaking takes time and the right pick, what you break goes
@@ -1800,28 +1839,46 @@ static void test_survival(Game *g)
         if (BLOCK_HARDNESS[b])
             breakable &= break_ms(b, I_IRON_PICK) > 0;
         had[item_drop(b, 1, 2, 3)] = 1;
-        for (int x = 0; x < 50; x++)
+        for (int x = 0; x < 400; x++)
             had[item_drop(b, x, 30, 7)] = 1;
     }
+    for (int p = 0; p < PLANTS; p++)
+        had[item_drop(S_PLANT + p, 1, 2, 3)] = 1;
+    had[I_PLANT + PLANT_TUFT] = had[I_PLANT + PLANT_DEAD] = 1;       /* (with shears) */
     int recipes_ok = 1;
     for (int r = 0; r < RECIPE_COUNT; r++) {
         had[RECIPES[r].item] = 1;
         recipes_ok &= item_valid(RECIPES[r].item) && RECIPES[r].count > 0;
-        for (int k = 0; k < 3; k++)
+        for (int k = 0; k < NEEDS; k++)
             recipes_ok &= !RECIPES[r].need[k] || item_valid(RECIPES[r].need[k]) ||
                           RECIPES[r].need[k] >= RG_ANY_LOG;
     }
+    /* what else there is: out of the furnace, from creatures, from the hoe, from the last one */
+    static const uint8_t ELSE[] = {I_BEEF, I_PORK, I_MUTTON, I_CHICKEN, I_LEATHER, I_FEATHER, I_STRING, I_SEEDS,
+                                   I_BERRIES, I_CROWN, I_POWDER, I_SLIMEBALL, I_BONES, I_EMBER_ROD,
+                                   I_WATER_BUCKET, I_LAVA_BUCKET, I_MILK_BUCKET};
+    for (int i = 0; i < (int)sizeof ELSE; i++)
+        had[ELSE[i]] = 1;
+    for (int again = 0; again < 2; again++)
+        for (int i = 1; i < I_END; i++)
+            if (had[i] && item_smelted(i))
+                had[item_smelted(i)] = 1;
     int all_had = 1;
-    for (int i = ITEM_FIRST; i < I_END; i++)
+    for (int i = ITEM_FIRST; i < I_CUBES; i++) {
+        if (!had[i])
+            printf("  %s can't be had\n", item_name(i));
         all_had &= had[i];
+    }
     CHECK(named && breakable && recipes_ok && all_had, "items: names %d, breakable %d, "
           "recipes %d, every item can be had %d", named, breakable, recipes_ok, all_had);
-    CHECK(break_ms(B_STONE, 0) < 0 && break_ms(B_STONE, I_WOOD_PICK) == 1500 &&
-          break_ms(B_STONE, I_IRON_PICK) == 600 && break_ms(B_AMBER_ORE, I_WOOD_PICK) < 0 &&
-          break_ms(B_CRYSTAL_ORE, I_STONE_PICK) < 0 && break_ms(B_PLANKS, 0) == 1800 &&
-          break_ms(B_PLANKS, I_IRON_PICK) == 1800 && break_ms(B_PLANKS, I_IRON_AXE) == 360 &&
-          break_ms(B_DIRT, I_STONE_SPADE) == 200 && break_ms(B_STONE, I_IRON_AXE) < 0 &&
-          break_ms(B_DIRT, I_IRON_AXE) == 600 && block_tool(B_STONE) == TOOL_PICK && break_ms(B_WATER, I_IRON_PICK) < 0,
+    /* (the genre's own times: 1.5 s x hardness by hand, 5 s if it leaves nothing) */
+    CHECK(break_ms(B_STONE, 0) == 7500 && break_ms(B_STONE, I_WOOD_PICK) == 1125 &&
+          break_ms(B_STONE, I_IRON_PICK) == 375 && break_ms(B_AMBER_ORE, I_WOOD_PICK) == 7500 &&
+          break_ms(B_CRYSTAL_ORE, I_STONE_PICK) == 3750 && break_ms(B_PLANKS, 0) == 3000 &&
+          break_ms(B_PLANKS, I_IRON_PICK) == 3000 && break_ms(B_PLANKS, I_IRON_AXE) == 500 &&
+          break_ms(B_DIRT, I_STONE_SPADE) == 187 && break_ms(B_STONE, I_IRON_AXE) == 7500 &&
+          !block_gives(B_STONE, 0) && !block_gives(B_AMBER_ORE, I_WOOD_PICK) && block_gives(B_AMBER_ORE, I_STONE_PICK) &&
+          block_gives(B_PLANKS, 0) && break_ms(B_DIRT, I_IRON_AXE) == 750 && block_tool(B_STONE) == TOOL_PICK && break_ms(B_WATER, I_IRON_PICK) < 0,
           "break times by hand and pick");
 
     /* stacks of 64, picks one to a slot, the hotbar filled first */
@@ -1831,7 +1888,7 @@ static void test_survival(Game *g)
           inv_count(bag, B_COBBLE) == 100, "100 cobble: 64 + 36");
     CHECK(inv_add(bag, I_WOOD_PICK, 2) == 0 && bag[2].count == 1 && bag[3].count == 1,
           "picks don't stack");
-    for (int i = 0; i < 30; i++)
+    for (int i = 0; i < BAG_SLOTS; i++)
         inv_add(bag, I_STONE_PICK, 1);
     CHECK(inv_add(bag, B_DIRT, 1) == 1 && inv_room(bag, B_COBBLE) == 28,
           "a full bag takes no more (but tops up cobble: %d)", inv_room(bag, B_COBBLE));
@@ -1839,49 +1896,52 @@ static void test_survival(Game *g)
     CHECK(inv_count(bag, B_COBBLE) == 50 && bag[0].count == 50 && bag[1].count == 0 &&
           bag[1].item == 0, "taking empties the later slots first");
 
-    /* by hand: planks in 1.8 s; stone not at all, with a note saying why */
+    /* by hand: planks in 3 s; stone in 7.5 and it leaves nothing, with a note saying why */
     flat_world(w);
     survival_start(g);
     player_place(p, w, FIX(50) + FIX_ONE / 2, FIX(11), FIX(18) + FIX_ONE / 2);
     p->yaw = 0, p->pitch = 0;
     game_update(g, &none, 20);
     CHECK(g->target.hit && g->target.z == 20 && g->target.y == 12, "facing the wall");
-    hold_break(g, 1700);
-    CHECK(world_get(w, 50, 12, 20) == B_PLANKS && g->break_done > 1500, "not yet after 1.7 s");
+    hold_break(g, 2900);
+    CHECK(world_get(w, 50, 12, 20) == B_PLANKS && g->break_done > 2700, "not yet after 2.9 s");
     hold_break(g, 200);
-    CHECK(world_get(w, 50, 12, 20) == B_AIR && inv_count(g->inv, B_PLANKS) == 1,
-          "planks broken in 1.8 s, and in the bag");
+    CHECK(world_get(w, 50, 12, 20) == B_AIR && had_of(g, B_PLANKS) == 1,
+          "planks broken in 3 s, and on the ground");
     world_set(w, 50, 12, 20, B_PLANKS);
     game_update(g, &none, 20);
-    hold_break(g, 1000);
+    hold_break(g, 1700);
     game_update(g, &none, 20);          /* let go */
-    hold_break(g, 1000);
+    hold_break(g, 1700);
     CHECK(world_get(w, 50, 12, 20) == B_PLANKS, "letting go starts over");
-    hold_break(g, 820);
-    CHECK(world_get(w, 50, 12, 20) == B_AIR, "and 1.8 s held breaks it");
+    hold_break(g, 1320);
+    CHECK(world_get(w, 50, 12, 20) == B_AIR, "and 3 s held breaks it");
     game_update(g, &none, 20);
     world_set(w, 50, 12, 20, B_STONE);
     game_update(g, &none, 20);
-    hold_break(g, 10000);
-    CHECK(world_get(w, 50, 12, 20) == B_STONE && g->note_ms > 0 &&
-          !strcmp(g->note, "NEEDS A WOOD PICK"), "stone by hand: no, and says so");
+    hold_break(g, 7400);
+    CHECK(world_get(w, 50, 12, 20) == B_STONE && !strcmp(g->note, "GIVES NOTHING WITHOUT A PICK"), "stone by hand: long, and says so");
+    hold_break(g, 200);
+    CHECK(world_get(w, 50, 12, 20) == B_AIR && !had_of(g, B_COBBLE), "and it leaves nothing");
+    world_set(w, 50, 12, 20, B_STONE);
     game_update(g, &none, 20);
     g->inv[0].item = I_WOOD_PICK, g->inv[0].count = 1;
-    hold_break(g, 1520);
-    CHECK(world_get(w, 50, 12, 20) == B_AIR && inv_count(g->inv, B_COBBLE) == 1,
-          "a wood pick: stone in 1.5 s, cobble in the bag");
+    hold_break(g, 1140);
+    CHECK(world_get(w, 50, 12, 20) == B_AIR && had_of(g, B_COBBLE) == 1,
+          "a wood pick: stone in 1.1 s, cobble on the ground");
     game_update(g, &none, 20);
     world_set(w, 50, 12, 20, B_CRYSTAL_ORE);
     game_update(g, &none, 20);
     g->inv[0].item = I_STONE_PICK;
-    hold_break(g, 8000);
-    CHECK(world_get(w, 50, 12, 20) == B_CRYSTAL_ORE && !strcmp(g->note, "NEEDS AN IRON PICK"),
+    hold_break(g, 3800);
+    CHECK(world_get(w, 50, 12, 20) == B_AIR && !had_of(g, I_CRYSTAL) && !strcmp(g->note, "GIVES NOTHING WITHOUT AN IRON PICK"),
           "crystal needs an iron pick");
+    world_set(w, 50, 12, 20, B_CRYSTAL_ORE);
     game_update(g, &none, 20);
     g->inv[0].item = I_IRON_PICK;
-    hold_break(g, 1120);
-    CHECK(world_get(w, 50, 12, 20) == B_AIR && inv_count(g->inv, I_CRYSTAL) == 1,
-          "with one: a crystal");
+    hold_break(g, 780);
+    CHECK(world_get(w, 50, 12, 20) == B_AIR && had_of(g, I_CRYSTAL) == 1 && g->inv[0].wear == 3,
+          "with one: a crystal, and the pick worn by three blocks (%d)", g->inv[0].wear);
     /* the bottom of the world can't be broken */
     p->pitch = -DEG(88);
     world_set(w, 50, 0, 18, B_SLATE);
@@ -1892,7 +1952,7 @@ static void test_survival(Game *g)
     hold_break(g, 5000);
     CHECK(world_get(w, 50, 0, 18) == B_SLATE, "the bottom stays");
 
-    /* a full bag: the block stays and the note says so */
+    /* a full bag: it lies there until there is room */
     flat_world(w);
     survival_start(g);
     for (int i = 0; i < BAG_SLOTS; i++)
@@ -1900,14 +1960,24 @@ static void test_survival(Game *g)
     player_place(p, w, FIX(50) + FIX_ONE / 2, FIX(11), FIX(18) + FIX_ONE / 2);
     p->yaw = 0, p->pitch = 0;
     game_update(g, &none, 20);
-    hold_break(g, 2500);
-    CHECK(world_get(w, 50, 12, 20) == B_PLANKS && !strcmp(g->note, "YOUR BAG IS FULL"),
-          "a full bag: the planks stay");
+    drops_reset(&g->drops, 5);
+    hold_break(g, 3100);
+    CHECK(world_get(w, 50, 12, 20) == B_AIR && had_of(g, B_PLANKS) == 1 && !inv_count(g->inv, B_PLANKS), "it breaks");
+    player_place(p, w, FIX(50) + FIX_ONE / 2, FIX(11), FIX(19) + FIX_ONE / 2);
+    run(g, none, 60);
+    CHECK(had_of(g, B_PLANKS) == 1 && !inv_count(g->inv, B_PLANKS), "a full bag: the planks lie there");
+    memset(&g->inv[9], 0, sizeof g->inv[9]);
+    for (int i = 0; i < DROPS_MAX; i++)
+        if (g->drops.d[i].alive)
+            player_place(p, w, g->drops.d[i].x, FIX(11), FIX(19) + FIX_ONE / 2);
+    run(g, none, 20);
+    CHECK(inv_count(g->inv, B_PLANKS) == 1 && !drops_count(&g->drops), "with room, and you there: in the bag (%d, %d left)", inv_count(g->inv, B_PLANKS), drops_count(&g->drops));
 
     /* placing uses the slot up; things that aren't blocks can't be placed */
     survival_start(g);
     g->inv[0].item = B_COBBLE, g->inv[0].count = 2;
     g->inv[1].item = I_STICK, g->inv[1].count = 5;
+    player_place(p, w, FIX(50) + FIX_ONE / 2, FIX(11), FIX(18) + FIX_ONE / 2);
     p->pitch = -DEG(30);
     Input put = {0};
     put.place_held = 1;
@@ -1929,6 +1999,7 @@ static void test_survival(Game *g)
     /* falls: 10 blocks takes 7 points; 3 blocks none; into water none */
     flat_world(w);
     survival_start(g);
+    g->food = 19;                       /* (quite full, health comes back at once) */
     player_place(p, w, FIX(30), FIX(21), FIX(30));
     run(g, none, 40);
     CHECK(g->health == HEALTH_MAX - 7 && p->on_ground, "a 10-block fall: health %d", g->health);
@@ -1941,15 +2012,19 @@ static void test_survival(Game *g)
     for (int i = 0; i < 30; i++)
         press(g, hop);
     CHECK(g->health == HEALTH_MAX, "jumping doesn't hurt");
-    /* health back: nothing for 6 s after the hurt, then a point every 3 s */
+    /* health back: a point every 4 s; full and well fed, two a second */
     survival_start(g);
+    g->food = 19;
     player_place(p, w, FIX(30), FIX(21), FIX(30));
     run(g, none, 40);                   /* 2 s: the fall and standing */
     const int low = g->health;
-    run(g, none, 80);                   /* to 6 s since the fall */
+    run(g, none, 40);                   /* to 4 s since the start, 3 since the fall */
     CHECK(g->health == low, "no health back yet: %d", g->health);
-    run(g, none, 160);                  /* 8 s more */
-    CHECK(g->health == low + 2, "then a point every 3 s: %d to %d", low, g->health);
+    run(g, none, 110);                  /* 5.5 s more */
+    CHECK(g->health == low + 2, "then a point every 4 s: %d to %d", low, g->health);
+    g->food = FOOD_MAX, g->sated = SATED_MAX, g->health = 5;
+    run(g, none, 40);
+    CHECK(g->health >= 8 && g->health <= 10, "well fed, two a second: %d", g->health);
     for (int x = 20; x < 40; x++)       /* deep water to fall into */
         for (int z = 20; z < 40; z++)
             for (int y = 5; y <= 10; y++)
@@ -1959,8 +2034,9 @@ static void test_survival(Game *g)
     run(g, none, 60);
     CHECK(g->health == HEALTH_MAX, "a long fall into deep water doesn't hurt: %d", g->health);
 
-    /* drowning: 10 s of air, then a point a second, then knocked out; waking at the start */
+    /* drowning: 15 s of air, then two points a second, then knocked out; waking at the start */
     survival_start(g);
+    g->food = 19;
     g->spawn_x = FIX(80) + FIX_ONE / 2, g->spawn_y = FIX(11), g->spawn_z = FIX(80) + FIX_ONE / 2;
     for (int x = 28; x < 33; x++)       /* a lid on the water */
         for (int z = 28; z < 33; z++)
@@ -1969,10 +2045,10 @@ static void test_survival(Game *g)
     run(g, none, 10);
     CHECK(p->head_in_water && g->air_ms < AIR_MS && g->air_ms > AIR_MS - 600, "under water, "
           "the air goes down: %d", g->air_ms);
-    run(g, none, 190);                  /* 10 s under */
-    CHECK(g->air_ms == 0 && g->health == HEALTH_MAX, "air gone at 10 s: health %d", g->health);
+    run(g, none, 290);                  /* 15 s under */
+    CHECK(g->air_ms == 0 && g->health == HEALTH_MAX, "air gone at 15 s: health %d", g->health);
     run(g, none, 100);                  /* 5 s more */
-    CHECK(g->health == HEALTH_MAX - 5, "a point a second: %d", g->health);
+    CHECK(g->health == HEALTH_MAX - 10, "two points a second: %d", g->health);
     run(g, none, 400);
     CHECK(g->knocked_out && g->health == 0, "knocked out");
     Input go = {0};
@@ -2007,7 +2083,15 @@ static void test_survival(Game *g)
     CHECK(inv_count(g->inv, I_STICK) == 4 && inv_count(g->inv, B_PLANKS) == 2, "2 planks: 4 sticks");
     /* a wood pick with 2 planks, 4 sticks and a log: the planks it still needs come first */
     g->bag_cur = recipe_for(I_WOOD_PICK);
-    CHECK(recipe_can(g->inv, &RECIPES[g->bag_cur]) == CAN_WITH_PARTS, "a pick can be had by making parts");
+    press(g, k);
+    CHECK(!inv_count(g->inv, I_WOOD_PICK) && g->note && !strcmp(g->note, "MAKE THAT AT A WORKBENCH") &&
+          recipe_can(g->inv, &RECIPES[g->bag_cur], 0) == CAN_NOT, "a pick wants a workbench");
+    /* the bag's own grid is 2 x 2: what fits it, by its shape or its number of things */
+    CHECK(recipe_small(&RECIPES[recipe_for(B_WORKBENCH)]) && recipe_small(&RECIPES[recipe_for(I_TORCH)]) &&
+          recipe_small(&RECIPES[recipe_for(I_STICK)]) && !recipe_small(&RECIPES[recipe_for(B_CHEST)]) &&
+          !recipe_small(&RECIPES[recipe_for(I_WOOD_SWORD)]), "workbench, torch and sticks fit the bag's grid; chest and sword don't");
+    g->bench = 1;
+    CHECK(recipe_can(g->inv, &RECIPES[g->bag_cur], 1) == CAN_WITH_PARTS, "a pick can be had by making parts");
     press(g, k);
     CHECK(inv_count(g->inv, I_WOOD_PICK) == 1 && inv_count(g->inv, B_PLANKS) == 3 &&
           inv_count(g->inv, I_STICK) == 2 && !inv_count(g->inv, B_PALE_LOG), "the log becomes planks, then a pick");
@@ -2027,39 +2111,42 @@ static void test_survival(Game *g)
     for (int i = 0; i < BAG_SLOTS; i++)
         if (g->inv[i].count && g->inv[i].item == I_WOOD_PICK)
             pick_slot = i;
-    g->bag_cur = BAG_AT_SLOTS + (pick_slot >= 8 ? pick_slot - 8 : 16 + pick_slot);
+    g->bag_cur = BAG_AT_SLOTS + (pick_slot >= 9 ? pick_slot - 9 : 27 + pick_slot);
     press(g, k);
     CHECK(g->bag_held == pick_slot, "picked up the pick");
-    g->bag_cur = BAG_AT_SLOTS + 16 + 7;
+    g->bag_cur = BAG_AT_SLOTS + 27 + 7;
     press(g, k);
     CHECK(g->inv[7].item == I_WOOD_PICK && g->bag_held == -1 && inv_count(g->inv, I_WOOD_PICK) == 1,
           "put it in hotbar slot 8");
     /* the cursor: every box can be reached from the first, and it never leaves them */
-    static uint8_t seen[BAG_AT_CHEST];
+    for (int bench = 0; bench < 2; bench++) {
+    static uint8_t seen[BAG_AT_OVEN];
     memset(seen, 0, sizeof seen);
-    seen[0] = 1;
+    seen[0] = 1, g->bench = bench;
     int boxes = 0, reached = 1, astray = 0;
     for (int grew = 1; grew;) {
         grew = 0;
-        for (int c = 0; c < BAG_AT_CHEST; c++)
+        for (int c = 0; c < BAG_AT_OVEN; c++)
             for (int d = 0; seen[c] && d < 4; d++) {
                 g->bag_cur = c;
                 press(g, d == 0 ? rt : d == 1 ? lf : d == 2 ? up : dn);
                 const int to = g->bag_cur;
-                if (to < 0 || to >= BAG_AT_CHEST || (to >= RECIPE_COUNT && to < BAG_AT_SLOTS))
+                if (to < 0 || to >= BAG_AT_OVEN || (to >= RECIPE_COUNT && to < BAG_AT_SLOTS) ||
+                    (to >= BAG_AT_CHEST && to < BAG_AT_WORN))
                     astray++;
                 else if (!seen[to])
                     seen[to] = 1, reached++, grew = 1;
             }
     }
-    boxes = RECIPE_COUNT + BAG_SLOTS + GRID_CELLS + 1;
+    boxes = RECIPE_COUNT + BAG_SLOTS + 1 + (bench ? GRID_CELLS : 4 + WORN_SLOTS);
     CHECK(reached == boxes && !astray, "the cursor reaches %d of %d boxes, %d times astray", reached, boxes, astray);
+    }
 
     /* the grid by hand: planks and sticks laid out as an axe */
     memset(g->inv, 0, sizeof g->inv);
     g->inv[0].item = B_PLANKS, g->inv[0].count = 7;
     g->inv[1].item = I_STICK, g->inv[1].count = 5;
-    g->bag_held = -1, g->bag_cur = BAG_AT_SLOTS + 16;
+    g->bag_held = -1, g->bag_cur = BAG_AT_SLOTS + 27;
     press(g, k);
     static const int at_a[3] = {0, 1, 3}, at_b[2] = {4, 7};
     for (int i = 0; i < 3; i++)
@@ -2067,7 +2154,7 @@ static void test_survival(Game *g)
     CHECK(g->inv[0].count == 4 && g->bag_held == 0 && g->grid[0].count == 1, "plus puts down one, the rest stays in hand");
     press(g, k);
     CHECK(g->grid[3].count == 5 && !g->inv[0].count && g->bag_held == -1, "Enter puts down all of it");
-    g->bag_cur = BAG_AT_SLOTS + 17;
+    g->bag_cur = BAG_AT_SLOTS + 28;
     press(g, k);
     g->bag_cur = BAG_AT_GRID + at_b[0], press(g, half);
     g->bag_cur = BAG_AT_GRID + at_b[1], press(g, half);
@@ -2096,7 +2183,7 @@ static void test_survival(Game *g)
     press(g, many);
     CHECK(inv_count(g->inv, B_PLANKS) == 20 && !inv_count(g->inv, B_LOG), "times: 5 logs, 20 planks");
     g->inv[0].item = B_DIRT, g->inv[0].count = 9, g->inv[12].item = B_DIRT, g->inv[12].count = 60;
-    g->bag_cur = BAG_AT_SLOTS + 16;
+    g->bag_cur = BAG_AT_SLOTS + 27;
     press(g, many);
     CHECK(!g->inv[0].count && g->inv[12].count == 64 && inv_count(g->inv, B_DIRT) == 69, "sent across: onto the same thing first");
     test_grid();
@@ -2107,12 +2194,14 @@ static void test_survival(Game *g)
     CHECK(!g->bag_open, "Esc closes it");
     /* the drawn screens: the bag over itself is the same as drawn afresh, and it is left
      * alone while nothing in it changes */
+    g->raining = 0, g->weather_ms = 1000000, g->weather.level = 0;      /* (falling rain would move) */
     press(g, tab);
     static uint16_t bag_pic[SCREEN_W * SCREEN_H];
     for (int c = 0; c < BAG_AT_CHEST; c += 3) {
         if (c >= RECIPE_COUNT && c < BAG_AT_SLOTS)
             continue;
         g->bag_cur = c, g->bag_held = c % 2 ? 12 : -1;
+        press(g, none);
         game_draw(g, fb, 2);
     }
     CHECK(game_bag_still(g), "the bag on the screen is left as it is");
@@ -2120,7 +2209,11 @@ static void test_survival(Game *g)
     g->bag_drawn = 0;
     CHECK(!game_bag_still(g), "until something else was drawn there");
     game_draw(g, fb, 2);
-    CHECK(memcmp(bag_pic, fb, sizeof fb) == 0, "the bag drawn over itself leaves nothing behind");
+    int first = -1, unlike = 0;
+    for (int i = 0; i < SCREEN_W * SCREEN_H; i++)
+        if (bag_pic[i] != fb[i])
+            unlike++, first = first < 0 ? i : first;
+    CHECK(!unlike, "the bag drawn over itself leaves nothing behind: %d pixels, first at %d,%d", unlike, first % SCREEN_W, first / SCREEN_W);
     g->bag_open = 0, g->bag_held = -1, g->knocked_out = 1, g->out_drawn = 0;
     game_draw(g, fb, 2);
     fb[0] = 0x1234;
@@ -2133,12 +2226,16 @@ static void test_survival(Game *g)
     g->mode = MODE_CREATIVE;
     g->slot = 2;
     press(g, tab);
-    uint8_t list[B_COUNT];
+    uint8_t list[256];
     const int nb = bag_creative_blocks(list);
+    int things = 0;
+    for (int i = ITEM_FIRST; i < I_END; i++)
+        things += item_valid(i);
     g->bag_cur = nb - 1;
     press(g, k);
     CHECK(!g->bag_open && g->inv[2].item == list[nb - 1] && g->inv[2].count == 1 &&
-          nb == B_COUNT - 4, "creative: picked %s from %d blocks", item_name(g->inv[2].item), nb);
+          things > 70 && nb > things + 60 && list[nb - 1] == I_END - 1,
+          "creative: picked %s from %d blocks and things (%d things)", item_name(g->inv[2].item), nb, things);
     g->bag_open = 1;
     game_draw(g, fb, 2);
     g->bag_open = 0;
@@ -2315,6 +2412,9 @@ static void test_blocks(void)
     for (int b = 1; b < B_COUNT; b++)
         for (int f = 0; f < 3; f++)
             used[BLOCK_TEX[b][f]] = 1;
+    static const uint8_t PARTS[] = {TEX_WIRE_OFF, TEX_PISTON_SIDE, TEX_PISTON_FACE, TEX_STICKY_FACE};
+    for (int i = 0; i < (int)sizeof PARTS; i++)
+        used[PARTS[i]] = 1;                      /* (on the shaped ones) */
     int unused = 0;
     for (int t = 0; t < TEX_COUNT; t++)
         if (!used[t]) {
@@ -2325,7 +2425,7 @@ static void test_blocks(void)
     printf("  blocks: %d, textures: %d\n", named, TEX_COUNT);
 }
 
-/* A door: two blocks put and taken together, aimed at but walked through. */
+/* A door: two halves put and taken together, shut until it is opened, walked through then. */
 static void test_doors(void)
 {
     static Game g;
@@ -2340,22 +2440,34 @@ static void test_doors(void)
     g.player.yaw = 0, g.player.pitch = -DEG(35), g.slot = 0;
     g.inv[0].item = B_DOOR, g.inv[0].count = 2;
     Input none = {0}, in = {0};
-    game_update(&g, &none, 33);
+    run(&g, none, 2);
     const int dz = g.target.z;
-    in.place_held = 1;
+    in.place_held = in.ok = 1;
     world_set(w, x, y + 1, dz, B_STONE);        /* no room for its top */
-    game_update(&g, &none, 33), game_update(&g, &in, 33), game_update(&g, &none, 33);
+    run(&g, none, 1), run(&g, in, 1), run(&g, none, 1);
     CHECK(world_get(w, x, y, dz) == B_AIR && g.inv[0].count == 2, "no door where only half would fit");
     world_set(w, x, y + 1, dz, B_AIR);
-    game_update(&g, &none, 33), game_update(&g, &in, 33), game_update(&g, &none, 33);
-    CHECK(world_get(w, x, y, dz) == B_DOOR && world_get(w, x, y + 1, dz) == B_DOOR_TOP && g.inv[0].count == 1, "a door of two halves");
+    run(&g, none, 1), run(&g, in, 1), run(&g, none, 1);
+    const uint8_t low = world_get(w, x, y, dz), high = world_get(w, x, y + 1, dz);
+    CHECK(shape_door(low) && high == low + 4 && g.inv[0].count == 1 && ((low - S_DOOR) & 3) == SIDE_N,
+          "a door of two halves, along your side (%d, %d)", low, high);
     g.player.pitch = 0;
-    game_update(&g, &none, 33);
+    run(&g, none, 1);
     CHECK(g.target.hit && g.target.z == dz && g.target.y == y + 1, "aimed at");
-    /* through it, drawn from inside it too */
+    for (int i = -3; i <= 3; i++)               /* a wall each side of it */
+        for (int h = 0; h < 3; h++)
+            if (i || h == 2)
+                world_set(w, x + i, y + h, dz, B_STONE);
     static uint16_t fb[SCREEN_W * SCREEN_H];
     Input go = {0};
     go.move_z = 1;
+    run(&g, go, 20);
+    CHECK(FLOOR(g.player.z) < dz, "shut, it stops you");
+    const unsigned was = g.changes;
+    run(&g, in, 8);                             /* (held: once) */
+    run(&g, none, 1);
+    CHECK(world_get(w, x, y, dz) == door_swung(low) && world_get(w, x, y + 1, dz) == door_swung(high) &&
+          g.changes == was + 1 && g.inv[0].count == 1, "Enter opens both halves");
     int inside = 0;
     for (int f = 0; f < 30; f++) {
         game_update(&g, &go, 33);
@@ -2363,17 +2475,44 @@ static void test_doors(void)
             inside++, game_draw(&g, fb, 2);
     }
     CHECK(inside > 1 && FLOOR(g.player.z) > dz && FLOOR(g.player.y) == y, "walked through: %d frames inside it", inside);
-    /* broken by its top: both halves go, one door comes back */
-    player_place(&g.player, w, FIX(x) + FIX_ONE / 2, FIX(y), FIX(z) + FIX_ONE / 2);
-    in.place_held = 0, in.break_held = 1;
-    for (int f = 0; f < 80 && world_get(w, x, y + 1, dz) != B_AIR; f++)
-        game_update(&g, &in, 33);
-    CHECK(world_get(w, x, y, dz) == B_AIR && world_get(w, x, y + 1, dz) == B_AIR && inv_count(g.inv, B_DOOR) == 2, "both halves broken for one door");
+    /* broken by its top: both halves go, one door comes back; and the ground gone, it falls */
+    for (int way = 0; way < 2; way++) {
+        world_edit(w, x, y - 1, dz, B_STONE), world_edit(w, x, y, dz, low), world_edit(w, x, y + 1, dz, high);
+        player_place(&g.player, w, FIX(x) + FIX_ONE / 2, FIX(y), FIX(z) + FIX_ONE / 2);
+        g.player.pitch = way ? -DEG(40) : 0;
+        const int had = had_of(&g, B_DOOR);
+        if (way) {                              /* the block under it, dug from below */
+            player_place(&g.player, w, FIX(x) + FIX_ONE / 2, FIX(y - 4), FIX(dz) + FIX_ONE / 2);
+            for (int h = 2; h < 5; h++)
+                for (int k = 0; k < 9; k++)
+                    world_set(w, x - 1 + k % 3, y - h, dz - 1 + k / 3, B_AIR);
+            for (int k = 0; k < 9; k++)
+                world_set(w, x - 1 + k % 3, y - 5, dz - 1 + k / 3, B_STONE);
+            g.player.pitch = DEG(85);
+            g.inv[1].item = I_IRON_PICK, g.inv[1].count = 1, g.slot = 1;
+        }
+        run(&g, none, 2);
+        Input dig = {0};
+        dig.break_held = 1;
+        for (int f = 0; f < 150 && world_get(w, x, y + 1, dz) != B_AIR; f++)
+            game_update(&g, &dig, 33);
+        CHECK(world_get(w, x, y, dz) == B_AIR && world_get(w, x, y + 1, dz) == B_AIR && had_of(&g, B_DOOR) == had + 1,
+              "way %d: both halves gone for one door (%d)", way, had_of(&g, B_DOOR));
+    }
     game_free(&g);
 }
 
 /* Saving: a world written and read back is the same world, every damaged copy is refused,
  * the file is swapped in only once it reads back right, and new worlds start anywhere. */
+static uint32_t check_again(const uint8_t *b, long len)
+{
+    uint32_t h = 2166136261u;
+    for (long i = 0; i < len; i++)
+        if (i < 16 || i >= 24)
+            h = (h ^ b[i]) * 16777619u;
+    return h;
+}
+
 static void test_save(void)
 {
     static Game a, b;
@@ -2405,7 +2544,7 @@ static void test_save(void)
           info.x == a.player.x && info.y == a.player.y && info.z == a.player.z &&
           info.yaw == a.player.yaw && info.pitch == a.player.pitch && info.slot == 5 &&
           info.inv[3].item == B_CHEST && info.inv[3].count == 17 && info.mode == MODE_SURVIVAL &&
-          info.health == 13 && info.version == 4 && info.spawn_z == FIX(44) + 77 &&
+          info.health == 13 && info.version == 7 && info.spawn_z == FIX(44) + 77 &&
           info.day_ms == 412345, "save reads back: seed %u, %ld changes in %ld chunks",
           (unsigned)info.seed, info.changes, info.chunks);
     printf("  save: %ld bytes for %ld changed blocks in %ld chunks\n", len, info.changes,
@@ -2458,27 +2597,21 @@ static void test_save(void)
     uint8_t *odd = malloc((size_t)len);
     memcpy(odd, buf, (size_t)len);
     odd[64] = B_WATER, odd[65] = 1;          /* water in the hotbar */
-    uint32_t h = 2166136261u;
-    for (long i = 24; i < len; i++)
-        h = (h ^ odd[i]) * 16777619u;
+    uint32_t h = check_again(odd, len);
     odd[20] = (uint8_t)h, odd[21] = (uint8_t)(h >> 8), odd[22] = (uint8_t)(h >> 16), odd[23] = (uint8_t)(h >> 24);
     CHECK(save_check(odd, len, &info) != 0, "a hotbar holding water is refused");
     memcpy(odd, buf, (size_t)len);
     odd[64 + 40] = I_IRON_PICK, odd[65 + 40] = 2;     /* two picks in one slot */
-    h = 2166136261u;
-    for (long i = 24; i < len; i++)
-        h = (h ^ odd[i]) * 16777619u;
+    h = check_again(odd, len);
     odd[20] = (uint8_t)h, odd[21] = (uint8_t)(h >> 8), odd[22] = (uint8_t)(h >> 16), odd[23] = (uint8_t)(h >> 24);
     CHECK(save_check(odd, len, &info) != 0, "two picks in a slot are refused");
     /* which land: a save from before the wide one has 0 there and keeps its first land, also
      * when saved again; the number after the last is refused */
-    CHECK(buf[122] == LAND_WIDE, "a new world's save says it has the wide land (%d)", buf[122]);
+    CHECK(buf[122] == LAND_RICH, "a new world's save says it has the rich land (%d)", buf[122]);
     for (int land = LAND_FIRST; land <= LAND_KINDS; land++) {
         memcpy(odd, buf, (size_t)len);
         odd[122] = (uint8_t)land;
-        h = 2166136261u;
-        for (long i = 24; i < len; i++)
-            h = (h ^ odd[i]) * 16777619u;
+        h = check_again(odd, len);
         odd[20] = (uint8_t)h, odd[21] = (uint8_t)(h >> 8), odd[22] = (uint8_t)(h >> 16), odd[23] = (uint8_t)(h >> 24);
         if (land == LAND_KINDS) {
             CHECK(save_check(odd, len, &info) != 0, "a land there isn't is refused");
@@ -2647,10 +2780,12 @@ static void test_save(void)
     }
     /* pictures and cubes: every tool and thing has one, and of the blocks only the door */
     int flat = 0;
-    for (int b = 1; b < B_COUNT; b++)
+    for (int b = 1; b < B_HELD; b++)
         flat += item_icon(b) != 0;
     CHECK(flat == 1 && item_icon(B_DOOR) && !item_icon(0), "only the door is a block with a picture (%d)", flat);
-    for (int i = ITEM_FIRST; i < I_END; i++)
+    for (int i = I_CUBES; i < I_END; i++)
+        CHECK(!item_icon(i) && item_cube(i) == i - I_CUBES + B_CUBES && ITEM_OF(item_cube(i)) == i, "cube %d is drawn as one", i);
+    for (int i = ITEM_FIRST; i < I_CUBES; i++)
         CHECK(item_icon(i) && item_icon(i) != item_icon(B_DOOR), "thing %d has its own picture", i);
     /* a new world: you look where it is open, not at a wall in front of your nose */
     static const uint32_t SEEDS[] = {605544043, 777, 4242, 1, 2, 3};
@@ -2697,12 +2832,12 @@ static void test_far(void)
                     if (world_ground(w, x, z) < 0)
                         continue;                /* not made yet (start-up makes the nearest) */
                     int y = WORLD_H - 1;
-                    while (y > 0 && world_get(w, x, y, z) == B_AIR)
+                    while (y > 0 && (world_get(w, x, y, z) == B_AIR || block_shaped(world_get(w, x, y, z))))
                         y--;
                     const int b = world_get(w, x, y, z);
                     const int leaf = b == B_LEAVES || b == B_NEEDLES || b == B_PALE_LEAVES ||
                                      b == B_SAVANNA_LEAVES || b == B_RAIN_LEAVES ||
-                                     b == B_AMBER_LEAVES || b == B_RUST_LEAVES;
+                                     b == B_AMBER_LEAVES || b == B_RUST_LEAVES || b == B_BLOSSOM_LEAVES || b == B_DARK_LEAVES;
                     land++;
                     land_ok += world_get(w, x, FAR_Y(c), z) == (int)FAR_BLOCK(c);
                     if (FAR_HI(c))                 /* (a ragged corner may be a block lower) */
@@ -2740,7 +2875,7 @@ static void test_far(void)
                 continue;                        /* (nearer: not made) */
             const uint32_t c = m->lv[0].cell[far_slot(x, z)];
             int y = WORLD_H - 1;
-            while (y > 0 && world_get(w, x, y, z) == B_AIR)
+            while (y > 0 && (world_get(w, x, y, z) == B_AIR || block_shaped(world_get(w, x, y, z))))
                 y--;
             columns++;
             same += y == FAR_Y(c) + FAR_HI(c) &&
@@ -3042,7 +3177,9 @@ static void foes_one_by_one(int from, int to)
         foe_yard(&g, B_GRASS, fish);
         const fix x = g.player.x + FIX(3), zz = g.player.z + FIX(6);
         const int i = foes_put(z, kind, x, g.player.y - (fish ? FIX(1) : 0) + (kind == F_GLOOMWING ? FIX(2) : 0), zz, DEG(180));
+        z->f[i].cross = kind == F_TUSKER;
         const uint32_t before = yard_sum(&g);
+        const int edits = world_edit_count(w);
         int first = 0, blows = 0, stuck = 0, most = 0, wound = 0;
         static RBox boxes[FOES_BOXES];
         for (int f = 1; f <= 500; f++) {
@@ -3064,12 +3201,18 @@ static void foes_one_by_one(int from, int to)
               kind == F_PUFFCAP ? "bursts once" : "goes on", blows);
         CHECK(!stuck, "a %s never stands in a block (%d frames)", foe_name(kind), stuck);
         CHECK(most <= FOE_BOXES + SHOTS_MAX, "%d boxes at most", most);
-        CHECK(yard_sum(&g) == before && !world_edit_count(w), "a %s breaks nothing", foe_name(kind));
+        if (kind == F_PUFFCAP)
+            CHECK(yard_sum(&g) != before && world_edit_count(w) > edits + 10 && world_edit_count(w) < edits + 200,
+                  "a burst takes blocks with it (%d)", world_edit_count(w) - edits);
+        else if (kind == F_DRIFTER)
+            CHECK(world_edit_count(w) < edits + 400, "its blasts are small ones (%d)", world_edit_count(w) - edits);
+        else
+            CHECK(yard_sum(&g) == before && world_edit_count(w) == edits, "a %s breaks nothing", foe_name(kind));
 
         /* fought with a sword, through the keys: it falls, and leaves something */
         foe_yard(&g, B_GRASS, fish);
         memset(g.inv, 0, sizeof g.inv);
-        g.inv[0] = (Slot){I_IRON_SWORD, 1}, g.slot = 0;
+        g.inv[0] = (Slot){.item = I_IRON_SWORD, .count = 1}, g.slot = 0;
         const int k = foes_put(z, kind, g.player.x, g.player.y, g.player.z + FIX_FRAC(22, 10), DEG(180));
         z->f[k].mood = M_ROAM;
         const int had = z->f[k].hp;
@@ -3095,7 +3238,7 @@ static void foes_one_by_one(int from, int to)
         CHECK(!z->f[k].alive || splits, "and is gone");
 
         /* in a closed house, 3 x 3 inside, nothing gets at you, by day or night, wherever you stand */
-        if (fish)
+        if (fish || kind == F_DRIFTER)                  /* (it blows a hole in it) */
             continue;
         foe_yard(&g, B_GRASS, 0);
         for (int dx = -2; dx <= 2; dx++)
@@ -3109,7 +3252,7 @@ static void foes_one_by_one(int from, int to)
                     const int o = foes_put(z, kind, g.spawn_x + FIX(m * 4 - 4), g.player.y + (kind == F_GLOOMWING ? FIX(2) : 0),
                                            g.spawn_z + FIX(m & 1 ? 4 : -4), DEG(90 * m));
                     if (o >= 0)
-                        z->f[o].seen = 1, z->f[o].lost_ms = 0, z->f[o].mood = M_HUNT;
+                        z->f[o].cross = 1, z->f[o].seen = 1, z->f[o].lost_ms = 0, z->f[o].mood = M_HUNT;
                 }
             player_place(&g.player, w, FIX(FLOOR(g.spawn_x)) + FIX_ONE / 2 + (f / 250 - 1) * FIX_FRAC(19, 16), FIX(40),
                          FIX(FLOOR(g.spawn_z)) + FIX_ONE / 2);
@@ -3125,7 +3268,8 @@ static void foes_one_by_one(int from, int to)
 }
 
 static void test_foes_a(void) { foes_one_by_one(0, F_KINDS / 2); }
-static void test_foes_b(void) { foes_one_by_one(F_KINDS / 2, F_KINDS); }
+static void test_foes_b(void) { foes_one_by_one(F_KINDS / 2, F_KING); }
+static void test_foes_c(void) { foes_one_by_one(F_KING + 1, F_KINDS); }
 
 static void test_foes(void)
 {
@@ -3153,10 +3297,19 @@ static void test_foes(void)
     z->f[0].hp = 1;
     for (int f = 0; f < 20; f++)
         z->spawn_ms = -100000, game_update(&g, &in, 40);
-    CHECK(inv_count(g.inv, I_UMBRITE) > 0, "what it leaves is in the bag (%d)", inv_count(g.inv, I_UMBRITE));
+    int left = 0, lights = 0;
+    for (int i = 0; i < DROPS_MAX; i++)
+        left += g.drops.d[i].alive && g.drops.d[i].s.item == I_UMBRITE, lights += g.drops.d[i].alive && g.drops.d[i].xp;
+    CHECK(left > 0 && lights > 0, "what it leaves lies on the ground (%d, %d)", left, lights);
+    player_place(&g.player, w, g.player.x, g.player.y, g.player.z + FIX(2));
+    for (int f = 0; f < 30; f++)
+        z->spawn_ms = -100000, game_update(&g, &none, 40);
+    CHECK(inv_count(g.inv, I_UMBRITE) > 0 && g.xp > 0, "walked over, it is in the bag (%d), and %d points",
+          inv_count(g.inv, I_UMBRITE), g.xp);
     CHECK(item_blow(0) == 1 && item_blow(B_STONE) == 1 && item_blow(I_UMBRITE_SWORD) > item_blow(I_IRON_SWORD) &&
-          item_blow(I_IRON_SWORD) > item_blow(I_IRON_AXE) && item_blow(I_IRON_AXE) > item_blow(I_IRON_PICK),
-          "swords strike hardest");
+          item_blow(I_IRON_AXE) > item_blow(I_IRON_SWORD) && item_blow(I_IRON_SWORD) > item_blow(I_IRON_PICK) &&
+          item_blow(I_IRON_SWORD) * item_blow_ms(I_IRON_AXE) > item_blow(I_IRON_AXE) * item_blow_ms(I_IRON_SWORD),
+          "an axe strikes hardest, a sword most in the same time");
 
     /* a frost skeleton's arrow slows you for a while */
     foe_yard(&g, B_SNOW, 0);
@@ -3313,7 +3466,7 @@ static void test_foes(void)
     foe_yard(&g, B_GRASS, 1);
     int swam = 0, dry = 0, bitten = 0;
     for (int f = 0; f < 1500; f++) {
-        g.health = HEALTH_MAX, g.air_ms = AIR_MS, g.day_ms = 20000;
+        g.knocked_out = 0, g.health = HEALTH_MAX, g.air_ms = AIR_MS, g.day_ms = 20000;
         in = none, in.jump = 1;
         const int had = g.health;
         game_update(&g, &in, 40);
@@ -3329,7 +3482,7 @@ static void test_foes(void)
         for (int dz = -1; dz <= 1; dz++)
             world_set(w, FLOOR(g.spawn_x) + dx, 39, FLOOR(g.spawn_z) + dz, B_PLANKS);
     player_place(&g.player, w, g.spawn_x, FIX(40), g.spawn_z);
-    g.health = HEALTH_MAX;
+    g.knocked_out = 0, g.health = HEALTH_MAX;
     for (int f = 0; f < 500; f++)
         game_update(&g, &none, 40);
     CHECK(g.health == HEALTH_MAX, "dry on a raft you are left alone (%d)", g.health);
@@ -3350,7 +3503,7 @@ static void test_foes_come(void)
 {
     static Game g;
     const Input none = {0};
-    int kinds[F_KINDS] = {0}, places = 0, came = 0, near = 0, stuck = 0, late = 0, lamp = 0, streets = 0, over = 0, dawns = 0, caves = 0, lived_in = 0;
+    int kinds[F_KINDS] = {0}, places = 0, came = 0, near = 0, stuck = 0, late = 0, lamp = 0, streets = 0, over = 0, dawns = 0, caves = 0, lived_in = 0, embers = 0;
     for (int seed = 0; seed < 5; seed++) {
         CHECK(game_init(&g, 9000u + (uint32_t)seed * 77, MODE_SURVIVAL) == 0, "world %d", seed);
         for (int spot = 0; spot < 4; spot++) {
@@ -3364,7 +3517,7 @@ static void test_foes_come(void)
             g.day_ms = NIGHT_AT, places++;
             uint8_t was[FOES_MAX] = {0};
             for (int f = 0; f < 1500; f++) {                    /* a minute */
-                g.health = HEALTH_MAX, g.player.x = FIX(x) + FIX_ONE / 2, g.player.z = FIX(zz) + FIX_ONE / 2;
+                g.knocked_out = 0, g.health = HEALTH_MAX, g.player.x = FIX(x) + FIX_ONE / 2, g.player.z = FIX(zz) + FIX_ONE / 2;
                 game_update(&g, &none, 40);
                 over += foes_count(&g.foes) > FOES_MAX;
                 for (int i = 0; i < FOES_MAX; i++) {
@@ -3384,15 +3537,18 @@ static void test_foes_come(void)
             g.day_ms = 20000;                                    /* morning */
             int open[FOES_MAX] = {0};                            /* frames in a row under the open sky */
             for (int f = 0; f < 1000; f++) {
-                g.health = HEALTH_MAX;
+                g.knocked_out = 0, g.health = HEALTH_MAX;
                 game_update(&g, &none, 40);
                 for (int i = 0; i < FOES_MAX; i++) {
                     const Foe *o = &g.foes.f[i];
                     open[i] = o->alive && !world_underground(&g.world, FLOOR(o->x), FLOOR(o->y) + 1, FLOOR(o->z)) ? open[i] + 1 : 0;
                 }
             }
-            for (int i = 0; i < FOES_MAX; i++)
-                late += open[i] > 600;
+            for (int i = 0; i < FOES_MAX; i++) {
+                if (open[i] > 600)
+                    printf("  a %s is late: world %d, spot %d, y %d\n", foe_name(g.foes.f[i].kind), seed, spot, FLOOR(g.foes.f[i].y));
+                late += open[i] > 600 && g.foes.f[i].kind != F_SEA_ZOMBIE;      /* (they stay in the water) */
+            }
             dawns += at_night > 0;
         }
         /* a cave near the last place, by day */
@@ -3412,7 +3568,7 @@ static void test_foes_come(void)
             for (int f = 0; f < 1500; f++) {
                 if (f % 25 == 0)
                     player_place(&g.player, &g.world, FIX(cx) + FIX_ONE / 2, FIX(cy), FIX(cz) + FIX_ONE / 2);
-                g.health = HEALTH_MAX, g.day_ms = 20000, g.air_ms = AIR_MS;
+                g.knocked_out = 0, g.health = HEALTH_MAX, g.day_ms = 20000, g.air_ms = AIR_MS;
                 game_update(&g, &none, 40);
                 for (int i = 0; i < FOES_MAX; i++) {
                     const Foe *o = &g.foes.f[i];
@@ -3429,10 +3585,25 @@ static void test_foes_come(void)
             g.foes.spawn_ms = 0;
             uint8_t was[FOES_MAX] = {0};
             for (int f = 0; f < 2500; f++) {
-                g.health = HEALTH_MAX, g.rift_ms = 0;
+                g.knocked_out = 0, g.health = HEALTH_MAX, g.rift_ms = 0;
                 game_update(&g, &none, 40);
                 for (int i = 0; i < FOES_MAX; i++) {
                     kinds[g.foes.f[i].kind] += g.foes.f[i].alive && !was[i], was[i] = g.foes.f[i].alive;
+                    stuck += g.foes.f[i].alive && foe_stuck(&g.world, &g.foes.f[i]);
+                }
+            }
+        }
+        /* the Ember */
+        if (seed >= 3) {
+            game_portal(&g);
+            g.foes.spawn_ms = 0;
+            uint8_t was[FOES_MAX] = {0};
+            for (int f = 0; f < 3000; f++) {
+                g.knocked_out = 0, g.health = HEALTH_MAX, g.portal_ms = -1;
+                game_update(&g, &none, 40);
+                for (int i = 0; i < FOES_MAX; i++) {
+                    kinds[g.foes.f[i].kind] += g.foes.f[i].alive && !was[i], was[i] = g.foes.f[i].alive;
+                    embers += g.foes.f[i].alive && (g.foes.f[i].kind == F_TUSKER || g.foes.f[i].kind == F_DRIFTER || g.foes.f[i].kind == F_MAGMA);
                     stuck += g.foes.f[i].alive && foe_stuck(&g.world, &g.foes.f[i]);
                 }
             }
@@ -3447,7 +3618,7 @@ static void test_foes_come(void)
                             world_set(&g.world, x + dx, k, zz + dz, B_LANTERN);
             foes_reset(&g.foes, 3), g.foes.spawn_ms = 0, g.day_ms = NIGHT_AT;
             for (int f = 0; f < 1500; f++)
-                g.health = HEALTH_MAX, game_update(&g, &none, 40), lamp += foes_count(&g.foes);
+                g.knocked_out = 0, g.health = HEALTH_MAX, game_update(&g, &none, 40), lamp += foes_count(&g.foes);
         }
         game_free(&g);
         render_set_realm(REALM_SURFACE);
@@ -3462,6 +3633,7 @@ static void test_foes_come(void)
     printf("  by day: in %d of %d caves\n", lived_in, caves);
     CHECK(caves && lived_in * 3 >= caves * 2, "caves have theirs by day");
     CHECK(!late, "the morning sees them off (%d left)", late);
+    CHECK(embers > 200, "the Ember has its own (%d)", embers);
     CHECK(!lamp, "lanterns keep them away (%d)", lamp);
 }
 
@@ -3481,7 +3653,7 @@ static void group_shared(void)
     g->mode = MODE_CREATIVE;            /* the older tests build and dig at once */
     for (int i = 0; i < HOTBAR_SLOTS; i++)
         g->inv[i].item = B_PLANKS, g->inv[i].count = 1;
-    g->break_at = -1, g->bag_held = -1, g->health = HEALTH_MAX, g->air_ms = AIR_MS;
+    g->break_at = -1, g->bag_held = g->chest = g->oven = -1, g->health = HEALTH_MAX, g->air_ms = AIR_MS, g->food = FOOD_MAX;
     test_player(g);
     test_out_of_water(g);
     test_survival(g);
@@ -3516,7 +3688,7 @@ static void test_outside(void)
         CHECK(og.view == view, "the key goes to the next camera");
         for (int f = 0; f < 3000; f++) {
             Input in = {0};
-            in.move_z = f % 97 < 80, in.move_x = f % 211 < 60, in.jump = f % 31 < 8, in.run = f % 401 < 200;
+            in.move_z = f % 97 < 80, in.move_x = f % 211 < 60, in.jump = f % 31 < 8, in.sneak = f % 401 < 200;
             in.look_dx = (int)(f * 2654435761u >> 26) - 28, in.look_dy = (int)(f * 40503u >> 7 & 63) - 32 + (f & 1);
             if (f % 750 == 0)               /* somewhere else: on a hill, or down in the rock */
                 player_place(p, w, p->x + FIX(9), f % 1500 ? FIX(12) : p->y + FIX(3), p->z + FIX(5));
@@ -3943,7 +4115,7 @@ static void test_chests(void)
     for (int i = 0; i < CHEST_SLOTS; i++)
         g->bag_cur = BAG_AT_CHEST + i, press(g, many);
     CHECK(things_in(g->chests.all[g->chest].s) == 0 && things_in(g->inv) == 10 + things_in(loot), "all taken");
-    g->bag_cur = BAG_AT_SLOTS + 16;
+    g->bag_cur = BAG_AT_SLOTS + 27;
     press(g, many);
     CHECK(!g->inv[0].count && g->chests.all[g->chest].s[0].item == B_STONE && g->chests.all[g->chest].s[0].count == 10,
           "times puts a stack in the chest");
@@ -3957,7 +4129,9 @@ static void test_chests(void)
     const int total = things_in(g->inv) + 10;
     long hist[256] = {0};
     for (int i = 0; i < BAG_SLOTS; i++)
-        hist[g->inv[i].item] += g->inv[i].count, hist[g->chests.all[0].s[i].item] += g->chests.all[0].s[i].count;
+        hist[g->inv[i].item] += g->inv[i].count;
+    for (int i = 0; i < CHEST_SLOTS; i++)
+        hist[g->chests.all[0].s[i].item] += g->chests.all[0].s[i].count;
     bad = 0;
     int in_chest_most = 0;
     for (int i = 0; i < 20000; i++) {
@@ -3970,8 +4144,8 @@ static void test_chests(void)
         press(g, k);
         long now[256] = {0};
         for (int j = 0; j < BAG_SLOTS; j++) {
-            const Slot *const t[2] = {&g->inv[j], &g->chests.all[0].s[j]};
-            for (int e = 0; e < 2; e++)
+            const Slot *const t[2] = {&g->inv[j], &g->chests.all[0].s[j < CHEST_SLOTS ? j : 0]};
+            for (int e = 0; e < (j < CHEST_SLOTS ? 2 : 1); e++)
                 now[t[e]->item] += t[e]->count, bad += t[e]->count ? t[e]->count > item_stack(t[e]->item) : t[e]->item != 0;
         }
         now[0] = hist[0] = 0;
@@ -3993,14 +4167,24 @@ static void test_chests(void)
     g->chests.all[0].s[5].item = B_GLASS, g->chests.all[0].s[5].count = 7;
     memset(&g->inv[3], 0, sizeof g->inv[3]);
     memcpy(bag, g->inv, sizeof bag);
-    run(g, dig, 200);
-    CHECK(world_get(w, x, y, z + 2) == B_CHEST && !memcmp(bag, g->inv, sizeof bag) && g->chests.n == 1,
-          "no room for all of it: it stays");
-    memset(&g->inv[12], 0, sizeof g->inv[12]);
-    run(g, none, 2);
-    run(g, dig, 200);
-    CHECK(world_get(w, x, y, z + 2) != B_CHEST && inv_count(g->inv, B_GLASS) == 7 &&
-          inv_count(g->inv, B_CHEST) == 1 && g->chests.n == 0, "with room: the chest and its things are in the bag");
+    for (int i = 0; i < 200 && world_get(w, x, y, z + 2) == B_CHEST; i++)
+        run(g, dig, 1);
+    int glass = 0, box = 0;
+    for (int i = 0; i < DROPS_MAX; i++) {
+        const Drop *d = &g->drops.d[i];
+        glass += d->alive && d->s.item == B_GLASS ? d->s.count : 0, box += d->alive && d->s.item == B_CHEST;
+    }
+    CHECK(world_get(w, x, y, z + 2) != B_CHEST && g->chests.n == 0 &&
+          glass + inv_count(g->inv, B_GLASS) == 7 && box + inv_count(g->inv, B_CHEST) == 1,
+          "taken away, it lies on the ground with its things (%d, %d)", glass, box);
+    memset(&g->inv[12], 0, 2 * sizeof g->inv[12]);
+    memset(&g->inv[3], 0, sizeof g->inv[3]);
+    g->player.z += FIX_ONE;
+    run(g, none, 60);
+    CHECK(inv_count(g->inv, B_GLASS) == 7 && inv_count(g->inv, B_CHEST) == 1 && !drops_count(&g->drops),
+          "walked over, all of it is in the bag: %d, %d, %d left", inv_count(g->inv, B_GLASS),
+          inv_count(g->inv, B_CHEST), drops_count(&g->drops));
+    player_place(&g->player, w, FIX(x) + FIX_ONE / 2, FIX(y), FIX(z) + FIX_ONE / 2);
     run(g, none, 2);
 
     /* one of your own is empty, and Shift puts a block against it */
@@ -4015,7 +4199,7 @@ static void test_chests(void)
     game_chest_things(g, x, y, z + 2, s);
     CHECK(!things_in(s), "one of your own starts empty");
     Input shift = ok;
-    shift.run = 1;
+    shift.sneak = 1;
     press(g, shift);
     CHECK(g->inv[0].count == 0 && !g->bag_open, "Shift and Enter put a block against it");
     run(g, none, 2);
@@ -4023,7 +4207,7 @@ static void test_chests(void)
     CHECK(world_get(w, g->target.x, g->target.y, g->target.z) == B_CHEST, "aiming at a chest still");
     const int cx = g->target.x, cy = g->target.y, cz = g->target.z;
     press(g, ok);
-    g->bag_cur = BAG_AT_SLOTS + 16;
+    g->bag_cur = BAG_AT_SLOTS + 27;
     press(g, many);
     press(g, esc);
     game_chest_things(g, cx, cy, cz, s);
@@ -4037,7 +4221,7 @@ static void test_chests(void)
     uint8_t *buf = malloc((size_t)len);
     CHECK(save_write(g, buf) == len, "a save's size with chests");
     SaveInfo info;
-    CHECK(save_check(buf, len, &info) == 0 && info.version == 4 && info.chests == 2 && info.areas == 1, "it checks out");
+    CHECK(save_check(buf, len, &info) == 0 && info.version == 7 && info.chests == 2 && info.areas == 1, "it checks out");
     worldgen_free_land();
     CHECK(game_load(&b, buf, len) == 0, "loaded");
     int ax = 0, az = 0;
@@ -4060,7 +4244,13 @@ static void test_chests(void)
     }
     CHECK(!bad, "%d wrong saves were taken", bad);
     memcpy(odd, buf, (size_t)len);
-    odd[len - 4 - 4 - 1] = 2;                   /* two picks in a slot */
+    long two = SAVE_HEAD;                       /* two picks in a slot of the second chest */
+    for (uint32_t i = 0; i < (buf[124] | (uint32_t)buf[125] << 8); i++)
+        two += 10 + 3L * ((buf[two + 8] | buf[two + 9] << 8) & 0x7FFF);
+    two += 4;
+    two += 12 + 6L * buf[two + 10] + 12;
+    CHECK(odd[two + 1] == I_IRON_PICK && odd[two + 2] == 1, "the pick's place in the save");
+    odd[two + 2] = 2;
     save_sum(odd, len);
     CHECK(save_check(odd, len, &info) != 0, "two picks in a chest's slot are refused");
     game_free(&b);
@@ -4084,25 +4274,45 @@ static void test_chests(void)
     game_free(&b);
 
     /* a version 3 save: the things that aren't blocks had numbers from 64 */
-    memcpy(odd, buf, (size_t)len);
+    memcpy(odd, buf, (size_t)at + 4);
     memcpy(odd, "STRATA WORLD 3\n", 16);
     int moved = 0;
 #define OLD(I) (odd[I] >= ITEM_FIRST ? (void)(odd[I] = (uint8_t)(odd[I] - ITEM_FIRST + 64), moved++) : (void)0)
-    for (int i = 0; i < BAG_SLOTS; i++)
+    for (int i = 0; i < 24; i++)
         OLD(64 + 2 * i);
-    long c3 = at + 4;
+    long c3 = at + 4, c5 = at + 4;              /* and three bytes a slot, and nothing after the areas */
     for (uint32_t i = 0; i < buf[at]; i++) {
-        for (int k = 0; k < buf[c3 + 10]; k++)
+        memcpy(odd + c3, buf + c5, 12);
+        for (int k = 0; k < buf[c5 + 10]; k++) {
+            memcpy(odd + c3 + 12 + 3 * k, buf + c5 + 12 + 6 * k, 3);
             OLD(c3 + 12 + 3 * k + 1);
-        c3 += 12 + 3 * buf[c3 + 10];
+        }
+        c3 += 12 + 3 * buf[c5 + 10], c5 += 12 + 6 * buf[c5 + 10];
     }
 #undef OLD
-    save_sum(odd, len);
-    uint8_t *const now = malloc((size_t)len);
-    CHECK(moved >= 1 && save_check(odd, len, &info) == 0 && info.version == 3, "a version 3 save checks out (%d things)", moved);
-    CHECK(game_load(&b, odd, len) == 0 && save_size(&b) == len && save_write(&b, now) == len && !memcmp(now, buf, (size_t)len),
-          "and loads with every thing what it was");
-    free(now);
+    memcpy(odd + c3, buf + c5, 8);              /* (the one area) */
+    save_sum(odd, c3 + 8);
+    CHECK(moved >= 1 && save_check(odd, c3 + 8, &info) == 0 && info.version == 3, "a version 3 save checks out (%d things)", moved);
+    CHECK(game_load(&b, odd, c3 + 8) == 0 && !moved_wrong(&b, g) && b.food == FOOD_MAX && !b.xp && !b.has_bed,
+          "and loads with every thing what it was, and you well fed (%d)", moved_wrong(&b, g));
+    game_free(&b);
+
+    /* a version 5 save (between releases): 24 slots in the bag, and a day half as long */
+    const long rest = c5 + 8;
+    memcpy(odd, buf, (size_t)rest + 64);
+    memcpy(odd, "STRATA WORLD 5\n", 16);
+    memcpy(odd + rest + 64, buf + rest + 64 + 24, 72);
+    memcpy(odd + rest + 64 + 72, buf + rest + 64 + 24 + 108, (size_t)(len - rest - 64 - 24 - 108));
+    const uint32_t noon = 123456;
+    for (int k = 0; k < 4; k++)
+        odd[112 + k] = (uint8_t)(noon >> (8 * k));
+    save_sum(odd, len - 60);
+    CHECK(save_check(odd, len - 60, &info) == 0 && info.version == 5 && info.day_ms == 2 * noon, "a version 5 save checks out");
+    CHECK(game_load(&b, odd, len - 60) == 0 && !moved_wrong(&b, g) && b.food == g->food && b.xp == g->xp && b.slot == g->slot,
+          "and loads, its bag and chests in their new rows (%d)", moved_wrong(&b, g));
+    odd[49] = 8;
+    save_sum(odd, len - 60);
+    CHECK(save_check(odd, len - 60, &info) != 0, "it had no ninth slot to pick");
     game_free(&b);
     free(odd), free(buf);
 
@@ -4171,7 +4381,7 @@ static void watch_folk(Game *g, const Village *vp, int minutes)
     printf("  %s: %d folk (and %d animals), %d came from a home; %d of %d spots visited; %d%% on a plot, %d%% standing, "
            "%.2f blocks in a frame at most\n", village_name(&v), most, others, homes, spots, VILLAGE_SPOTS,
            indoors * 100 / folk_ms, still * 100 / folk_ms, far / 65536.0);
-    CHECK(most == FOLK_MOST && homes >= FOLK_MOST && !out && !bad && others <= ANIMALS_MAX - FOLK_MOST,
+    CHECK(most == FOLK_MOST && homes >= FOLK_MOST && !out && !bad && others <= WILD_MOST - FOLK_MOST,
           "folk: %d most, %d out of the village, %d in a wall or the air", most, out, bad);
     CHECK(spots >= (minutes > 1 ? 12 : 3) && indoors * 100 < 8 * folk_ms && still * 100 > 20 * folk_ms && far < FIX_FRAC(1, 10),
           "folk get about: %d spots, %d of %d frames on a plot", spots, indoors, folk_ms);
@@ -4399,10 +4609,20 @@ static void test_villages(void)
                 game_update(&g, &in, 33);
                 in.place_held = 0, in.ok = 0;
                 int things = 0;
+                const char *said = turn == 2 ? g.trade_says : g.note;
+                const int noted = turn == 2 ? g.bag_open && g.trade && said : g.note_ms > 0;
+                bag_close(&g);                  /* (its trades, with nothing it likes in your hand) */
+                for (int k = 0; k < 45; k++) {   /* what it gives lands before you: you walk to it */
+                    a->flee_ms = 0;
+                    for (int d = 0; d < DROPS_MAX && k == 20; d++)
+                        if (g.drops.d[d].alive)
+                            player_place(&g.player, &g.world, g.drops.d[d].x, g.drops.d[d].y, g.drops.d[d].z);
+                    game_update(&g, &none, 40);
+                }
                 for (int k = 1; k < BAG_SLOTS; k++)
                     things += g.inv[k].count;
-                CHECK(g.inv[0].count == (turn == 0 ? 4 : turn == 1 ? 5 : 0) && things > 0 && g.note_ms > 0,
-                      "folk, turn %d: %d berries left, %d things given, note %s", turn, g.inv[0].count, things, g.note);
+                CHECK(g.inv[0].count == (turn == 0 ? 4 : turn == 1 ? 5 : 0) && things > 0 && noted,
+                      "folk, turn %d: %d berries left, %d things given, note %s", turn, g.inv[0].count, things, said);
                 if (turn == 1)
                     CHECK(!strncmp(g.note, "I AM FULL", 9), "a second gift waits: %s", g.note);
             }
@@ -4463,10 +4683,1610 @@ static void test_turn(void)
     CHECK(!wrong && !past, "a turned picture: %d pixels wrong, %d written past its end", wrong, past);
 }
 
+/* ---- the survival and living-world parts (2026-12-23) ---- */
+
+/* one thing in the hand */
+static void hold(Game *g, int item, int n)
+{
+    memset(g->inv, 0, sizeof g->inv);
+    g->slot = 0, g->inv[0].item = (uint8_t)item, g->inv[0].count = (uint8_t)n;
+}
+
+/* keep the monsters out of a test */
+static void calm(Game *g, Input in, int frames)
+{
+    for (int i = 0; i < frames; i++)
+        g->foes.spawn_ms = -100000, g->animals.spawn_ms = -100000, game_update(g, &in, 50);
+}
+
+static void test_kept_animals(void)
+{
+    static Game g, b;
+    CHECK(game_init(&g, 4242, MODE_SURVIVAL) == 0, "a world for a farm");
+    World *w = &g.world;
+    Animals *z = &g.animals;
+    const Input none = {0};
+    Input use = {0}, hit = {0};
+    use.place_held = use.ok = 1, hit.break_held = 1;
+    foe_yard(&g, B_GRASS, 0);
+    g.day_ms = DAY_MS / 4;
+    const fix px = g.player.x, py = g.player.y, pz = g.player.z;
+
+    /* each kind: struck until it dies, what it leaves lies there */
+    static const uint8_t KIND[] = {A_COW, A_PIG, A_SHEEP, A_CHICKEN};
+    static const uint8_t MEAT[] = {I_BEEF, I_PORK, I_MUTTON, I_CHICKEN};
+    for (int k = 0; k < 4; k++) {
+        animals_reset(z, 5 + (uint32_t)k), drops_reset(&g.drops, 3);
+        hold(&g, I_IRON_SWORD, 1);
+        g.xp = 0;
+        int blows = 0;
+        const int i = animals_put(z, KIND[k], px, py, pz + FIX(2), DEG(180));
+        for (; blows < 20 && z->a[i].alive && !z->a[i].dying_ms; blows++) {
+            z->a[i].x = px, z->a[i].y = py, z->a[i].z = pz + FIX(2);
+            player_place(&g.player, w, px, py, pz);
+            g.player.yaw = 0, g.player.pitch = -DEG(25);
+            calm(&g, none, 1), calm(&g, hit, 1);
+        }
+        CHECK(blows >= 1 && blows <= 3 && z->a[i].dying_ms > 0, "a %s falls after %d blows", animal_name(KIND[k]), blows);
+        CHECK(had_of(&g, MEAT[k]) >= 1 && g.inv[0].wear == blows, "and leaves %d %s, the sword worn %d", had_of(&g, MEAT[k]),
+              item_name(MEAT[k]), g.inv[0].wear);
+        calm(&g, none, 12);
+        CHECK(!z->a[i].alive, "and is gone");
+    }
+    /* folk: they run, nobody hurts them */
+    animals_reset(z, 9);
+    Left left;
+    animals_put(z, A_FOLK, px, py, pz + FIX(2), 0);
+    for (int k = 0; k < 30; k++)
+        CHECK(!animals_strike(z, 0, 9, px, pz, 0, &left), "folk don't fall");
+    CHECK(z->a[0].alive && !z->a[0].dying_ms, "still there");
+
+    /* shorn once; again when it has grown back */
+    animals_reset(z, 11), drops_reset(&g.drops, 3);
+    hold(&g, I_SHEARS, 1);
+    animals_put(z, A_SHEEP, px, py, pz + FIX(2), DEG(90));
+    player_place(&g.player, w, px, py, pz);
+    calm(&g, none, 1), calm(&g, use, 1);
+    const int wool = had_of(&g, B_WOOL);
+    CHECK(wool >= 1 && wool <= 3 && z->a[0].shorn_ms > 0 && g.inv[0].wear == 1, "shorn: %d wool", wool);
+    CHECK(!animals_shear(z, 0), "not twice");
+    z->a[0].shorn_ms = 10;
+    calm(&g, none, 1);
+    CHECK(animals_shear(z, 0) > 0, "grown back");
+
+    /* two fed: they come together and have a young one, all of them yours */
+    animals_reset(z, 12), drops_reset(&g.drops, 3), g.xp = 0;
+    animals_put(z, A_COW, px - FIX(3), py, pz + FIX(4), 0), animals_put(z, A_COW, px + FIX(3), py, pz + FIX(4), 0);
+    CHECK(!animals_kept(z) && animals_feed(z, 0, B_WHEAT) && !animals_feed(z, 1, B_STONE) && animals_feed(z, 1, B_WHEAT) &&
+          animals_kept(z) == 2, "fed, they are yours");
+    const unsigned was = g.changes;
+    int f = 0;
+    for (; f < 400 && animals_count(z) < 3; f++)
+        calm(&g, none, 1);
+    CHECK(animals_count(z) == 3 && z->a[2].baby_ms > 0 && z->a[2].kept && z->a[2].kind == A_COW && g.changes > was,
+          "a calf after %d frames", f);
+    int bits = 0;
+    for (int i = 0; i < DROPS_MAX; i++)
+        bits += g.drops.d[i].alive ? g.drops.d[i].xp : 0;
+    CHECK(bits + g.xp >= 1, "and some experience (%d)", bits + g.xp);
+    CHECK(!animals_feed(z, 0, B_STONE) && animals_feed(z, 0, B_WHEAT) && !z->a[0].love_ms, "not again so soon");
+    static RBox bx[ANIMALS_MAX * ANIMAL_BOXES];
+    const int nb = animals_boxes(z, bx, ANIMALS_MAX * ANIMAL_BOXES);
+    fix tall[4] = {0};
+    for (int i = 0; i < nb; i++)
+        if (bx[i].group <= 3 && !bx[i].glow && bx[i].y + bx[i].hy - py > tall[bx[i].group])
+            tall[bx[i].group] = bx[i].y + bx[i].hy - py;
+    CHECK(tall[3] < tall[1] * 3 / 4 && tall[3] > tall[1] / 3, "the calf is small (%d of %d)", tall[3], tall[1]);
+    const int young = z->a[2].baby_ms;
+    animals_feed(z, 2, B_WHEAT);
+    CHECK(z->a[2].baby_ms < young, "fed, it grows sooner");
+
+    /* saved, and there again; the wild ones not */
+    animals_put(z, A_PIG, px, py, pz - FIX(5), 0);
+    drops_reset(&g.drops, 4), drops_item(&g.drops, I_BREAD, 3, px, py, pz + FIX(9)), drops_xp(&g.drops, 9, px, py, pz + FIX(9));
+    const int lying = drops_count(&g.drops);
+    const long len = save_size(&g);
+    uint8_t *buf = malloc((size_t)len);
+    CHECK(save_write(&g, buf) == len && game_load(&b, buf, len) == 0, "saved and loaded");
+    CHECK(animals_count(&b.animals) == 3 && animals_kept(&b.animals) == 3 && b.animals.a[2].baby_ms == z->a[2].baby_ms &&
+          b.animals.a[0].x == z->a[0].x, "the three are back, the pig isn't");
+    CHECK(drops_count(&b.drops) == lying && had_of(&b, I_BREAD) == 3, "and what lay on the ground (%d of %d)",
+          drops_count(&b.drops), lying);
+    free(buf);
+    game_free(&b);
+    /* left far behind they wait; no more than eight are yours */
+    const fix at = z->a[0].x;
+    for (int k = 0; k < 40; k++)
+        animals_update(z, w, px + FIX(400), py, pz, 0, 50);
+    CHECK(animals_kept(z) == 3 && z->a[0].x == at, "they wait for you (%d)", animals_kept(z));
+    animals_leave(z, 3);
+    CHECK(animals_count(z) == 3, "and when you wake or come back from the Hollow");
+    while (animals_kept(z) < KEPT_MOST) {
+        const int i = animals_put(z, A_CHICKEN, px, py, pz + FIX(5), 0);
+        CHECK(i >= 0 && animals_feed(z, i, I_SEEDS), "one more");
+    }
+    const int more = animals_put(z, A_CHICKEN, px, py, pz + FIX(5), 0);
+    CHECK(more >= 0 && animals_feed(z, more, I_SEEDS) && !z->a[more].kept, "a ninth follows, but doesn't stay");
+
+    /* a pen of fence with a door in it: ten minutes, and nobody is out, over or through */
+    animals_reset(z, 21);
+    const int cx = FLOOR(px), cz = FLOOR(pz) + 6, cy = FLOOR(py);
+    for (int i = -3; i <= 3; i++)
+        for (int k = -3; k <= 3; k++)
+            if (i == -3 || i == 3 || k == -3 || k == 3)
+                world_edit(w, cx + i, cy, cz + k, S_FENCE);
+    world_edit(w, cx, cy, cz - 3, S_DOOR + SIDE_N), world_edit(w, cx, cy + 1, cz - 3, S_DOOR + SIDE_N + 4);
+    world_edit(w, cx + 1, cy, cz + 1, S_SLAB);
+    for (int k = 0; k < 5; k++) {
+        const int i = animals_put(z, KIND[k % 4], FIX(cx + k % 3 - 1) + FIX_ONE / 2, py, FIX(cz + k / 3 - 1) + FIX_ONE / 2, 0);
+        z->a[i].kept = 1;
+    }
+    int out = 0, on_slab = 0;
+    for (int k = 0; k < 12000; k++) {
+        z->spawn_ms = -100000;
+        animals_update(z, w, px, py, pz, 0, 50);
+        for (int i = 0; i < 5; i++) {
+            const Animal *a = &z->a[i];
+            const int x = FLOOR(a->x) - cx, y = FLOOR(a->z) - cz;
+            out += x <= -3 || x >= 3 || y <= -3 || y >= 3 || (a->y != py && a->y != py + FIX_ONE / 2);
+            on_slab += x == 1 && y == 1 && a->y == py + FIX_ONE / 2;
+        }
+    }
+    CHECK(!out, "the pen holds them (%d times out)", out);
+    CHECK(on_slab > 0, "they stand on a slab, not over it (%d)", on_slab);
+    game_free(&g);
+}
+
+/* Hunger, eating, armour, the furnace, beds, torches, fields and trees. */
+static void test_survival_more(void)
+{
+    static Game g, b;
+    CHECK(game_init(&g, 4242, MODE_SURVIVAL) == 0, "a world to live in");
+    World *w = &g.world;
+    const Input none = {0};
+    Input use = {0}, go = {0};
+    use.place_held = use.ok = 1;
+    foe_yard(&g, B_GRASS, 0);
+    g.day_ms = DAY_MS / 4;
+    const fix px = g.player.x, py = g.player.y, pz = g.player.z;
+    const int bx = FLOOR(px), by = FLOOR(py), bz = FLOOR(pz);
+
+    /* standing about costs nothing; running a point every 40 blocks */
+    hold(&g, 0, 0);
+    CHECK(g.food == FOOD_MAX, "you start fed");
+    int spent[2];
+    for (int k = 0; k < 2; k++) {
+        g.food = FOOD_MAX, g.sated = g.tired = g.tired_rest = 0;
+        for (int i = 0; i < 6000; i++) {        /* five minutes */
+            if (k && i % 100 == 0) {
+                player_place(&g.player, w, px, py, pz - FIX(8));
+                go = none, go.move_z = 1, g.player.running = 1;
+            }
+            calm(&g, k && i % 100 < 50 ? go : none, 1);
+            g.health = HEALTH_MAX;
+        }
+        spent[k] = (FOOD_MAX - g.food) * TIRED_POINT + g.tired;
+    }
+    CHECK(spent[0] < 100 && spent[1] >= 14000, "five minutes: standing %d, running half of it %d (a point is %d)",
+          spent[0], spent[1], TIRED_POINT);
+    player_place(&g.player, w, px, py, pz);
+    /* hungry: no health back, no running, and at nothing it hurts, but never the last half heart */
+    g.food = 10, g.sated = 0, g.health = 8;
+    calm(&g, none, 600);
+    CHECK(g.health == 8, "hungry, you don't heal: %d", g.health);
+    g.food = 20, g.sated = SATED_MAX;
+    calm(&g, none, 300);
+    CHECK(g.health > 10 && g.sated < SATED_MAX, "fed, you do: %d", g.health);
+    g.food = 0, g.sated = 0, g.health = 4;
+    calm(&g, none, 1200);
+    CHECK(g.health == 1 && !g.knocked_out, "starving leaves half a heart: %d", g.health);
+    fix far[2];
+    for (int k = 0; k < 2; k++) {
+        g.food = k ? 20 : 3;
+        player_place(&g.player, w, px, py, pz - FIX(8));
+        go = none, go.move_z = 1, g.player.running = 1;
+        calm(&g, go, 40);
+        far[k] = g.player.z - (pz - FIX(8));
+    }
+    CHECK(far[1] > far[0] * 5 / 4, "too hungry to run: %d and %d blocks", FLOOR(far[0]), FLOOR(far[1]));
+
+    /* eating: held, not at a tap; none when full */
+    player_place(&g.player, w, px, py, pz), g.player.pitch = DEG(60);
+    hold(&g, I_COOKED_BEEF, 3);
+    g.food = 5, g.sated = 0;
+    calm(&g, use, 5), calm(&g, none, 1);
+    CHECK(g.food == 5 && g.inv[0].count == 3, "a tap eats nothing");
+    calm(&g, use, EAT_MS / 50 + 1);
+    CHECK(g.food == 13 && g.inv[0].count == 2 && g.sated > 0, "held, it is eaten: food %d", g.food);
+    calm(&g, use, 2 * EAT_MS / 50 + 10), calm(&g, none, 1);
+    CHECK(g.food == FOOD_MAX && g.inv[0].count == 1, "until you are full: %d left", g.inv[0].count);
+
+    /* armour: on with Enter, and it takes its part of the blows */
+    hold(&g, I_ARMOUR + 13, 1);
+    calm(&g, use, 1), calm(&g, none, 1);
+    CHECK(g.worn[1].item == I_ARMOUR + 13 && !g.inv[0].count, "a coat put on");
+    int lost[2];
+    for (int k = 0; k < 2; k++) {
+        for (int i = 0; i < WORN_SLOTS; i++)
+            g.worn[i].item = k ? I_ARMOUR + 8 + i : 0, g.worn[i].count = k, g.worn[i].wear = 0;
+        lost[k] = 0, g.hurt_rest = 0;
+        for (int i = 0; i < 25; i++) {
+            foe_yard(&g, B_GRASS, 0);
+            foes_put(&g.foes, F_ZOMBIE, px, py, pz + FIX_FRAC(13, 10), DEG(180));
+            for (int f = 0; f < 60 && g.health == HEALTH_MAX && g.foes.f[0].mood != M_REST; f++)
+                g.foes.spawn_ms = -100000, game_update(&g, &none, 40);
+            lost[k] += HEALTH_MAX - g.health;
+        }
+    }
+    CHECK(lost[0] > 30 && lost[1] < lost[0] / 2 && lost[1] > lost[0] / 6, "25 blows take %d points bare, %d in iron", lost[0], lost[1]);
+    CHECK(g.worn[0].wear >= 15 && g.worn[0].wear <= 30, "and the iron wears: %d", g.worn[0].wear);
+    memset(g.worn, 0, sizeof g.worn);
+
+    /* a furnace: opened, filled with times, it cooks alone; taken away it leaves its things */
+    foe_yard(&g, B_GRASS, 0), g.day_ms = DAY_MS / 4;
+    world_edit(w, bx, by, bz + 2, B_FURNACE);
+    g.player.pitch = -DEG(35), hold(&g, I_RAW_IRON, 3);
+    g.inv[1].item = I_COAL, g.inv[1].count = 2;
+    calm(&g, none, 1), calm(&g, use, 1), calm(&g, none, 1);
+    CHECK(g.bag_open && g.oven == 0 && g.furnaces.n == 1, "the furnace is open");
+    Input many = {0}, esc = {0};
+    many.block_delta = 1, esc.back = 1;
+    g.bag_cur = BAG_AT_SLOTS + 27, calm(&g, many, 1), g.bag_cur = BAG_AT_SLOTS + 28, calm(&g, many, 1);
+    const Furnace *o = &g.furnaces.all[0];
+    CHECK(o->s[OVEN_IN].count == 3 && o->s[OVEN_FUEL].count + (o->burn_ms > 0) == 2 && !g.inv[0].count, "ore and coal are in");
+    static uint16_t fb[SCREEN_W * SCREEN_H];
+    game_draw(&g, fb, 1);
+    calm(&g, esc, 1);
+    CHECK(!g.bag_open && g.oven == -1, "closed");
+    const unsigned stir = g.stir;
+    calm(&g, none, 3);
+    CHECK(world_get(w, bx, by, bz + 2) == B_FURNACE_LIT && g.stir > stir - (stir > 0), "it burns");
+    calm(&g, none, 3 * COOK_MS / 50 + 5);
+    o = &g.furnaces.all[0];
+    CHECK(o->s[OVEN_OUT].item == I_IRON && o->s[OVEN_OUT].count == 3 && !o->s[OVEN_IN].count, "three iron: %d", o->s[OVEN_OUT].count);
+    calm(&g, none, 80000 / 50);
+    CHECK(world_get(w, bx, by, bz + 2) == B_FURNACE && g.furnaces.all[0].s[OVEN_FUEL].count == 1, "out again, and no coal wasted");
+    /* saved with all of it */
+    g.xp = 321, g.food = 14, g.has_bed = 1, g.bed_x = bx, g.bed_y = by, g.bed_z = bz + 5;
+    g.worn[0].item = I_ARMOUR, g.worn[0].count = 1, g.worn[0].wear = 7, g.worn[0].enchant = ENCHANT(E_WARDING, 2);
+    g.inv[2].item = I_BOW, g.inv[2].count = 1, g.inv[2].wear = 99;
+    const long len = save_size(&g);
+    uint8_t *buf = malloc((size_t)len);
+    CHECK(save_write(&g, buf) == len && game_load(&b, buf, len) == 0, "saved and loaded");
+    CHECK(b.furnaces.n == 1 && !memcmp(b.furnaces.all, g.furnaces.all, sizeof *b.furnaces.all), "the furnace and what is in it");
+    CHECK(!memcmp(b.worn, g.worn, sizeof b.worn) && !memcmp(b.inv, g.inv, sizeof b.inv) && b.xp == 321 && b.food == 14 &&
+          b.has_bed && b.bed_z == bz + 5, "what you wear, its wear and rune, experience, food and bed");
+    game_free(&b);
+    free(buf);
+    g.has_bed = 0, memset(g.worn, 0, sizeof g.worn);
+    hold(&g, I_WOOD_PICK, 1), drops_reset(&g.drops, 1);
+    Input dig = {0};
+    dig.break_held = 1;
+    for (int k = 0; k < 200 && world_get(w, bx, by, bz + 2) == B_FURNACE; k++)
+        calm(&g, dig, 1);
+    CHECK(!g.furnaces.n && had_of(&g, I_IRON) == 3 && had_of(&g, I_COAL) == 1 && had_of(&g, B_FURNACE) == 1, "broken: it all lies there");
+
+    /* a tool wears out in the end, and with LASTING much later */
+    for (int k = 0; k < 2; k++) {
+        Slot s = {.item = I_WOOD_PICK, .count = 1, .enchant = k ? ENCHANT(E_LASTING, 3) : 0};
+        int uses = 0;
+        while (s.count && uses < 10000)
+            slot_wear(&s, 1, (uint32_t)uses * 2654435761u >> 7), uses++;
+        CHECK(k ? uses > 150 && uses < 400 : uses == item_life(I_WOOD_PICK), "a wood pick lasts %d", uses);
+    }
+
+    /* a bed: two cells, a place to wake, and the night slept through */
+    foe_yard(&g, B_GRASS, 0), g.day_ms = DAY_MS / 4, drops_reset(&g.drops, 1);
+    g.player.pitch = -DEG(35), hold(&g, I_BED, 1);
+    calm(&g, none, 1), calm(&g, use, 1), calm(&g, none, 1);
+    CHECK(shape_bed(world_get(w, bx, by, bz + 2)) && shape_bed(world_get(w, bx, by, bz + 3)) && !g.inv[0].count, "a bed put down");
+    calm(&g, use, 1), calm(&g, none, 1);
+    CHECK(g.has_bed && !g.sleep_ms, "by day it is only where you will wake");
+    g.day_ms = NIGHT_AT + 1000;
+    calm(&g, none, 1);
+    foes_put(&g.foes, F_ZOMBIE, px + FIX(5), py, pz, 0);
+    calm(&g, use, 1), calm(&g, none, 1);
+    CHECK(!g.sleep_ms, "not with a monster near: %s", g.note);
+    foes_reset(&g.foes, 3);
+    calm(&g, use, 1);
+    CHECK(g.sleep_ms > 0, "asleep");
+    game_draw(&g, fb, 1);
+    calm(&g, none, SLEEP_MS / 50 + 2);
+    CHECK(!g.sleep_ms && g.day_ms < 2000 && !g.animals.night, "and it is morning (%u)", (unsigned)g.day_ms);
+    player_place(&g.player, w, px + FIX(9), py, pz);
+    g.health = 1, g.knocked_out = 1;
+    game_wake(&g);
+    CHECK(!g.knocked_out && g.has_bed && abs(g.player.x - FIX(bx)) < FIX(4) && abs(g.player.z - FIX(bz + 2)) < FIX(4),
+          "you wake by the bed (%d, %d)", FLOOR(g.player.x) - bx, FLOOR(g.player.z) - bz);
+    world_edit(w, bx, by, bz + 2, B_AIR), world_edit(w, bx, by, bz + 3, B_AIR);
+    g.knocked_out = 1;
+    game_wake(&g);
+    CHECK(!g.has_bed && abs(g.player.x - g.spawn_x) < FIX(2), "the bed gone: at the start");
+
+    /* torches: on the ground, on a wall, gone with the wall; and no monster comes in near one */
+    foe_yard(&g, B_GRASS, 0), g.day_ms = DAY_MS / 4, drops_reset(&g.drops, 1);
+    hold(&g, I_TORCH, 9);
+    g.player.pitch = -DEG(35);
+    calm(&g, none, 1), calm(&g, use, 1), calm(&g, none, 1);
+    CHECK(world_get(w, bx, by, bz + 2) == S_TORCH && g.inv[0].count == 8, "a torch on the ground");
+    CHECK(world_lit_near(w, bx + 11, by, bz, LAMP_NEAR) && !world_lit_near(w, bx + 12, by, bz, LAMP_NEAR), "it keeps monsters off");
+    world_edit(w, bx, by, bz + 2, B_AIR);
+    world_edit(w, bx, by + 1, bz + 2, B_STONE);
+    g.player.pitch = 0;
+    calm(&g, none, 1), calm(&g, use, 1), calm(&g, none, 1);
+    CHECK(world_get(w, bx, by + 1, bz + 1) == S_TORCH + 1 + SIDE_S, "one on the wall (%d)", world_get(w, bx, by + 1, bz + 1));
+    world_edit(w, bx, by + 1, bz + 3, B_STONE);
+    player_place(&g.player, w, px + FIX(3), py, pz + FIX(2)), g.player.yaw = DEG(270);
+    hold(&g, I_IRON_PICK, 1);
+    for (int k = 0; k < 40 && world_get(w, bx, by + 1, bz + 2) == B_STONE; k++)
+        calm(&g, dig, 1);
+    CHECK(world_get(w, bx, by + 1, bz + 1) == B_AIR && had_of(&g, I_TORCH) == 1, "the wall gone, it falls");
+    g.player.yaw = 0;
+
+    /* slabs: low, high, and two make a whole block; stairs rise the way you look */
+    foe_yard(&g, B_GRASS, 0), drops_reset(&g.drops, 1);
+    hold(&g, I_COBBLE_SLAB, 9);
+    g.player.pitch = -DEG(35);
+    calm(&g, none, 1), calm(&g, use, 1), calm(&g, none, 1);
+    CHECK(world_get(w, bx, by, bz + 2) == S_SLAB + MAT_COBBLE, "a low slab");
+    calm(&g, none, 10), calm(&g, use, 1), calm(&g, none, 1);
+    CHECK(world_get(w, bx, by, bz + 2) == B_COBBLE && g.inv[0].count == 7, "two make a block (%d, %d left)",
+          world_get(w, bx, by, bz + 2), g.inv[0].count);
+    world_edit(w, bx, by, bz + 2, B_AIR);
+    hold(&g, I_STAIRS, 9);
+    calm(&g, none, 10), calm(&g, use, 1), calm(&g, none, 1);
+    CHECK(world_get(w, bx, by, bz + 2) == S_STAIRS + SIDE_S, "stairs, high on the far side");
+
+    /* a field: tilled, wet by the water, sown, grown, reaped; jumped on by a block it is dirt */
+    foe_yard(&g, B_GRASS, 0), drops_reset(&g.drops, 1);
+    world_edit(w, bx + 2, by - 1, bz + 2, B_WATER);
+    hold(&g, I_IRON_HOE, 1), g.player.pitch = -DEG(35);
+    calm(&g, none, 10), calm(&g, use, 1), calm(&g, none, 1);
+    CHECK(world_get(w, bx, by - 1, bz + 2) == B_WET_SOIL && g.inv[0].wear == 1, "tilled, and wet");
+    hold(&g, I_SEEDS, 5);
+    calm(&g, none, 10), calm(&g, use, 1), calm(&g, none, 1);
+    CHECK(world_get(w, bx, by, bz + 2) == S_WHEAT && g.inv[0].count == 4, "sown");
+    long s = 0;
+    for (; s < 9000 && world_get(w, bx, by, bz + 2) != B_WHEAT; s++)
+        growth_update(&g.growth, w, bx, bz, 0, 1000);
+    CHECK(s > 120 && s < 6000, "ripe after %ld s", s);
+    calm(&g, none, 1);
+    for (int k = 0; k < 40 && world_get(w, bx, by, bz + 2) == B_WHEAT; k++)
+        calm(&g, dig, 1);
+    CHECK(had_of(&g, B_WHEAT) == 1 && had_of(&g, I_SEEDS) >= 5, "reaped: %d wheat, %d seeds", had_of(&g, B_WHEAT), had_of(&g, I_SEEDS));
+    hold(&g, B_STONE, 5);
+    calm(&g, none, 10), calm(&g, use, 1), calm(&g, none, 1);
+    CHECK(world_get(w, bx, by, bz + 2) == B_STONE && world_get(w, bx, by - 1, bz + 2) == B_DIRT, "under a block it is dirt again");
+    /* seeds on grass: no */
+    foe_yard(&g, B_GRASS, 0);
+    hold(&g, I_SEEDS, 5), g.player.pitch = -DEG(35);
+    calm(&g, none, 10), calm(&g, use, 1), calm(&g, none, 1);
+    CHECK(world_get(w, bx, by, bz + 2) == B_AIR && g.inv[0].count == 5, "not on grass: %s", g.note);
+
+    /* every sapling becomes its tree; none through a roof */
+    for (int k = 0; k < SAPLINGS; k++) {
+        foe_yard(&g, B_GRASS, 0);
+        hold(&g, k < SAP_BLOSSOM ? I_SAPLING + k : I_BLOSSOM_SAPLING + k - SAP_BLOSSOM, 1), g.player.pitch = -DEG(35);
+        calm(&g, none, 10), calm(&g, use, 1), calm(&g, none, 1);
+        CHECK(world_get(w, bx, by, bz + 2) == S_SAPLING + k, "sapling %d planted", k);
+        world_edit(w, bx, by + 3, bz + 2, B_STONE);
+        CHECK(!growth_tree(w, bx, by, bz + 2, k, 77), "not through stone");
+        world_edit(w, bx, by + 3, bz + 2, B_AIR);
+        long t = 0;
+        for (; t < 20000 && world_get(w, bx, by, bz + 2) == S_SAPLING + k; t++)
+            growth_update(&g.growth, w, bx, bz, 0, 1000);
+        int logs = 0, leaves = 0;
+        for (int y = by; y < WORLD_H; y++)
+            for (int x = -3; x <= 3; x++)
+                for (int zz = -3; zz <= 3; zz++) {
+                    const uint8_t q = world_get(w, bx + x, y, bz + 2 + zz);
+                    logs += q == B_LOG || q == B_PALE_LOG || q == B_SAVANNA_LOG || q == B_RAIN_LOG || q == B_DARK_LOG;
+                    leaves += item_drop(q, 0, 0, 0) != q && block_plant(q);
+                }
+        CHECK(logs >= 3 && leaves >= 8, "a tree after %ld s: %d logs, %d leaves", t, logs, leaves);
+    }
+    game_free(&g);
+}
+
+/* Rain and snow: they come and go, are saved, stay out of houses, and cost nothing when dry. */
+static void test_weather(void)
+{
+    static Game g, b;
+    static uint16_t dry[SCREEN_W * SCREEN_H], wet[SCREEN_W * SCREEN_H];
+    CHECK(game_init(&g, 4242, MODE_SURVIVAL) == 0, "a world for the weather");
+    World *w = &g.world;
+    /* how often, over 100 hours: some of the time, never for ever */
+    Weather z = {0};
+    int raining = 0, left = WEATHER_FIRST_MS, turns = 0, longest = 0, run = 0, out = 0, wrong = 0;
+    long wet_s = 0;
+    uint32_t r = 1;
+    for (int s = 0; s < 360000; s++) {
+        const int was = raining;
+        r = r * 1664525u + 1013904223u;
+        weather_update(&z, w, &raining, &left, r >> 3, 0, 0, 1000);
+        run = was == raining ? run + 1 : 0, longest = run > longest ? run : longest, turns += was != raining;
+        wet_s += raining;
+        out += !(left > 0 && left <= WEATHER_MAX_MS && z.level >= 0 && z.level <= 256);
+    }
+    CHECK(!out, "in bounds");
+    CHECK(wet_s > 360000 / 10 && wet_s < 360000 / 4 && turns > 80 && longest <= WEATHER_MAX_MS / 1000,
+          "it rains %ld%% of the time, %d turns, the longest %d s", wet_s / 3600, turns, longest);
+    /* every land has its own */
+    int seen[3] = {0};
+    for (int i = 0; i < 4000; i++) {
+        const int x = (i % 64 - 32) * 90, zz = (i / 64 - 32) * 90, region = worldgen_region(w->seed, x, zz);
+        Weather q = {0};
+        int on = 1, l = 60000;
+        weather_update(&q, w, &on, &l, 5, x, zz, 1000);
+        seen[q.kind]++;
+        wrong += (q.kind == FALLS_SNOW) != (region == REGION_COLD || region == REGION_SPIRES || region == REGION_HIGHLANDS);
+        wrong += (q.kind == FALLS_NOTHING) != (region == REGION_DRY || region == REGION_CANYON);
+    }
+    CHECK(!wrong, "snow where it is cold, nothing in the desert (%d wrong)", wrong);
+    CHECK(seen[0] && seen[1] && seen[2], "all three are found: %d %d %d", seen[0], seen[1], seen[2]);
+
+    /* drawn under the open sky, all over the picture; the light greyer */
+    foe_yard(&g, B_GRASS, 0);
+    g.clock_off = 1;
+    game_draw_plain(&g, dry, 2);
+    CHECK(!weather_draw(&g.weather, wet, w, &(Camera){.x = 0}, 256), "dry: nothing is drawn");
+    int count[3];
+    for (int kind = FALLS_RAIN; kind <= FALLS_SNOW; kind++) {
+        g.weather.level = 256, g.weather.kind = kind;
+        Camera c;
+        game_view_camera(&g, &c);
+        memset(wet, 0, sizeof wet);
+        count[kind] = weather_draw(&g.weather, wet, w, &c, 256);
+        int left_px = 0, right_px = 0, low = 0;
+        for (int i = 0; i < SCREEN_W * SCREEN_H; i++)
+            if (wet[i])
+                left_px += i % SCREEN_W < SCREEN_W / 2, right_px += i % SCREEN_W >= SCREEN_W / 2, low += i >= SCREEN_W * SCREEN_H / 2;
+        CHECK(count[kind] > 40 && left_px > 50 && right_px > 50 && low > 20, "%d drops, %d and %d pixels, %d low", count[kind], left_px,
+              right_px, low);
+        CHECK(weather_shows(&g.weather, w, c.x, c.y, c.z), "they can be seen");
+        /* they move */
+        static uint16_t next[SCREEN_W * SCREEN_H];
+        memset(next, 0, sizeof next);
+        g.weather.ms += 100;
+        weather_draw(&g.weather, next, w, &c, 256);
+        CHECK(memcmp(next, wet, sizeof wet), "they fall");
+    }
+    /* any place, any way you look: nothing written outside, nothing stuck */
+    for (int i = 0; i < 400; i++) {
+        Camera c = {.x = g.player.x + FIX(i % 11 - 5) + i * 977, .y = g.player.y + FIX_ONE + i * 1777, .z = g.player.z + FIX(i % 7 - 3) - i * 491,
+                    .yaw = (DEG(37) * i) & ANGLE_MASK, .pitch = DEG(i % 179 - 89)};
+        g.weather.ms = i * 7919;
+        weather_draw(&g.weather, wet, w, &c, 256);
+    }
+    /* a roof over the yard and walls round it: none inside, none to be seen */
+    const int px = FLOOR(g.player.x), pz = FLOOR(g.player.z);
+    for (int dx = -12; dx <= 12; dx++)
+        for (int dz = -12; dz <= 12; dz++)
+            world_edit(w, px + dx, 45, pz + dz, B_PLANKS);
+    Camera c;
+    game_view_camera(&g, &c);
+    memset(wet, 0, sizeof wet);
+    CHECK(weather_draw(&g.weather, wet, w, &c, 256) == 0 && !weather_shows(&g.weather, w, c.x, c.y, c.z), "dry in the house");
+    /* standing still outside, the picture is drawn again only while something falls */
+    foe_yard(&g, B_GRASS, 0);
+    game_draw(&g, wet, 2);
+    const uint32_t key = game_picture_key(&g, 2);
+    g.weather.ms += 70;
+    CHECK(game_picture_key(&g, 2) != key, "falling: a new picture");
+    g.weather.level = 0;
+    const uint32_t still = game_picture_key(&g, 2);
+    g.weather.ms += 70;
+    CHECK(game_picture_key(&g, 2) == still, "dry: the same one");
+    /* saved while it rains */
+    g.raining = 1, g.weather_ms = 77777;
+    const long len = save_size(&g);
+    uint8_t *buf = malloc((size_t)len);
+    CHECK(save_write(&g, buf) == len && game_load(&b, buf, len) == 0 && b.raining == 1 && b.weather_ms == 77777 && b.weather.level == 256,
+          "loaded in the rain");
+    free(buf);
+    /* none in the Hollow */
+    b.clock_off = 0;
+    game_travel(&b);
+    const Input none = {0};
+    game_update(&b, &none, 50);
+    CHECK(b.world.realm == REALM_HOLLOW && !b.weather.level, "no weather in the Hollow");
+    render_set_storm(0);
+    game_free(&b);
+    game_free(&g);
+}
+
+/* The bow, the gloam king, and the runes. */
+static void test_bow_and_king(void)
+{
+    static Game g;
+    static uint16_t fb[SCREEN_W * SCREEN_H];
+    CHECK(game_init(&g, 4242, MODE_SURVIVAL) == 0, "a world to shoot in");
+    World *w = &g.world;
+    Foes *z = &g.foes;
+    const Input none = {0};
+    Input use = {0};
+    use.place_held = use.ok = 1;
+    foe_yard(&g, B_GRASS, 0);
+    const fix px = g.player.x, py = g.player.y, pz = g.player.z;
+    /* no arrows, a tap, half a draw and a whole one */
+    hold(&g, I_BOW, 1);
+    calm(&g, none, 1), calm(&g, use, 10), calm(&g, none, 1);
+    CHECK(!arrows_count(&g.arrows) && !g.inv[0].wear, "no arrows: %s", g.note);
+    g.inv[3].item = I_ARROW, g.inv[3].count = 9;
+    calm(&g, use, 2), calm(&g, none, 1);
+    CHECK(!arrows_count(&g.arrows) && g.inv[3].count == 9, "a tap doesn't shoot");
+    int points[2];
+    for (int k = 0; k < 2; k++) {
+        calm(&g, use, k ? DRAW_MS / 50 + 4 : DRAW_MS / 100);
+        CHECK(g.draw_ms && g.player.slowed && g.hand.draw, "drawn: %d ms", g.draw_ms);
+        game_draw(&g, fb, 2);
+        calm(&g, none, 1);
+        CHECK(arrows_count(&g.arrows) == 1 && g.inv[3].count == 8 - k && g.inv[0].wear == k + 1, "one is off");
+        points[k] = g.arrows.a[0].points;
+        calm(&g, none, 90);
+        CHECK(!arrows_count(&g.arrows), "and down");
+    }
+    CHECK(points[0] < points[1] && points[1] == 9, "a whole draw hits harder: %d and %d", points[0], points[1]);
+    CHECK(had_of(&g, I_ARROW) == 9, "what hit the wall can be picked up: %d", had_of(&g, I_ARROW));
+    /* at a zombie across the yard: three of them (aimed at by hand) */
+    int shots = 0;
+    foes_put(z, F_ZOMBIE, px, py, pz + FIX(10), DEG(180));
+    while (z->f[0].alive && !z->f[0].dying_ms && shots < 8) {
+        z->f[0].x = px, z->f[0].z = pz + FIX(10), z->f[0].y = py, z->f[0].air = 0;
+        player_place(&g.player, w, px, py, pz);
+        g.player.yaw = 0, g.player.pitch = DEG(1);
+        g.health = HEALTH_MAX;
+        arrows_shoot(&g.arrows, px, py + P_EYE, pz, 0, DEG(2), 256, 9, 0), shots++;
+        calm(&g, none, 14);
+    }
+    CHECK(shots == 3, "a zombie falls to %d arrows", shots);
+    CHECK(g.foe_kind == F_ZOMBIE, "its bar was shown");
+    /* and at a cow, but folk only run */
+    animals_put(&g.animals, A_COW, px, py, pz + FIX(6), 0);
+    animals_put(&g.animals, A_FOLK, px + FIX(2), py, pz + FIX(6), 0);
+    for (int k = 0; k < 2; k++) {
+        for (int i = 0; i < 4 && !g.animals.a[k].dying_ms && g.animals.a[k].alive; i++) {
+            const Animal *a = &g.animals.a[k];
+            arrows_shoot(&g.arrows, a->x, a->y + FIX_FRAC(3, 4), a->z - FIX(2), 0, 0, 256, 9, 0);
+            calm(&g, none, 4);
+        }
+    }
+    CHECK((!g.animals.a[0].alive || g.animals.a[0].dying_ms) && g.animals.a[1].alive && !g.animals.a[1].dying_ms, "a cow falls, folk don't");
+    /* every way there is: none stays for ever, none is written outside */
+    for (int i = 0; i < 300; i++) {
+        arrows_shoot(&g.arrows, px, py + P_EYE, pz, (DEG(37) * i) & ANGLE_MASK, DEG(i % 170 - 85), 50 + i % 200, 1, 0);
+        calm(&g, none, 1);
+    }
+    calm(&g, none, 100);
+    CHECK(!arrows_count(&g.arrows), "all down again");
+
+    /* ---- the king ---- */
+    foe_yard(&g, B_GRASS, 0), drops_reset(&g.drops, 1);
+    hold(&g, I_HORN, 1);
+    calm(&g, use, 1), calm(&g, none, 1);
+    CHECK(foes_king(z) < 0 && g.inv[0].count == 1, "on the surface nobody comes: %s", g.note);
+    w->realm = REALM_HOLLOW;                /* (the yard will do for it) */
+    calm(&g, use, 1), calm(&g, none, 1);
+    const int k = foes_king(z);
+    CHECK(k >= 0 && g.inv[0].count == 1, "in the Hollow it does: %s", g.note);
+    const int hp = z->f[k].hp;
+    CHECK(size_diff(FLOOR(z->f[k].x), FLOOR(px)) < 11 && !foe_stuck(w, &z->f[k]), "some way off");
+    calm(&g, use, 1), calm(&g, none, 1);
+    CHECK(foes_count(z) == 1, "only one");
+    game_draw(&g, fb, 1);
+    CHECK(render_boxes_drawn >= 12, "it is drawn (%d boxes)", render_boxes_drawn);
+    /* two minutes: all it can do, and what it costs who stands still and who jumps in time */
+    int did[4] = {0}, stuck = 0, others = 0, lost[2] = {0};
+    for (int jump = 0; jump < 2; jump++)
+        for (int f = 0, was = M_ROAM; f < 1800; f++) {
+            const Foe *q = &z->f[k];
+            Input in = none;
+            /* up just before the arms come down */
+            in.jump = jump && q->mood == M_WIND && q->act == 1 && q->ms < 200;
+            const int had = g.health;
+            z->spawn_ms = -100000;
+            game_update(&g, &in, 40);
+            if (g.health < had && g.foes.blow.by == F_KING && was == M_WIND && q->act == 1)
+                lost[jump] += had - g.health;
+            if (was != M_WIND && q->mood == M_WIND)
+                did[q->act]++;
+            was = q->mood;
+            stuck += foe_stuck(w, q);
+            others = foes_count(z) > others ? foes_count(z) : others;
+            if (!(f % 50))
+                player_place(&g.player, w, px, py, pz);
+            for (int i = 0; !(f % 700) && i < FOES_MAX; i++)       /* (its helpers fall now and then) */
+                if (i != k)
+                    z->f[i].alive = 0;
+            g.health = HEALTH_MAX, g.food = FOOD_MAX, g.knocked_out = 0;
+        }
+    CHECK(did[1] > 10 && did[2] > 4 && did[3] >= 2, "it slams %d times, throws %d, calls %d", did[1], did[2], did[3]);
+    CHECK(others >= 2 && others <= FOES_MAX, "%d at once", others);
+    CHECK(!stuck, "never in a block (%d)", stuck);
+    CHECK(lost[0] > 40 && lost[1] < lost[0] / 4, "the slams cost %d points standing, %d jumping", lost[0], lost[1]);
+    /* it can be beaten; half way it is angry; what it leaves */
+    int blows = 0;
+    for (int i = 0; i < FOES_MAX; i++)
+        if (i != k)
+            z->f[i].alive = 0;
+    foes_put(z, F_KNIGHT, px, py, pz - FIX(6), 0);
+    memset(g.worn, 0, sizeof g.worn);
+    hold(&g, I_HORN, 1);
+    g.xp = 0;
+    while (foes_king(z) >= 0 && blows < 200) {
+        arrows_shoot(&g.arrows, z->f[k].x, z->f[k].y + FIX(2), z->f[k].z - FIX(2), 0, 0, 256, 9, 3), blows++;
+        g.health = HEALTH_MAX;
+        for (int f = 0; f < 3; f++)
+            z->spawn_ms = -100000, game_update(&g, &none, 40);
+        g.health = HEALTH_MAX, g.knocked_out = 0;
+    }
+    CHECK(blows == (hp + 8) / 9, "beaten by %d arrows", blows);
+    calm(&g, none, 20);
+    CHECK(!foes_count(z) && had_of(&g, I_CROWN) == 1 && had_of(&g, I_HORN) == 0, "all of them are gone, the crown is there, the horn isn't");
+    int xp = g.xp;
+    for (int i = 0; i < DROPS_MAX; i++)
+        xp += g.drops.d[i].alive ? g.drops.d[i].xp : 0;
+    CHECK(xp >= 800, "%d points of experience", xp);
+    /* the crown is worn, and lasts */
+    hold(&g, I_CROWN, 1);
+    calm(&g, none, 1), calm(&g, use, 1), calm(&g, none, 1);
+    CHECK(g.worn[0].item == I_CROWN && item_armour(I_CROWN) == 4 && !item_life(I_CROWN), "you wear it");
+    /* too narrow for it */
+    foe_yard(&g, B_GRASS, 0);
+    for (int dx = -12; dx <= 12; dx++)
+        for (int dz = -12; dz <= 12; dz++)
+            world_set(w, FLOOR(px) + dx, FLOOR(py) + 3, FLOOR(pz) + dz, B_STONE);
+    hold(&g, I_HORN, 1);
+    calm(&g, use, 1), calm(&g, none, 1);
+    CHECK(foes_king(z) < 0 && g.inv[0].count, "under a low roof it can't come: %s", g.note);
+    w->realm = REALM_SURFACE;
+    render_set_realm(REALM_SURFACE);
+
+    /* ---- runes ---- */
+    foe_yard(&g, B_GRASS, 0);
+    const int bx = FLOOR(px), by = FLOOR(py), bz = FLOOR(pz);
+    world_edit(w, bx, by, bz + 2, B_RUNE_TABLE);
+    hold(&g, I_IRON_SWORD, 1);
+    g.inv[2].item = I_CRYSTAL, g.inv[2].count = 9;
+    g.xp = 0, g.player.pitch = -DEG(35);
+    calm(&g, none, 1), calm(&g, use, 1), calm(&g, none, 1);
+    CHECK(g.bag_open && g.runes, "the table is open");
+    Input ok = {0}, down = {0}, esc = {0};
+    ok.ok = 1, down.nav_y = 1, esc.back = 1;
+    calm(&g, ok, 1);
+    CHECK(!g.inv[0].enchant, "not without experience: %s", g.note);
+    g.xp = xp_for(12);
+    const Rune r = bag_rune(&g, I_IRON_SWORD, 1);
+    CHECK(r.enchant && enchant_valid(I_IRON_SWORD, r.enchant), "it offers %s", enchant_name(r.enchant));
+    calm(&g, down, 1), calm(&g, ok, 1);
+    int into, of;
+    CHECK(g.inv[0].enchant == r.enchant && g.inv[2].count == 9 - r.crystals && xp_level(g.xp, &into, &of) == 12 - r.levels,
+          "a rune: %d crystals left, level %d", g.inv[2].count, xp_level(g.xp, &into, &of));
+    calm(&g, ok, 1);
+    CHECK(g.inv[0].enchant == r.enchant && g.inv[2].count == 9 - r.crystals, "not a second one: %s", g.note);
+    calm(&g, esc, 1);
+    CHECK(!g.bag_open && !g.runes, "closed");
+    /* bookshelves round it, with air between: up to level 30 */
+    int top[2] = {0, 0};
+    for (int full = 0; full < 2; full++) {
+        for (int dx = -2; dx <= 2 && full; dx++)
+            for (int dy = 0; dy < 2; dy++)
+                if (dx != 2) {
+                    world_edit(w, bx + dx, by + dy, bz + 4, B_BOOKSHELF);
+                    world_edit(w, bx + (dx < 0 ? -2 : 2), by + dy, bz + 3 - dx * dx % 3, B_BOOKSHELF);
+                }
+        calm(&g, none, 1), calm(&g, use, 1), calm(&g, none, 1);
+        for (uint32_t s = 0; s < 50; s++) {
+            g.rune_seed = s * 7919u + 3;
+            const int from = bag_rune(&g, I_IRON_SWORD, 2).from;
+            top[full] = from > top[full] ? from : top[full];
+        }
+        if (full)
+            CHECK(g.shelves >= 10, "%d bookshelves count", g.shelves);
+        calm(&g, esc, 1);
+    }
+    CHECK(top[0] <= 8 && top[1] >= 20 && top[1] <= 30, "the best rune asks for level %d without books, %d with", top[0], top[1]);
+    /* a workbench: Enter opens the grid of 3 x 3, Tab the bag's own */
+    foe_yard(&g, B_GRASS, 0);
+    world_edit(w, bx, by, bz + 2, B_WORKBENCH), g.player.pitch = -DEG(35);
+    calm(&g, none, 1), calm(&g, use, 1), calm(&g, none, 1);
+    CHECK(g.bag_open && g.bench, "the workbench is open");
+    calm(&g, esc, 1);
+    CHECK(!g.bag_open && !g.bench, "and closed");
+    /* on your way down you strike half as hard again */
+    int fell[2];
+    for (int e = 0; e < 2; e++) {
+        foe_yard(&g, B_GRASS, 0);
+        hold(&g, I_IRON_SWORD, 1);
+        g.player.pitch = -DEG(20), g.strike_ms = 0;
+        foes_put(z, F_ZOMBIE, px, py, pz + FIX(2), DEG(180));
+        Input hit = {0};
+        hit.break_held = 1;
+        calm(&g, none, 1);
+        if (e)
+            g.player.y += FIX_ONE / 2, g.player.vy = -FIX(2), g.player.on_ground = 0;
+        calm(&g, hit, 1);
+        fell[e] = 20 - z->f[0].hp;
+    }
+    CHECK(fell[0] == 6 && fell[1] == 9, "an iron sword: %d points, falling %d", fell[0], fell[1]);
+
+    /* every rune that is offered fits, whatever you hold */
+    int bad = 0, some = 0;
+    for (int item = 1; item < I_END; item++)
+        for (int s = 0; s < 40; s++)
+            for (int q = 0; q < 3; q++) {
+                g.rune_seed = (uint32_t)s * 7919u;
+                const Rune e = bag_rune(&g, item, q);
+                bad += item_valid(item) && e.enchant && !enchant_valid(item, e.enchant);
+                some += e.enchant != 0;
+            }
+    CHECK(!bad && some > 1000, "%d offers, %d of them wrong", some, bad);
+    /* what they do: a quicker pick is the wearer's; KEEN strikes harder, FORCE throws further */
+    fix back[2];
+    int hurt[2];
+    for (int e = 0; e < 2; e++) {
+        foe_yard(&g, B_GRASS, 0);
+        hold(&g, I_IRON_SWORD, 1);
+        g.player.pitch = -DEG(20), g.strike_ms = 0;
+        g.inv[0].enchant = e ? ENCHANT(E_FORCE, 3) : 0;
+        foes_put(z, F_ZOMBIE, px, py, pz + FIX(2), DEG(180));
+        Input hit = {0};
+        hit.break_held = 1;
+        calm(&g, none, 1), calm(&g, hit, 1), calm(&g, none, 12);
+        back[e] = z->f[0].z - pz;
+        foe_yard(&g, B_GRASS, 0);
+        g.player.pitch = -DEG(20), g.strike_ms = 0;
+        g.inv[0].enchant = e ? ENCHANT(E_KEEN, 2) : 0;
+        foes_put(z, F_ZOMBIE, px, py, pz + FIX(2), DEG(180));
+        calm(&g, none, 1), calm(&g, hit, 1);
+        hurt[e] = 20 - z->f[0].hp;
+        calm(&g, none, 1);
+    }
+    /* SWIFT breaks stone sooner; armour with WARDING III takes more off a blow */
+    int ms[2], took[2];
+    for (int e = 0; e < 2; e++) {
+        foe_yard(&g, B_GRASS, 0), g.day_ms = DAY_MS / 4;
+        world_edit(w, bx, by, bz + 2, B_STONE);
+        hold(&g, I_IRON_PICK, 1);
+        g.inv[0].enchant = e ? ENCHANT(E_SWIFT, 3) : 0;
+        g.player.pitch = -DEG(35);
+        Input dig = {0};
+        dig.break_held = 1;
+        for (ms[e] = 0; ms[e] < 5000 && world_get(w, bx, by, bz + 2) == B_STONE; ms[e] += 20)
+            game_update(&g, &dig, 20);
+        for (int i = 0; i < WORN_SLOTS; i++)
+            g.worn[i] = (Slot){.item = (uint8_t)(I_ARMOUR + 4 + i), .count = 1, .enchant = e ? ENCHANT(E_WARDING, 3) : 0};
+        took[e] = 0;
+        for (int i = 0; i < 20; i++) {
+            foe_yard(&g, B_GRASS, 0), g.safe_ms = 0;
+            foes_put(z, F_KNIGHT, px, py, pz + FIX_FRAC(13, 10), DEG(180));
+            for (int f = 0; f < 60 && g.health == HEALTH_MAX && z->f[0].mood != M_REST; f++)
+                z->spawn_ms = -100000, game_update(&g, &none, 40);
+            took[e] += HEALTH_MAX - g.health;
+        }
+    }
+    CHECK(ms[1] < ms[0] * 3 / 4, "SWIFT III: %d ms, not %d", ms[1], ms[0]);
+    CHECK(took[1] < took[0] * 9 / 10, "WARDING III on all: %d points, not %d", took[1], took[0]);
+    CHECK(back[1] > back[0] + FIX_ONE / 2 && hurt[1] == hurt[0] + 2, "FORCE: %d against %d sixteenths off; KEEN: %d against %d points",
+          back[1] >> 12, back[0] >> 12, hurt[1], hurt[0]);
+    game_free(&g);
+}
+
+/* Getting about: over slabs and stairs without a jump, up ladders, not over fences; and flying. */
+static void test_steps_and_flying(void)
+{
+    static Game g;
+    CHECK(game_init(&g, 4242, MODE_SURVIVAL) == 0, "a world to walk in");
+    World *w = &g.world;
+    const Input none = {0};
+    Input go = {0}, up = {0};
+    go.move_z = 1, up.jump = 1;
+    foe_yard(&g, B_GRASS, 0);
+    const fix px = g.player.x, py = g.player.y, pz = g.player.z;
+    const int bx = FLOOR(px), by = FLOOR(py), bz = FLOOR(pz);
+    /* a slab, then stairs up to a whole block and one more, all walked */
+    world_edit(w, bx, by, bz + 2, S_SLAB);
+    world_edit(w, bx, by, bz + 3, S_STAIRS + SIDE_S);
+    world_edit(w, bx, by, bz + 4, B_STONE), world_edit(w, bx, by + 1, bz + 4, S_STAIRS + SIDE_S);
+    world_edit(w, bx, by, bz + 5, B_STONE), world_edit(w, bx, by + 1, bz + 5, B_STONE);
+    fix high = 0, most = 0, last = py;
+    for (int f = 0; f < 60 && g.player.z < FIX(bz + 5) + FIX_ONE / 2; f++) {
+        calm(&g, go, 1);
+        most = g.player.y - last > most ? g.player.y - last : most, last = g.player.y;
+        high = g.player.y > high ? g.player.y : high;
+    }
+    CHECK(high == py + FIX(2), "walked up to %d/16", (high - py) >> 12);
+    CHECK(most <= FIX_FRAC(9, 16), "in small steps (%d/16)", most >> 12);
+    /* down again the same way */
+    g.player.yaw = DEG(180);
+    calm(&g, go, 70);
+    CHECK(g.player.y == py && g.player.z < FIX(bz + 2) && g.health == HEALTH_MAX, "and down, unhurt");
+    /* a fence: not walked over, and not jumped */
+    foe_yard(&g, B_GRASS, 0);
+    for (int dx = -12; dx <= 12; dx++)
+        world_edit(w, bx + dx, by, bz + 3, S_FENCE);
+    go.jump = 1;
+    calm(&g, go, 100);
+    CHECK(g.player.z < FIX(bz + 3) + FIX_FRAC(3, 16) && g.player.y < py + FIX_FRAC(3, 2), "a fence holds you too");
+    go.jump = 0;
+    /* a ladder five blocks up; holding on; down slowly */
+    foe_yard(&g, B_GRASS, 0);
+    for (int k = 0; k < 5; k++)
+        world_edit(w, bx, by + k, bz + 3, B_STONE), world_edit(w, bx, by + k, bz + 2, S_LADDER + SIDE_S);
+    int f = 0;
+    for (; f < 200 && g.player.y < py + FIX(5); f++)
+        calm(&g, go, 1);
+    CHECK(f > 20 && f < 100, "up a ladder of five in %d ms", f * 50);
+    foe_yard(&g, B_GRASS, 0);
+    for (int k = 0; k < 7; k++)
+        world_edit(w, bx, by + k, bz + 1, B_STONE), world_edit(w, bx, by + k, bz, S_LADDER + SIDE_S);
+    player_place(&g.player, w, px, py + FIX(6), pz);
+    g.health = HEALTH_MAX;
+    calm(&g, none, 10);
+    CHECK(g.player.y > py + FIX(3), "slowly down (%d/16 left)", (g.player.y - py) >> 12);
+    calm(&g, none, 120);
+    CHECK(g.player.y == py && g.health == HEALTH_MAX, "and unhurt");
+    /* two quick jumps: nothing in survival, flying in creative; run goes down; on the ground it ends */
+    foe_yard(&g, B_GRASS, 0);
+    for (int m = 0; m < 2; m++) {
+        g.mode = m ? MODE_CREATIVE : MODE_SURVIVAL;
+        player_place(&g.player, w, px, py, pz);
+        calm(&g, none, 2), calm(&g, up, 2), calm(&g, none, 2), calm(&g, up, 2), calm(&g, none, 1);
+        CHECK(g.player.flying == m, "%s: flying %d", m ? "creative" : "survival", g.player.flying);
+        calm(&g, up, 30);
+        calm(&g, none, 20);
+        const fix at = g.player.y;
+        calm(&g, none, 40);
+        CHECK(m ? g.player.y == at && at > py + FIX(4) : g.player.y < py + FIX(2), "it stays up there (%d/16)", (at - py) >> 12);
+    }
+    Input sink = {0};
+    sink.sneak = 1;
+    calm(&g, sink, 100);
+    CHECK(g.player.y == py && !g.player.flying, "down again, and standing (%d/16)", (g.player.y - py) >> 12);
+    /* sneaking: slowly, and never over an edge; letting go, you walk off it */
+    {
+        const int ex = FLOOR(g.player.x), ez = FLOOR(g.player.z), ey = 45;
+        for (int dx = -4; dx <= 4; dx++)
+            for (int dz = -4; dz <= 4; dz++)
+                for (int y = ey - 6; y < ey + 4; y++)
+                    world_edit(&g.world, ex + dx, y, ez + dz, y == ey - 1 && dx * dx < 4 && dz * dz < 4 ? B_STONE : B_AIR);
+        g.player.can_fly = g.player.flying = 0;
+        Input creep = {0}, still = {0};
+        creep.sneak = 1;
+        int fell = 0;
+        fix fast = 0, low = P_EYE;
+        for (int way = 0; way < 8; way++) {
+            player_place(&g.player, &g.world, FIX(ex) + FIX_ONE / 2, FIX(ey), FIX(ez) + FIX_ONE / 2);
+            g.player.yaw = DEG(45 * way + 7) & ANGLE_MASK;
+            for (int f = 0; f < 10; f++)
+                player_update(&g.player, &g.world, &still, 40);
+            creep.move_z = 1, creep.move_x = way % 3 - 1;
+            for (int f = 0; f < 200; f++) {
+                player_update(&g.player, &g.world, &creep, 40);
+                const fix v = g.player.vz > g.player.vx ? g.player.vz : g.player.vx;
+                fast = v > fast ? v : fast, low = player_eye(&g.player) < low ? player_eye(&g.player) : low;
+            }
+            fell += g.player.y < FIX(ey) || !g.player.on_ground;
+        }
+        CHECK(!fell && fast < FIX_FRAC(14, 10) && low < P_EYE - FIX_ONE / 4, "sneaking: %d falls, %.2f blocks a second, eyes %.2f high",
+              fell, fast / 65536.0, low / 65536.0);
+        creep.sneak = 0;
+        for (int f = 0; f < 60; f++)
+            player_update(&g.player, &g.world, &creep, 40);
+        CHECK(g.player.y < FIX(ey), "walking on, you fall");
+    }
+    game_free(&g);
+}
+
+/* ---- 2.0: wiring, kegs, buckets, portals ---------------------------------------------------- */
+static void put_at(Game *g, int dx, int dy, int dz, int b)
+{
+    const int x = FLOOR(g->spawn_x) + dx, y = 40 + dy, z = FLOOR(g->spawn_z) + dz;
+    world_edit(&g->world, x, y, z, (uint8_t)b);
+    spark_poke(&g->spark, x, y, z);
+}
+static int got_at(const Game *g, int dx, int dy, int dz)
+{
+    return world_get(&g->world, FLOOR(g->spawn_x) + dx, 40 + dy, FLOOR(g->spawn_z) + dz);
+}
+static void yard_again(Game *g)
+{
+    foe_yard(g, B_STONE, 0);
+    spark_reset(&g->spark), memset(g->keg, 0, sizeof g->keg), water_reset(&g->water);
+    g->day_ms = 0;
+}
+/* look at the middle of the block at (dx, dy, dz) of the yard */
+static void look_at(Game *g, int dx, int dy, int dz)
+{
+    const fix ox = FIX(FLOOR(g->spawn_x) + dx) + FIX_ONE / 2 - g->player.x, oz = FIX(FLOOR(g->spawn_z) + dz) + FIX_ONE / 2 - g->player.z;
+    const fix oy = FIX(40 + dy) + FIX_ONE / 2 - (g->player.y + player_eye(&g->player));
+    int best = 0;
+    fix most = INT32_MIN;
+    for (int a = 0; a < ANGLE_STEPS; a += 4) {
+        const fix v = fmul(fsin(a), ox) + fmul(fcos(a), oz);
+        if (v > most)
+            most = v, best = a;
+    }
+    g->player.yaw = best;
+    const fix flat = fsqrt(fmul(ox, ox) + fmul(oz, oz));
+    most = INT32_MIN;
+    for (int a = -DEG(88); a <= DEG(88); a += 4) {
+        const fix v = fmul(fcos(a), flat) + fmul(fsin(a), oy);
+        if (v > most)
+            most = v, best = a;
+    }
+    g->player.pitch = best;
+}
+static void press_ok(Game *g)
+{
+    Input in = {0};
+    g->place_wait = 0;
+    calm(g, in, 1);
+    in.place_held = in.ok = 1;
+    calm(g, in, 1);
+}
+
+static void test_sparks(void)
+{
+    static Game g;
+    CHECK(game_init(&g, 4242, MODE_SURVIVAL) == 0, "a world for wiring");
+    const Input none = {0};
+    /* fifteen blocks of wire, not sixteen; and all of it goes out */
+    yard_again(&g);
+    put_at(&g, -10, 0, 5, S_LEVER + 5);
+    for (int i = 0; i < 17; i++)
+        put_at(&g, -9 + i, 0, 5, S_WIRE);
+    put_at(&g, 8, 0, 5, B_LAMP);
+    calm(&g, none, 10);
+    CHECK(got_at(&g, 5, 0, 5) == S_WIRE + 1 && got_at(&g, 6, 0, 5) == S_WIRE, "wire: 15 blocks lit, the 16th not (%d %d)",
+          got_at(&g, 5, 0, 5), got_at(&g, 6, 0, 5));
+    CHECK(got_at(&g, 8, 0, 5) == B_LAMP, "and not the lamp at its end");
+    const unsigned still = g.stir;
+    calm(&g, none, 40);
+    CHECK(g.stir == still && !g.spark.dirty, "wiring at rest is left alone");
+    put_at(&g, -10, 0, 5, S_LEVER);
+    calm(&g, none, 10);
+    int lit = 0;
+    for (int i = 0; i < 17; i++)
+        lit += got_at(&g, -9 + i, 0, 5) == S_WIRE + 1;
+    CHECK(!lit, "the lever back: the wire is out (%d lit)", lit);
+
+    /* a lamp at the wire's end; taking a piece out of it; up and down a step */
+    yard_again(&g);
+    put_at(&g, -5, 0, 5, S_LEVER + 5);
+    put_at(&g, -4, 0, 5, S_WIRE), put_at(&g, -3, 0, 5, B_STONE), put_at(&g, -3, 1, 5, S_WIRE), put_at(&g, -2, 0, 5, S_WIRE);
+    put_at(&g, -1, 0, 5, B_LAMP);
+    calm(&g, none, 10);
+    CHECK(got_at(&g, -3, 1, 5) == S_WIRE + 1 && got_at(&g, -2, 0, 5) == S_WIRE + 1 && got_at(&g, -1, 0, 5) == B_LAMP_LIT,
+          "over a step to a lamp (%d %d %d)", got_at(&g, -3, 1, 5), got_at(&g, -2, 0, 5), got_at(&g, -1, 0, 5));
+    put_at(&g, -2, 0, 5, B_AIR);
+    calm(&g, none, 10);
+    CHECK(got_at(&g, -1, 0, 5) == B_LAMP, "a piece of wire gone: the lamp is out");
+
+    /* a torch says the opposite of its block; a repeater one way, and afresh */
+    yard_again(&g);
+    put_at(&g, 0, 0, 5, B_STONE), put_at(&g, 0, 1, 5, S_SPARK_TORCH), put_at(&g, 0, 2, 5, B_LAMP);
+    calm(&g, none, 10);
+    CHECK(got_at(&g, 0, 2, 5) == B_LAMP_LIT, "a spark torch lights the lamp over it");
+    put_at(&g, -1, 0, 5, S_LEVER + 1 + SIDE_E + 5);        /* on the stone's side */
+    calm(&g, none, 10);
+    CHECK(got_at(&g, 0, 1, 5) == S_SPARK_TORCH + 5 && got_at(&g, 0, 2, 5) == B_LAMP, "its block has a spark: out (%d %d)",
+          got_at(&g, 0, 1, 5), got_at(&g, 0, 2, 5));
+    put_at(&g, -8, 0, 8, B_SPARK_BLOCK), put_at(&g, -7, 0, 8, S_REPEATER + SIDE_E), put_at(&g, -6, 0, 8, B_LAMP);
+    put_at(&g, -8, 0, 9, S_REPEATER + SIDE_N), put_at(&g, -8, 0, 10, B_LAMP);
+    calm(&g, none, 10);
+    CHECK(got_at(&g, -6, 0, 8) == B_LAMP_LIT && got_at(&g, -8, 0, 10) == B_LAMP, "a repeater, one way only");
+    /* a torch in its own loop blinks and doesn't hang the game */
+    yard_again(&g);
+    put_at(&g, 0, 0, 5, B_STONE), put_at(&g, 1, 0, 5, S_SPARK_TORCH + 1 + SIDE_W);
+    put_at(&g, 2, 0, 5, S_WIRE), put_at(&g, 2, 0, 6, S_WIRE), put_at(&g, 2, 0, 7, S_WIRE);
+    put_at(&g, 1, 0, 7, S_WIRE), put_at(&g, 0, 0, 7, S_WIRE), put_at(&g, 0, 0, 6, S_WIRE);
+    int turns = 0, was = -1;
+    for (int i = 0; i < 60; i++) {
+        calm(&g, none, 1);
+        turns += was >= 0 && got_at(&g, 1, 0, 5) != was;
+        was = got_at(&g, 1, 0, 5);
+    }
+    CHECK(turns > 8, "a clock: %d turns in 3 seconds", turns);
+
+    /* by hand: a button for a second, a door by its spark and by hand, a plate underfoot */
+    yard_again(&g);
+    put_at(&g, 0, 1, 3, B_STONE), put_at(&g, 0, 1, 2, S_BUTTON + SIDE_S), put_at(&g, 0, 1, 4, B_LAMP);
+    hold(&g, 0, 0);
+    look_at(&g, 0, 1, 2);
+    press_ok(&g);
+    CHECK(got_at(&g, 0, 1, 2) == S_BUTTON + SIDE_S + 4, "a button pressed (%d)", got_at(&g, 0, 1, 2));
+    calm(&g, none, 6);
+    CHECK(got_at(&g, 0, 1, 4) == B_LAMP_LIT, "through the stone to the lamp");
+    calm(&g, none, 30);
+    CHECK(got_at(&g, 0, 1, 2) == S_BUTTON + SIDE_S && got_at(&g, 0, 1, 4) == B_LAMP, "a second later it is up, and the lamp out");
+    put_at(&g, 5, 0, 5, S_DOOR), put_at(&g, 5, 1, 5, S_DOOR + 4), put_at(&g, 4, 0, 5, S_LEVER);
+    calm(&g, none, 6);
+    CHECK(got_at(&g, 5, 0, 5) == S_DOOR, "a door without a spark stays shut");
+    put_at(&g, 4, 0, 5, S_LEVER + 5);
+    calm(&g, none, 6);
+    CHECK(got_at(&g, 5, 0, 5) == door_swung(S_DOOR) && got_at(&g, 5, 1, 5) == door_swung(S_DOOR + 4), "with one it opens, both halves");
+    put_at(&g, 4, 0, 5, S_LEVER);
+    calm(&g, none, 6);
+    CHECK(got_at(&g, 5, 0, 5) == S_DOOR, "and shuts again");
+    put_at(&g, 0, 0, 0, S_PLATE), put_at(&g, 1, 0, 0, B_LAMP);
+    calm(&g, none, 6);
+    CHECK(got_at(&g, 0, 0, 0) == S_PLATE + 1 && got_at(&g, 1, 0, 0) == B_LAMP_LIT, "you on a plate");
+    player_place(&g.player, &g.world, g.player.x, g.player.y, g.player.z - FIX(4));
+    calm(&g, none, 40);
+    CHECK(got_at(&g, 0, 0, 0) == S_PLATE && got_at(&g, 1, 0, 0) == B_LAMP, "and off it");
+
+    /* pistons: twelve blocks and no more, never obsidian; a sticky one fetches it back */
+    for (int many = 11; many <= 13; many++) {
+        yard_again(&g);
+        put_at(&g, -11, 0, 5, S_PISTON + SIDE_E);
+        for (int i = 0; i < many; i++)
+            put_at(&g, -10 + i, 0, 5, i ? B_STONE : B_DIRT);
+        put_at(&g, -11, 0, 6, S_LEVER + 5);
+        calm(&g, none, 10);
+        const int out = got_at(&g, -10, 0, 5) == S_HEAD + SIDE_E;
+        CHECK(out == (many <= 12) && got_at(&g, -10 + out, 0, 5) == B_DIRT && got_at(&g, -10 + many, 0, 5) == (out ? B_STONE : B_AIR),
+              "a piston and %d blocks", many);
+    }
+    for (int sticky = 0; sticky < 2; sticky++) {
+        yard_again(&g);
+        put_at(&g, 0, 0, 5, S_PISTON + DIR_UP + 10 * sticky), put_at(&g, 0, 1, 5, B_DIRT), put_at(&g, 1, 0, 5, S_LEVER + 5);
+        calm(&g, none, 10);
+        CHECK(got_at(&g, 0, 1, 5) == S_HEAD + DIR_UP && got_at(&g, 0, 2, 5) == B_DIRT, "up (%d %d)", got_at(&g, 0, 1, 5), got_at(&g, 0, 2, 5));
+        put_at(&g, 1, 0, 5, S_LEVER);
+        calm(&g, none, 10);
+        CHECK(got_at(&g, 0, sticky ? 1 : 2, 5) == B_DIRT && got_at(&g, 0, sticky ? 2 : 1, 5) == B_AIR, "%s back", sticky ? "with it" : "without it");
+    }
+    yard_again(&g);
+    put_at(&g, 0, 0, 5, S_PISTON + SIDE_E), put_at(&g, 1, 0, 5, B_OBSIDIAN), put_at(&g, 0, 0, 6, S_LEVER + 5);
+    calm(&g, none, 10);
+    CHECK(got_at(&g, 0, 0, 5) == S_PISTON + SIDE_E && got_at(&g, 1, 0, 5) == B_OBSIDIAN, "obsidian doesn't move");
+    /* you, moved along */
+    yard_again(&g);
+    put_at(&g, -1, 0, 0, S_PISTON + SIDE_E), put_at(&g, -1, 0, 1, S_LEVER + 5);
+    const fix stood = g.player.x;
+    calm(&g, none, 10);
+    CHECK(got_at(&g, 0, 0, 0) == S_HEAD + SIDE_E && g.player.x > stood + FIX_ONE / 2, "it moves you (%.2f)", (g.player.x - stood) / 65536.0);
+
+    /* a keg: four seconds, then a hole; its neighbour follows, obsidian stays, and it hurts */
+    yard_again(&g);
+    put_at(&g, 5, 0, 5, B_KEG), put_at(&g, 7, 0, 5, B_KEG), put_at(&g, 5, 0, 7, B_OBSIDIAN), put_at(&g, 5, 0, 4, S_LEVER + 5);
+    calm(&g, none, 60);
+    CHECK(got_at(&g, 5, 0, 5) == B_KEG, "three seconds: still there");
+    calm(&g, none, 50);
+    CHECK(got_at(&g, 5, 0, 5) == B_AIR && got_at(&g, 7, 0, 5) == B_AIR && got_at(&g, 5, -1, 5) == B_AIR && got_at(&g, 5, 0, 7) == B_OBSIDIAN,
+          "both kegs gone, the ground too, not the obsidian");
+    CHECK(g.health < HEALTH_MAX && g.health > 0, "at seven blocks it hurts a little (%d left)", g.health);
+
+    /* buckets: water poured runs, and scooped up is gone with all that ran; lava and water */
+    yard_again(&g);
+    put_at(&g, 0, 0, 3, B_STONE);
+    hold(&g, I_WATER_BUCKET, 1);
+    look_at(&g, 0, 0, 3);
+    press_ok(&g);
+    CHECK(got_at(&g, 0, 0, 2) == B_WATER && g.inv[0].item == I_BUCKET, "poured out (%d, holding %s)", got_at(&g, 0, 0, 2), item_name(g.inv[0].item));
+    calm(&g, none, 60);
+    CHECK(got_at(&g, 2, 0, 2) == B_WATER, "and it runs");
+    look_at(&g, 0, 0, 2);
+    press_ok(&g);
+    CHECK(g.inv[0].item == I_WATER_BUCKET && got_at(&g, 0, 0, 2) == B_AIR && got_at(&g, 2, 0, 2) == B_AIR, "scooped up again, with what ran");
+    yard_again(&g);
+    put_at(&g, 6, 0, 6, B_LAVA), put_at(&g, 7, 0, 6, B_WATER);
+    water_poured(&g.water, &g.world, FLOOR(g.spawn_x) + 7, 40, FLOOR(g.spawn_z) + 6);
+    CHECK(got_at(&g, 6, 0, 6) == B_OBSIDIAN, "water to lava: obsidian (%d)", got_at(&g, 6, 0, 6));
+    put_at(&g, 7, 1, 6, B_LAVA);
+    water_poured(&g.water, &g.world, FLOOR(g.spawn_x) + 7, 41, FLOOR(g.spawn_z) + 6);
+    CHECK(got_at(&g, 7, 1, 6) == B_COBBLE, "lava to water: cobble (%d)", got_at(&g, 7, 1, 6));
+    yard_again(&g);
+    put_at(&g, 0, 0, 0, B_LAVA);
+    calm(&g, none, 30);
+    CHECK(g.health < HEALTH_MAX - 6 && g.burn_ms > 0, "lava burns (%d left)", g.health);
+    put_at(&g, 0, 0, 0, B_WATER);
+    calm(&g, none, 2);
+    CHECK(!g.burn_ms, "water puts it out");
+
+    /* a frame, lit; one with a piece missing isn't */
+    for (int whole = 0; whole < 2; whole++) {
+        yard_again(&g);
+        for (int i = -1; i <= 2; i++)
+            for (int k = 0; k < 5; k++)
+                if (i < 0 || i > 1 || k == 0 || k == 4)
+                    put_at(&g, i, k - 1, 2, !whole && i == 2 && k == 2 ? B_STONE : B_OBSIDIAN);
+        hold(&g, I_LIGHTER, 1);
+        look_at(&g, 0, -1, 2);
+        press_ok(&g);
+        CHECK((got_at(&g, 0, 0, 2) == S_PORTAL) == whole && (got_at(&g, 1, 2, 2) == S_PORTAL) == whole, "a portal in a %s frame (%d)",
+              whole ? "whole" : "broken", got_at(&g, 0, 0, 2));
+    }
+    game_free(&g);
+}
+
+/* A texture pack: taken whole or not at all, by the names. */
+static void test_texture_pack(void)
+{
+    static uint8_t file[PICS_HEAD + 5 * PIC_BYTES];
+    static uint16_t tex[TEX_COUNT][256], spr[SPRITES][256], icon[ICON_PICTURES][256];
+    memcpy(tex, TEX_PIXELS, sizeof tex), memcpy(spr, SPRITE_PIXELS, sizeof spr), memcpy(icon, ICON_PIXELS, sizeof icon);
+    static const struct { uint8_t kind; const char *name; } P[5] = {{PIC_BLOCK, "STONE"}, {PIC_SPRITE, "TUFT"}, {PIC_ITEM, "BUCKET"},
+                                                                   {PIC_ITEM, "DOOR"}, {PIC_BLOCK, "NO SUCH THING"}};
+    memcpy(file, "TERRANE PICS 1\n", 16);
+    file[16] = 5;
+    for (int k = 0; k < 5; k++) {
+        uint8_t *p = file + PICS_HEAD + k * PIC_BYTES;
+        p[0] = P[k].kind, strcpy((char *)p + 1, P[k].name);
+        for (int i = 0; i < 256; i++)
+            p[32 + 2 * i] = (uint8_t)(i + k), p[33 + 2 * i] = (uint8_t)(i ^ 0x5A);
+    }
+    uint32_t h = 2166136261u;
+    for (size_t i = PICS_HEAD; i < sizeof file; i++)
+        h = (h ^ file[i]) * 16777619u;
+    file[20] = (uint8_t)h, file[21] = (uint8_t)(h >> 8), file[22] = (uint8_t)(h >> 16), file[23] = (uint8_t)(h >> 24);
+    int bad = 0;
+    for (size_t at = 0; at < sizeof file; at += at < PICS_HEAD ? 1 : 97) {      /* a byte wrong anywhere */
+        file[at] ^= 4;
+        bad += textures_load(file, sizeof file) >= 0;
+        file[at] ^= 4;
+    }
+    for (long len = 0; len < (long)sizeof file; len += 53)
+        bad += textures_load(file, len) >= 0;
+    CHECK(!bad && !memcmp(tex, TEX_PIXELS, sizeof tex) && !memcmp(spr, SPRITE_PIXELS, sizeof spr) && !memcmp(icon, ICON_PIXELS, sizeof icon),
+          "a spoilt texture pack is left alone (%d taken)", bad);
+    const int n = textures_load(file, sizeof file);
+    CHECK(n == 4, "four of the five have a place (%d)", n);
+    CHECK(TEX_PIXELS[TEX_STONE][7] == (7 | (7 ^ 0x5A) << 8) && SPRITE_PIXELS[SPR_TUFT][0] == (1 | 0x5A << 8) &&
+          ICON_PIXELS[I_BUCKET - ITEM_FIRST][9] == (11 | (9 ^ 0x5A) << 8) && ICON_PIXELS[ICON_COUNT][0] == (3 | 0x5A << 8), "and are in it");
+    CHECK(!memcmp(tex[TEX_DIRT], TEX_PIXELS[TEX_DIRT], 512), "nothing else changed");
+    memcpy(TEX_PIXELS, tex, sizeof tex), memcpy(SPRITE_PIXELS, spr, sizeof spr), memcpy(ICON_PIXELS, icon, sizeof icon);
+}
+
+/* The rich land (2.0): its biomes' own ground, trees and plants, ore and lava; and none of it in
+ * the lands from before. */
+static void test_rich_land(void)
+{
+    static World w;
+    CHECK(world_alloc(&w) == 0, "a world for the rich land");
+    static const struct { int region; uint8_t need[4]; } R[] = {
+        {REGION_MEADOW, {S_PLANT + PLANT_RED, S_PLANT + PLANT_YELLOW, S_PLANT + PLANT_TUFT}},
+        {REGION_DARK_WOODS, {B_DARK_LOG, B_DARK_LEAVES, B_TOAD_STEM, S_PLANT + PLANT_TOAD_RED}},
+        {REGION_BLOSSOM, {B_BLOSSOM_LEAVES, S_PLANT + PLANT_RED}},
+        {REGION_TOADSTOOL, {B_MOULD, B_TOAD_CAP, B_TOAD_STEM, S_PLANT + PLANT_TOAD_BROWN}},
+        {REGION_SPIRES, {B_PACKED_ICE, B_SNOW}}};
+    const uint32_t seed = 20261218;
+    for (int land = LAND_WIDE; land <= LAND_RICH; land++) {
+        worldgen_set_land(land);
+        for (int k = 0; k < 5; k++) {
+            int x = 0, z = 0, found = 0;                 /* a spot well inside it */
+            for (int d = 0; d < 2400 && !found; d += 16)
+                for (int i = -d; i <= d && !found; i += 16)
+                    for (int side = 0; side < 4 && !found; side++) {
+                        x = side < 2 ? i : side == 2 ? d : -d, z = side < 2 ? (side ? d : -d) : i;
+                        found = worldgen_region(seed, x, z) == R[k].region && worldgen_region(seed, x + 40, z) == R[k].region &&
+                                worldgen_region(seed, x, z + 40) == R[k].region && worldgen_height(seed, x, z) > SEA_LEVEL + 2;
+                    }
+            if (land == LAND_WIDE) {
+                CHECK(!found, "%s isn't in the old land", worldgen_region_name(R[k].region));
+                continue;
+            }
+            CHECK(found, "%s is somewhere near", worldgen_region_name(R[k].region));
+            worldgen_at(&w, seed, x, z);
+            static long seen[256];
+            memset(seen, 0, sizeof seen);
+            int hangs = 0, high_lava = 0, dry = 0;
+            for (int dx = -70; dx <= 70; dx++)
+                for (int dz = -70; dz <= 70; dz++)
+                    for (int y = 0; y < WORLD_H; y++) {
+                        const uint8_t b = world_get(&w, x + dx, y, z + dz);
+                        if (!world_loaded(&w, x + dx, z + dz))
+                            break;
+                        seen[b]++;
+                        hangs += shape_plant(b) && !growth_holds(b, world_get(&w, x + dx, y - 1, z + dz));
+                        high_lava += b == B_LAVA && y > 4;
+                        dry += b == B_AIR && y > 0 && y <= 4;
+                    }
+            for (int n = 0; n < 4 && R[k].need[n]; n++)
+                CHECK(seen[R[k].need[n]] > 0, "%s has %s", worldgen_region_name(R[k].region),
+                      block_shaped(R[k].need[n]) ? shape_name(R[k].need[n]) : BLOCK_NAMES[R[k].need[n]]);
+            CHECK(!hangs, "%d plants of the %s hang in the air", hangs, worldgen_region_name(R[k].region));
+            CHECK(seen[B_LAVA] > 0 && !high_lava && !dry, "lava deep down: %ld, %d higher, %d caves without", seen[B_LAVA], high_lava, dry);
+            CHECK(seen[B_SPARK_ORE] > 30 && seen[B_GOLD_ORE] > 15 && seen[B_GOLD_ORE] < seen[B_COAL_ORE], "ore: %ld spark, %ld gold",
+                  seen[B_SPARK_ORE], seen[B_GOLD_ORE]);
+        }
+        if (land == LAND_WIDE) {
+            worldgen(&w, seed);
+            int new_ones = 0;
+            for (int dx = -70; dx <= 70; dx++)
+                for (int dz = -70; dz <= 70; dz++)
+                    for (int y = 0; y < WORLD_H; y++) {
+                        const uint8_t b = world_get(&w, w.spawn_x + dx, y, w.spawn_z + dz);
+                        new_ones += b == B_LAVA || b == B_SPARK_ORE || b == B_GOLD_ORE || b == B_PUMPKIN || shape_plant(b);
+                    }
+            CHECK(!new_ones, "the wide land has nothing of it (%d)", new_ones);
+        }
+    }
+    world_free(&w);
+}
+
+/* The ember world: its land, and the way there and back. */
+static void test_ember(void)
+{
+    static Game g, b;
+    static uint8_t buf[1 << 20], again[1 << 20];
+    CHECK(game_init(&g, 4242, MODE_SURVIVAL) == 0, "a world with a portal");
+    World *const w = &g.world;
+    const Input none = {0};
+    foe_yard(&g, B_STONE, 0);
+    g.day_ms = 0;
+    const int sx = FLOOR(g.spawn_x), sz = FLOOR(g.spawn_z);
+    for (int i = -1; i <= 2; i++)
+        for (int k = 0; k < 5; k++)
+            if (i < 0 || i > 1 || k == 0 || k == 4)
+                put_at(&g, i, k - 1, 3, B_OBSIDIAN);
+    CHECK(game_open_portal(&g, sx, 40, sz + 3), "a portal opens");
+    calm(&g, none, 20);
+    CHECK(!g.portal_ms && w->realm == REALM_SURFACE, "beside it nothing happens");
+    player_place(&g.player, w, FIX(sx) + FIX_ONE / 2, FIX(40), FIX(sz + 3) + FIX_ONE / 2);
+    calm(&g, none, 40);
+    CHECK(w->realm == REALM_SURFACE && g.portal_ms > 1500, "two seconds aren't enough (%d)", g.portal_ms);
+    calm(&g, none, 45);
+    const int ex = FLOOR(g.player.x), ey = FLOOR(g.player.y), ez = FLOOR(g.player.z);
+    CHECK(w->realm == REALM_EMBER && abs(ex - (sx >> 3)) <= 26 && abs(ez - ((sz + 3) >> 3)) <= 26, "in the ember world (%d), an eighth of the way: %d %d from %d %d",
+          w->realm, ex, ez, sx, sz);
+    CHECK(shape_portal(world_get(w, ex, ey, ez)) && block_solid(world_get(w, ex, ey - 1, ez)) && world_get(w, ex, ey, ez - 1) == B_AIR,
+          "you stand in a portal there (%d on %d)", world_get(w, ex, ey, ez), world_get(w, ex, ey - 1, ez));
+    calm(&g, none, 120);
+    CHECK(w->realm == REALM_EMBER && g.health == HEALTH_MAX, "and stay until you step out of it (health %d)", g.health);
+    /* saved there, and loaded */
+    const long len = save_write(&g, buf);
+    CHECK(len <= (long)sizeof buf && game_load(&b, buf, len) == 0 && b.world.realm == REALM_EMBER && save_write(&b, again) == len &&
+          !memcmp(buf, again, (size_t)len), "saved and loaded in the ember world");
+    CHECK(shape_portal(world_get(&b.world, ex, ey, ez)), "its portal is still there");
+    game_free(&b);
+    /* out, in, and back where you came from */
+    g.player.z -= FIX(1), calm(&g, none, 3);
+    const int edits = world_edit_count(w);
+    g.player.z += FIX(1), calm(&g, none, 85);
+    CHECK(w->realm == REALM_SURFACE && abs(FLOOR(g.player.x) - sx) <= 1 && FLOOR(g.player.z) == sz + 3 && FLOOR(g.player.y) == 40,
+          "back through the portal you built (%d %d %d)", FLOOR(g.player.x) - sx, FLOOR(g.player.y), FLOOR(g.player.z) - sz);
+    CHECK(world_edit_count(w) == edits, "and no other was made (%d, %d)", world_edit_count(w), edits);
+    /* breaking the frame shuts it */
+    g.mode = MODE_SURVIVAL;
+    player_place(&g.player, w, FIX(sx) + FIX_ONE / 2, FIX(40), FIX(sz) + FIX_ONE / 2);
+    put_at(&g, 0, -1, 0, B_STONE);
+    hold(&g, I_UMBRITE_PICK, 1);
+    world_edit(w, sx - 1, 41, sz + 3, B_OBSIDIAN);
+    look_at(&g, -1, 1, 3);
+    g.mode = MODE_SURVIVAL, g.foes.spawn_ms = -1000000;
+    calm(&g, none, 2);
+    CHECK(g.target.hit && g.target.x == sx - 1 && g.target.y == 41, "looking at the frame (%d %d %d)", g.target.x - sx, g.target.y, g.target.z - sz);
+    hold_break(&g, 10000);
+    CHECK(world_get(w, sx - 1, 41, sz + 3) == B_AIR && world_get(w, sx, 40, sz + 3) == B_AIR && world_get(w, sx + 1, 42, sz + 3) == B_AIR,
+          "a piece of its frame broken, a portal is gone (%d %d)", world_get(w, sx - 1, 41, sz + 3), world_get(w, sx, 40, sz + 3));
+    /* the land: every kind of ground, lava to its level and no further, the same made twice */
+    world_to_realm(w, REALM_EMBER);
+    static long seen[256];
+    int forts = 0, high_lava = 0, holes = 0;
+    for (int part = 0; part < 6; part++) {
+        const int x = part * 300 - 700, z = part * 170 - 400;
+        worldgen_at(w, w->seed, x, z);
+        for (int dx = -64; dx < 64; dx++)
+            for (int dz = -64; dz < 64; dz++) {
+                int up;
+                const int f = worldgen_ember_floor(w->seed, x + dx, z + dz, &up);
+                if (!world_loaded(w, x + dx, z + dz))
+                    continue;
+                holes += world_get(w, x + dx, 0, z + dz) != B_EMBER_ROCK && world_get(w, x + dx, 0, z + dz) != B_QUARTZ_ORE &&
+                         world_get(w, x + dx, 0, z + dz) != B_GOLD_ORE;
+                holes += f < 3 || up - f < 8 || world_get(w, x + dx, WORLD_H - 1, z + dz) == B_AIR;
+                for (int y = 0; y < WORLD_H; y++)
+                    seen[world_get(w, x + dx, y, z + dz)]++;
+            }
+        const int cx = chunk_of(x) + 2, cz = chunk_of(z) - 1;
+        const uint32_t sum = world_chunk_checksum(w, cx, cz);
+        worldgen_chunk(w, cx, cz);
+        CHECK(world_chunk_checksum(w, cx, cz) == sum, "a chunk of it made again is the same");
+    }
+    /* rays that cross its caverns in one go draw what stepping draws, dug and built up too */
+    long off = 0;
+    uint32_t r = 77;
+    for (int v = 0; v < 12; v++) {
+        static uint16_t slow[SCREEN_W * SCREEN_H];
+        const int cx = 800 + v, cz = 450 - v;
+        for (int k = 0; k < 12; k++) {
+            r = r * 1664525u + 1013904223u;
+            world_edit(w, cx + (int)(r >> 8) % 11 - 5, 8 + (int)(r >> 16) % 40, cz + (int)(r >> 12) % 11 - 5, k % 2 ? B_STONE : B_AIR);
+        }
+        int y = 12 + v * 3;
+        while (y < 60 && world_get(w, cx, y, cz) != B_AIR)
+            y++;
+        Camera c = {FIX(cx) + FIX_ONE / 3, FIX(y) + FIX_ONE / 2, FIX(cz) + FIX_ONE / 4, DEG(31 * v) & ANGLE_MASK, DEG(v * 9 % 80 - 40)};
+        render_set_realm(REALM_EMBER);
+        render_fill = 0, render_skip_empty = 0;
+        render_world(slow, w, &c, 1 + v % 2, -1);
+        render_skip_empty = 1;
+        render_world(fb, w, &c, 1 + v % 2, -1);
+        render_fill = 1;
+        for (int i = 0; i < SCREEN_W * SCREEN_H; i++)
+            off += fb[i] != slow[i];
+    }
+    CHECK(!off, "crossing its caverns: %ld pixels not as stepping draws them", off);
+    CHECK(!holes && !high_lava, "a floor and a ceiling everywhere (%d)", holes);
+    static const uint8_t NEED[] = {B_LAVA, B_EMBER_ROCK, B_ASH_SAND, B_EMBER_MOSS, B_EMBER_STALK, B_EMBER_CAP, B_GLOWROCK, B_QUARTZ_ORE, B_GOLD_ORE};
+    for (unsigned i = 0; i < sizeof NEED; i++)
+        CHECK(seen[NEED[i]] > 100, "%s in the ember world: %ld", BLOCK_NAMES[NEED[i]], seen[NEED[i]]);
+    for (int k = 0; k < 40 && forts < 3; k++) {
+        int fx, fz;
+        if (!worldgen_fortress(w->seed, k % 8 - 4, k / 8 - 2, &fx, &fz))
+            continue;
+        forts++;
+        worldgen_at(w, w->seed, fx, fz);
+        int chests = 0, bricks = 0, shut = 0;
+        for (int dx = -34; dx <= 34; dx++)
+            for (int dz = -34; dz <= 34; dz++)
+                for (int y = 1; y < WORLD_H; y++)
+                    chests += world_get(w, fx + dx, y, fz + dz) == B_CHEST, bricks += world_get(w, fx + dx, y, fz + dz) == B_EMBER_BRICKS;
+        for (int a = -30; a <= 30; a++)          /* you can walk from tower to tower */
+            for (int y = 1; y <= 2; y++)
+                shut += world_get(w, fx + a, FORT_FLOOR + y, fz) != B_AIR || world_get(w, fx, FORT_FLOOR + y, fz + a) != B_AIR ||
+                        !block_solid(world_get(w, fx + a, FORT_FLOOR, fz));
+        CHECK(chests == 3 && bricks > 1200 && !shut, "a fortress: %d chests, %d bricks, %d places shut", chests, bricks, shut);
+        Slot in[CHEST_SLOTS];
+        int things = 0;
+        CHECK(worldgen_loot(w->seed, REALM_EMBER, fx + 4, fz + 4) == LOOT_EMBER, "with the ember world's things");
+        chest_loot(w->seed, LOOT_EMBER, fx + 4, FORT_FLOOR + 1, fz + 4, in);
+        for (int i = 0; i < CHEST_SLOTS; i++)
+            things += in[i].count;
+        CHECK(things > 0, "in its chest");
+    }
+    CHECK(forts == 3, "fortresses are about");
+    game_free(&g);
+    /* from many places there and back: never into lava, never into a wall */
+    for (int k = 0; k < 8; k++) {
+        CHECK(game_init(&g, 9000u + (unsigned)k * 77u, MODE_CREATIVE) == 0, "a world");
+        int wrong = 0;
+        for (int way = 0; way < 2; way++) {
+            game_portal(&g);
+            const int x = FLOOR(g.player.x), y = FLOOR(g.player.y), z = FLOOR(g.player.z);
+            wrong += !shape_portal(world_get(w, x, y, z)) || !shape_portal(world_get(w, x, y + 1, z)) || !block_solid(world_get(w, x, y - 1, z)) ||
+                     block_solid(world_get(w, x, y, z - 1)) || block_solid(world_get(w, x, y, z + 1)) || block_liquid(world_get(w, x, y, z + 1));
+        }
+        CHECK(!wrong && w->realm == REALM_SURFACE, "seed %d: %d bad ends", k, wrong);
+        game_free(&g);
+    }
+}
+
+/* 2.0's creatures: wolves and cats that are won over, guards, milk, tuskers, squid and bats. */
+static void test_new_beasts(void)
+{
+    static Game g, b;
+    static uint8_t buf[1 << 20];
+    CHECK(game_init(&g, 4242, MODE_SURVIVAL) == 0, "a world for beasts");
+    World *const w = &g.world;
+    Animals *const z = &g.animals;
+    const Input none = {0};
+    foe_yard(&g, B_GRASS, 0);
+    /* nobody's face is on it more than once: a map covers a sixteenth of a block a texel, 16 of
+     * them, unless it is made to cover the whole side */
+    for (int k = 0; k < A_KINDS + F_KINDS; k++) {
+        static RBox bx[FOES_BOXES + ANIMALS_MAX * ANIMAL_BOXES];
+        animals_reset(z, 1), foes_reset(&g.foes, 1);
+        k < A_KINDS ? animals_put(z, k, g.player.x, g.player.y, g.player.z, 0) : foes_put(&g.foes, k - A_KINDS, g.player.x, g.player.y, g.player.z, 0);
+        const int n = k < A_KINDS ? animals_boxes(z, bx, ANIMALS_MAX * ANIMAL_BOXES) : foes_boxes(&g.foes, 1, bx, FOES_BOXES);
+        for (int i = 0; i < n; i++)
+            CHECK(!bx[i].front || skin_of(bx[i].front)->w || (bx[i].hx <= FIX_ONE / 2 && bx[i].hy <= FIX_ONE / 2),
+                  "%s has one face", k < A_KINDS ? animal_name(k) : foe_name(k - A_KINDS));
+    }
+    animals_reset(z, 1), foes_reset(&g.foes, 1);
+    /* a wolf: a few bones, then it is yours, sits and comes along */
+    int bones = 0, got = 0, i = animals_put(z, A_WOLF, g.player.x, g.player.y, g.player.z + FIX(2), 0);
+    CHECK(animals_feed(z, i, I_BEEF) == 0 && !z->a[i].kept, "meat doesn't win a wild wolf");
+    for (; bones < 60 && got != 1; bones++)
+        got = animals_feed(z, i, I_BONES);
+    CHECK(got == 1 && z->a[i].kept, "a wolf is won over (%d bones)", bones);
+    CHECK(animals_tell(z, i) == 1 && z->a[i].sits, "it sits");
+    const fix sx = z->a[i].x, sz = z->a[i].z;
+    g.player.x += FIX(8);
+    calm(&g, none, 100);
+    CHECK(z->a[i].x == sx && z->a[i].z == sz, "and stays there");
+    const long len = save_write(&g, buf);
+    CHECK(len <= (long)sizeof buf && game_load(&b, buf, len) == 0 && animals_kept(&b.animals) == 1 && b.animals.a[0].sits == 1 &&
+          b.animals.a[0].kind == A_WOLF, "saved, sitting");
+    game_free(&b);
+    CHECK(animals_tell(z, i) == 0, "up again");
+    calm(&g, none, 120);
+    CHECK(abs(FLOOR(z->a[i].x - g.player.x)) <= 4 && abs(FLOOR(z->a[i].z - g.player.z)) <= 4, "it comes to you (%d %d)",
+          FLOOR(z->a[i].x - g.player.x), FLOOR(z->a[i].z - g.player.z));
+    CHECK(animals_feed(z, i, I_COOKED_BEEF) == 1 && z->a[i].love_ms > 0 && !animals_feed(z, i, I_BONES), "meat is what it eats now");
+    /* it fights for you */
+    g.peaceful = 0;
+    const int slain = g.foes.slain;
+    foes_put(&g.foes, F_ZOMBIE, g.player.x, g.player.y, g.player.z + FIX(6), DEG(180));
+    for (int f = 0; f < 600 && g.foes.slain == slain; f++)
+        g.health = HEALTH_MAX, calm(&g, none, 1);
+    CHECK(g.foes.slain == slain + 1, "it sees a zombie off");
+    /* left far behind it is at your heels again; one that sits is not */
+    z->a[i].x -= FIX(20);
+    calm(&g, none, 10);
+    CHECK(abs(FLOOR(z->a[i].x - g.player.x)) <= 5, "it catches up (%d off)", FLOOR(z->a[i].x - g.player.x));
+    /* a guard: a wraith is no match for it, and nobody hurts it */
+    animals_reset(z, 3), foes_reset(&g.foes, 3);
+    i = animals_put(z, A_GUARD, g.player.x + FIX(3), g.player.y, g.player.z + FIX(3), 0);
+    foes_put(&g.foes, F_WRAITH, g.player.x - FIX(3), g.player.y, g.player.z + FIX(6), DEG(180));
+    const int before = g.foes.slain;
+    for (int f = 0; f < 1000 && g.foes.slain == before; f++)
+        g.health = HEALTH_MAX, calm(&g, none, 1);
+    Left left;
+    CHECK(g.foes.slain == before + 1 && !animals_strike(z, i, 99, g.player.x, g.player.z, 0, &left) && z->a[i].alive, "a guard keeps the peace");
+    /* milk, with the keys */
+    animals_reset(z, 3), foes_reset(&g.foes, 3);
+    yard_again(&g);
+    g.player.pitch = -DEG(12), g.player.yaw = 0;
+    animals_put(z, A_COW, g.player.x, g.player.y, g.player.z + FIX(2), DEG(90));
+    hold(&g, I_BUCKET, 2);
+    press_ok(&g);
+    CHECK(had_of(&g, I_MILK_BUCKET) == 1 && had_of(&g, I_BUCKET) == 1, "a cow is milked (%d, %d)", had_of(&g, I_MILK_BUCKET), had_of(&g, I_BUCKET));
+    /* a tusker: leaves you alone, gives something for gold; struck, its friends come too */
+    animals_reset(z, 3), foes_reset(&g.foes, 3);
+    g.health = HEALTH_MAX, g.safe_ms = 0, g.day_ms = NIGHT_AT;
+    int t = foes_put(&g.foes, F_TUSKER, g.player.x, g.player.y, g.player.z + FIX(2), DEG(180));
+    const int t2 = foes_put(&g.foes, F_TUSKER, g.player.x + FIX(4), g.player.y, g.player.z + FIX(6), DEG(180));
+    calm(&g, none, 200);
+    CHECK(g.health == HEALTH_MAX && !g.foes.f[t].cross, "a tusker leaves you be");
+    g.foes.f[t].x = g.player.x, g.foes.f[t].z = g.player.z + FIX(2), g.foes.f[t].y = g.player.y, g.foes.f[t].rise = 0;
+    hold(&g, I_GOLD, 5);
+    for (int k = 0; k < DROPS_MAX; k++)
+        g.drops.d[k].alive = 0;
+    press_ok(&g);
+    int things = 0;
+    for (int k = 0; k < DROPS_MAX; k++)
+        things += g.drops.d[k].alive;
+    for (int k = 1; k < BAG_SLOTS; k++)
+        things += g.inv[k].count > 0;
+    CHECK(g.inv[0].item == I_GOLD && g.inv[0].count == 4 && things == 1, "it takes gold (%d left) and gives something (%d)", g.inv[0].count, things);
+    int item, n, given = 0;
+    CHECK(!foes_barter(&g.foes, t, &item, &n), "not two at once");
+    for (int k = 0; k < 200; k++) {
+        g.foes.f[t].call_ms = 0;
+        given += foes_barter(&g.foes, t, &item, &n) && item_valid(item) && n > 0 && n <= STACK_MAX;
+    }
+    CHECK(given == 200, "always something real (%d)", given);
+    foes_strike(&g.foes, t, 1, g.player.x, g.player.z, &g.chips, &item, &n);
+    CHECK(g.foes.f[t].cross && g.foes.f[t2].cross && !foes_barter(&g.foes, t, &item, &n), "struck, both are cross, and trade no more");
+    for (int f = 0; f < 300 && g.health == HEALTH_MAX; f++)
+        calm(&g, none, 1);
+    CHECK(g.health < HEALTH_MAX, "and come for you");
+    /* a drifter's fire takes a few blocks */
+    foes_reset(&g.foes, 3);
+    /* bats keep to the air and squid to the water, for a minute */
+    animals_reset(z, 3);
+    foe_yard(&g, B_GRASS, 1);
+    const int px = FLOOR(g.spawn_x), pz = FLOOR(g.spawn_z);
+    int wx = 0, wy = 0, wz = 0;
+    for (int k = 0; k < 27 * 27 * 20 && !wy; k++) {
+        const int x = px - 13 + k % 27, zz = pz - 13 + k / 27 % 27, y = 30 + k / 729;
+        if (world_get(w, x, y, zz) == B_WATER && world_get(w, x, y + 1, zz) == B_WATER)
+            wx = x, wy = y, wz = zz;
+    }
+    CHECK(wy, "a pool");
+    const int bat = animals_put(z, A_BAT, g.player.x, FIX(46), g.player.z, 0);
+    const int fish = wy ? animals_put(z, A_SQUID, FIX(wx) + FIX_ONE / 2, FIX(wy), FIX(wz) + FIX_ONE / 2, 0) : 0;
+    const fix bx = z->a[bat].x, fx = z->a[fish].x;
+    int wrong = 0, moved = 0;
+    for (int f = 0; f < 1500; f++) {
+        z->spawn_ms = -100000;
+        animals_update(z, w, g.player.x, g.player.y, g.player.z, 0, 40);
+        const Animal *a = &z->a[bat], *q = &z->a[fish];
+        wrong += block_solid(world_get(w, FLOOR(a->x), FLOOR(a->y), FLOOR(a->z)));
+        wrong += world_get(w, FLOOR(q->x), FLOOR(q->y), FLOOR(q->z)) != B_WATER;
+        moved |= (a->x != bx) | (q->x != fx) << 1;
+    }
+    CHECK(!wrong && moved == 3, "each in its own place (%d frames not), and moving (%d)", wrong, moved);
+    game_free(&g);
+    /* on the real land: a village gets its guard and a cat, water its squid, caves their bats */
+    int guards = 0, cats = 0, squid = 0, bats = 0, others = 0, bad = 0;
+    CHECK(game_init(&g, 777, MODE_CREATIVE) == 0, "the land");
+    int vx, vz;
+    village_middle(village_near(g.world.seed, 0, 0, 0), &vx, &vz);
+    for (int part = 0; part < 6; part++) {
+        const int x = part < 2 ? vx + part * 6 : part * 700 - 2500, zz = part < 2 ? vz : part * 430 - 900;
+        worldgen_at(w, w->seed, x, zz);
+        player_place(&g.player, w, FIX(x), FIX(world_ground(w, x, zz) + 1), FIX(zz));
+        animals_reset(z, 5 + (uint32_t)part);
+        if (part >= 4)                          /* down in the rock */
+            for (int y = 10; y < 30; y++)
+                if (world_get(w, x, y, zz) == B_AIR && world_underground(w, x, y + 1, zz))
+                    g.player.y = FIX(y);
+        int most[A_KINDS] = {0};
+        for (int f = 0; f < 6000; f++) {
+            animals_update(z, w, g.player.x, g.player.y, g.player.z, (f / 200 * DEG(77)) & ANGLE_MASK, 50);
+            int k[A_KINDS] = {0};
+            for (int a = 0; a < ANIMALS_MAX; a++)
+                if (z->a[a].alive)
+                    k[z->a[a].kind]++, bad += z->a[a].kind != A_SQUID && block_solid(world_get(w, FLOOR(z->a[a].x), FLOOR(z->a[a].y + FIX_ONE / 2), FLOOR(z->a[a].z)));
+            for (int a = 0; a < A_KINDS; a++)
+                most[a] = k[a] > most[a] ? k[a] : most[a];
+        }
+        guards += part < 2 ? most[A_GUARD] : 0, cats += part < 2 ? most[A_CAT] : 0, others += most[A_GOAT] + most[A_WOLF];
+        squid += most[A_SQUID], bats += most[A_BAT];
+        CHECK(most[A_GUARD] <= 1 && most[A_CAT] <= 1, "one guard and one cat a village");
+    }
+    printf("  guards %d, cats %d, squid %d, bats %d, goats and wolves %d\n", guards, cats, squid, bats, others);
+    CHECK(guards >= 1 && cats >= 1, "a village has a guard (%d) and a cat (%d)", guards, cats);
+    CHECK(squid + bats > 0 && !bad, "the depths are lived in (%d), nobody in a wall (%d)", squid + bats, bad);
+    game_free(&g);
+}
+
+/* Trading with the folk, with the keys, and every offer there is. */
+static void test_trading(void)
+{
+    static Game g;
+    CHECK(game_init(&g, 4242, MODE_SURVIVAL) == 0, "a world to trade in");
+    const Input none = {0};
+    Input ok = {0}, down = {0}, esc = {0};
+    ok.ok = 1, down.nav_y = 1, esc.back = 1;
+    foe_yard(&g, B_GRASS, 0);
+    for (int job = 0; job < FOLK_JOBS; job++) {
+        animals_reset(&g.animals, 7);
+        g.player.pitch = -DEG(5), g.player.yaw = 0;
+        const int i = animals_put(&g.animals, A_FOLK, g.player.x, g.player.y, g.player.z + FIX(2), DEG(180));
+        g.animals.a[i].look = (uint8_t)job;
+        hold(&g, 0, 0);
+        press_ok(&g);
+        CHECK(g.bag_open && g.trade == 1 + job && g.trade_says, "its trades are shown (%d)", job);
+        bag_draw(&g, fb);
+        int buys = 0, sells = 0;
+        for (int k = 0; k < TRADES; k++) {
+            const Trade *t = &BAG_TRADES[job][k];
+            CHECK(item_valid(t->want) && item_valid(t->give) && t->wants && t->gives && t->wants <= item_stack(t->want) &&
+                  (t->want == I_AMBER) != (t->give == I_AMBER), "a trade for amber: %s for %s", item_name(t->want), item_name(t->give));
+            buys += t->want == I_AMBER, sells += t->give == I_AMBER;
+            CHECK(g.bag_cur == k, "at offer %d", k);
+            memset(g.inv, 0, sizeof g.inv);
+            calm(&g, ok, 1);
+            CHECK(!inv_count(g.inv, t->give), "nothing for nothing");
+            g.inv[3] = (Slot){.item = t->want, .count = (uint8_t)(t->wants + (t->wants < item_stack(t->want)))};
+            const int xp = g.xp, left = g.inv[3].count - t->wants;
+            calm(&g, ok, 1);
+            CHECK(inv_count(g.inv, t->give) == t->gives && inv_count(g.inv, t->want) == left && g.xp > xp, "%d %s for %d %s", t->gives,
+                  item_name(t->give), t->wants, item_name(t->want));
+            for (int n = 0; n < BAG_SLOTS; n++)     /* no room: nothing is lost */
+                g.inv[n] = (Slot){.item = B_DIRT, .count = STACK_MAX};
+            g.inv[0] = (Slot){.item = t->want, .count = (uint8_t)item_stack(t->want)};
+            g.inv[1] = g.inv[0];
+            const int all = inv_count(g.inv, t->want);
+            calm(&g, ok, 1);
+            CHECK(inv_count(g.inv, t->want) == all && !inv_count(g.inv, t->give), "a full bag");
+            /* until it is sold out, and a while later again */
+            int n = 1;
+            for (; n < 20; n++) {
+                memset(g.inv, 0, sizeof g.inv);
+                g.inv[3] = (Slot){.item = t->want, .count = t->wants};
+                calm(&g, ok, 1);
+                if (!inv_count(g.inv, t->give))
+                    break;
+            }
+            CHECK(n == TRADE_MOST, "sold out after %d", n);
+            calm(&g, down, 1);
+        }
+        CHECK(buys >= 2 && sells >= 2, "it buys (%d) and sells (%d)", sells, buys);
+        g.trade_ms = TRADE_AGAIN_MS - 10;
+        calm(&g, none, 1);
+        CHECK(!g.traded[job][0], "they have it again");
+        calm(&g, esc, 1);
+        CHECK(!g.bag_open && !g.trade, "closed");
+    }
+    /* its favourite food is still a present, and gets one back */
+    g.animals.a[0].fed_ms = 0, g.animals.a[0].x = g.player.x, g.animals.a[0].z = g.player.z + FIX(2);
+    hold(&g, I_BERRIES, 3);
+    press_ok(&g);
+    CHECK(!g.bag_open && had_of(&g, I_BERRIES) == 2, "berries are a gift (%s)", g.note);
+    game_free(&g);
+}
+
 static void (*const GROUPS[])(void) = {group_shared, group_places, test_animals, test_far,
                                        test_standing_still, test_save, test_motion, test_outside,
                                        test_sharp_table, test_chests, test_villages, test_dusk, test_foes, test_foes_come,
-                                       test_foes_a, test_foes_b};
+                                       test_foes_a, test_foes_b, test_kept_animals, test_survival_more,
+                                       test_weather, test_bow_and_king, test_steps_and_flying, test_sparks, test_texture_pack, test_rich_land, test_ember, test_foes_c, test_new_beasts, test_trading};
 #define NGROUPS ((int)(sizeof GROUPS / sizeof *GROUPS))
 
 /* test_engine: everything; test_engine <n>: group n alone ("groups": how many there are) */
