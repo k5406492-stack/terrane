@@ -120,8 +120,9 @@ void ui_button(uint16_t *fb, int x, int y, int w, int h, const char *s, const ch
         ui_text(fb, sub, x + (w - draw_text_width(sub, 1)) / 2, ty + 17, on ? UI_WHITE : UI_GREY);
 }
 
-void ui_hearts(uint16_t *fb, int x, int y, int n, int air)
+void ui_hearts(uint16_t *fb, int x, int y, int n, int look)
 {
+    const int air = look == BUBBLES;
     /* k outline, r filled when the points reach it (left half first), l its light */
     static const char *const art[2] = {
         ".kkk.kkk."
@@ -140,9 +141,10 @@ void ui_hearts(uint16_t *fb, int x, int y, int n, int air)
         "krrrrrrrk"
         ".krrrrrk."
         "..kkkkk.."};
-    const uint16_t full = air ? RGB(92, 164, 232) : RGB(214, 58, 58);
-    const uint16_t light = air ? RGB(220, 240, 255) : RGB(255, 178, 168);
-    const uint16_t edge = air ? RGB(30, 52, 92) : RGB(28, 14, 20), empty = RGB(64, 52, 62);
+    static const uint16_t FULL[] = {RGB(214, 58, 58), RGB(92, 164, 232), RGB(240, 84, 76), RGB(150, 206, 236), RGB(120, 178, 72)};
+    static const uint16_t SHINE[] = {RGB(255, 178, 168), RGB(220, 240, 255), RGB(255, 226, 220), RGB(240, 252, 255), RGB(214, 244, 160)};
+    static const uint16_t EDGE[] = {RGB(28, 14, 20), RGB(30, 52, 92), RGB(255, 255, 255), RGB(34, 54, 84), RGB(24, 40, 18)};
+    const uint16_t full = FULL[look], light = SHINE[look], edge = EDGE[look], empty = RGB(64, 52, 62);
     for (int i = 0; i < 10; i++, x += 8) {
         const int left = n - 2 * i;
         if (air && left < 1)

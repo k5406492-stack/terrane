@@ -23,7 +23,8 @@ A first-person 3D block-building game for the TI-Nspire CX II calculator, writte
 - Survival (gather, craft, mind the drops) or creative (any block, any time).
 - Sixteen monsters in survival: zombies, skeletons, spiders, slimes, witches and more, at night, in
   caves, in deep water and in the Hollow. Lanterns, villages and closed houses keep them away, and
-  MONSTERS: OFF in the options stops them.
+  MONSTERS: OFF in the options stops them. Make a sword before the first night: bare hands hardly
+  hold them off.
 - Tools and swords of wood, stone, iron and umbrite, a 3 x 3 crafting grid with a recipe book, and chests.
 - Animals to feed, villagers who go about their work and go home at night, a ten-minute day.
 - A second world below, the Hollow: stand in a ring of eight rift stones for two seconds.
@@ -42,8 +43,8 @@ and Ndless r2022**; other models and versions may or may not work.
 3. Open it. If the calculator says the format isn't supported, Ndless isn't running: start it again.
 
 The game writes its world next to itself, as `terrane_world.tns`. Starting a new world keeps the
-one before as `terrane_world_old.tns`. Worlds from version 1.0 open in 1.1, but once you have saved
-with a sword in the world, 1.0 can't open it any more.
+one before as `terrane_world_old.tns`. Worlds from versions 1.0 and 1.1 open in 1.1.1, but once you
+have saved with a sword in the world, 1.0 can't open it any more.
 
 The CX II runs at a lower clock after a USB cable has been plugged in. If the game feels slow,
 unplug the cable and turn the calculator off and on.

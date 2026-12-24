@@ -110,7 +110,7 @@ static int pause_menu(int *scale, int saving, unsigned *saved_changes)
     for (;;) {
         if (world) {
             game.bag_drawn = 0;
-            game_draw(&game, fb, *scale);
+            game_draw_plain(&game, fb, *scale);
             pause_dim(fb);
             world = 0;
         }

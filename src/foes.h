@@ -96,6 +96,8 @@ void foes_update(Foes *z, const World *w, const Prey *you, Chips *chips, int dt_
 /* Put one down (tests, pictures, the small slimes); its index, -1 if there is no room. */
 int foes_put(Foes *z, int kind, fix x, fix y, fix zz, int yaw);
 int foes_count(const Foes *z);
+/* Does one stand (or fly) in block (x, y, z)? Nothing can be placed there. */
+int foes_in(const Foes *z, int x, int y, int zz);
 /* The one a ray from the eye meets first within max_dist (as animals_pick), -1 none. */
 int foes_pick(const Foes *z, fix ox, fix oy, fix oz, fix dx, fix dy, fix dz, fix max_dist, fix *dist);
 /* Strike it from (px, pz). 1 if that was the end of it; then *item and *n are what it leaves

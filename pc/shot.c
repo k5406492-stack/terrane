@@ -385,7 +385,10 @@ static int view(uint32_t seed, const char *out, int argc, char **argv)
         render_boxes_over(fb, &g.world, &c);
         return write_ppm(out, fb, SCREEN_W, SCREEN_H);
     }
-    game_draw(&g, fb, scale);
+    if (getenv("SHOT_PAUSE"))
+        game_draw_plain(&g, fb, scale);
+    else
+        game_draw(&g, fb, scale);
     if (getenv("SHOT_PAUSE")) {        /* the pause menu over the view, a button picked */
         Pause p = {0};
         p.sel = atoi(getenv("SHOT_PAUSE")) % 10, p.page = atoi(getenv("SHOT_PAUSE")) / 10;   /* 13: options, 3 */
@@ -498,7 +501,12 @@ int main(int argc, char **argv)
             if (getenv("SHOT_HELD"))
                 g.bag_held = atoi(getenv("SHOT_HELD"));
         } else if (!strcmp(what, "out")) {
-            g.knocked_out = 1;
+            g.knocked_out = 1, g.hurt_by = HURT_FOE + F_ZOMBIE;
+        } else if (!strcmp(what, "hurt")) {
+            g.hurt_ms = 200, g.hurt_from = FROM_LEFT, g.air_ms = AIR_MS;
+            g.foe_ms = 500, g.foe_kind = F_ZOMBIE, g.foe_hp = 9, g.foe_of = 20;
+        } else if (!strcmp(what, "chilled")) {
+            g.player.chill_ms = 500, g.chill_by = F_FROST, g.air_ms = AIR_MS;
         }
         game_draw(&g, fb, 1);
         return write_ppm(argv[3], fb, SCREEN_W, SCREEN_H);

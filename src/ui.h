@@ -24,7 +24,8 @@ void ui_button(uint16_t *fb, int x, int y, int w, int h, const char *s, const ch
 /* Text with the menus' shadow. */
 void ui_text(uint16_t *fb, const char *s, int x, int y, uint16_t c);
 /* n points of 20 as ten hearts (or, air: ten bubbles), 81 x 8. */
-void ui_hearts(uint16_t *fb, int x, int y, int n, int air);
+enum { HEARTS, BUBBLES, HEARTS_HURT, HEARTS_CHILLED, HEARTS_BREWED };
+void ui_hearts(uint16_t *fb, int x, int y, int n, int look);
 /* The hotbar's frame over the view, 162 x 22 (slots 20 apart), the picked one marked by
  * ui_hotbar_pick, drawn after the slots' things. */
 void ui_hotbar(uint16_t *fb, int x, int y, int n);

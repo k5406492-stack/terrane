@@ -9,7 +9,10 @@
 #define FAR_OFF FIX(44)                   /* further from you than this they are let go */
 #define FORGET_MS 5000                    /* out of sight for so long: it gives up */
 #define HIT_MS 260
-#define DYING_MS 420
+#define FIRM 4                            /* a blow of so many points (any sword's) stops one in its own, and
+                                           * throws it back; a weaker one nudges it and puts it off */
+#define DYING_MS 560
+#define SHRINK_MS 180                     /* the end of that, for those who topple over first */
 #define PULL FIX(20)                      /* gravity for leaps and falls */
 #define STONE_PULL FIX(12)
 
@@ -115,6 +118,20 @@ int foes_put(Foes *z, int kind, fix x, fix y, fix zz, int yaw)
             return i;
         }
     return -1;
+}
+
+int foes_in(const Foes *z, int x, int y, int zz)
+{
+    for (int i = 0; i < FOES_MAX; i++) {
+        const Foe *f = &z->f[i];
+        if (!f->alive || f->dying_ms)
+            continue;
+        const fix r = half_of(f);
+        if (f->x + r > FIX(x) && f->x - r < FIX(x + 1) && f->z + r > FIX(zz) && f->z - r < FIX(zz + 1) &&
+            f->y + tall_of(f) > FIX(y) && f->y < FIX(y + 1))
+            return 1;
+    }
+    return 0;
 }
 
 /* ---- where they can be ---- */
@@ -473,7 +490,7 @@ static fix on_foot(Foes *z, Foe *f, const World *w, const Prey *you, const Aim *
         }
     }
     if (style == S_THROWS) {
-        const int back = a->d < FIX(4);
+        const int back = a->d < FIX(4) && f->ms;        /* (ready again, it turns and shoots, however near) */
         if (!f->dodge_ms)
             f->want = back ? (a->to + DEG(180)) & ANGLE_MASK : a->to;
         if (back)
@@ -919,8 +936,11 @@ int foes_strike(Foes *z, int i, int points, fix px, fix pz, Chips *chips, int *i
     f->seen = 1, f->lost_ms = 0, f->look_ms = 300;
     puff(f, chips, 3);
     f->blink_ms = f->blink_ms < 500 ? f->blink_ms : 500;            /* (a wraith struck is soon gone) */
-    if (f->mood == M_WIND && weight < 4 && style != S_BURSTS)
+    const int firm = points >= FIRM;
+    if (f->mood == M_WIND && firm && weight < 4 && style != S_BURSTS)
         f->mood = M_REST, f->ms = 450;                  /* a blow in time stops its own */
+    else if (f->mood == M_WIND && !firm && weight < 4 && style != S_BURSTS)
+        f->ms = f->ms + 250 < KINDS[f->kind].wind ? f->ms + 250 : KINDS[f->kind].wind;      /* only put off */
     else if (f->mood == M_WIND && style == S_BURSTS)
         f->ms = f->ms + 350 < KINDS[f->kind].wind ? f->ms + 350 : KINDS[f->kind].wind;
     if (style == S_SWIMS || floats(style)) {
@@ -928,7 +948,7 @@ int foes_strike(Foes *z, int i, int points, fix px, fix pz, Chips *chips, int *i
         if (f->mood == M_ACT)
             f->mood = M_REST, f->ms = KINDS[f->kind].rest;
     } else {
-        leap(f, from, FIX(6) / weight, weight < 4 ? FIX_FRAC(40, 10) : FIX(1));
+        leap(f, from, (firm ? FIX(6) : FIX(3)) / weight, weight < 4 && firm ? FIX_FRAC(40, 10) : FIX_FRAC(15, 10));
     }
     if (f->hp > 0)
         return 0;
@@ -1155,16 +1175,26 @@ static int one_foe(const Foe *f, int group, RBox *out, int max)
 {
     int n = 0;
     fix size = scale_of(f);
-    if (f->dying_ms)
+    const int style = KINDS[f->kind].style;
+    /* beaten, those with legs topple over backwards and are gone; the others shrink away */
+    const int topples = style == S_BITES || style == S_THROWS;
+    int fall = 0;
+    if (f->dying_ms && topples) {
+        const int t = clampi(DYING_MS - f->dying_ms, 0, DYING_MS - SHRINK_MS);
+        fall = DEG(88) * t / (DYING_MS - SHRINK_MS) * t / (DYING_MS - SHRINK_MS);      /* faster and faster */
+        size = f->dying_ms < SHRINK_MS ? size / SHRINK_MS * f->dying_ms : size;
+    } else if (f->dying_ms) {
         size = size / DYING_MS * f->dying_ms;
+    }
     size += fmul(size, f->puff) * 2 / 5;
-    const fix s = fsin(f->yaw), c = fcos(f->yaw), hs = fsin(f->yaw + f->head), hc = fcos(f->yaw + f->head);
+    const fix s = fsin(f->yaw), c = fcos(f->yaw);
+    const int turned = fall ? 0 : f->head;
+    const fix hs = fsin(f->yaw + turned), hc = fcos(f->yaw + turned);
     static const int8_t NECK[F_KINDS] = {[F_SPIDER] = 3, [F_CAVE_SPIDER] = 3, [F_GLOOMWING] = 5};
     const fix neck = FIX(NECK[f->kind]), hip = FIX(KINDS[f->kind].hip), shoulder = FIX(KINDS[f->kind].shoulder);
     const fix swing = fmul(f->gait, fsin(f->stride));
     const int legs = (int)(swing * DEG(32) >> 16);
     fix up = 0, wave = 0;               /* it bobs as it floats; tails and rags wave */
-    const int style = KINDS[f->kind].style;
     if (style == S_SHOOTS)
         up = fsin(f->beat) * 3 / 2, wave = fsin(f->beat + DEG(90));
     else if (style == S_SWIMS)
@@ -1243,9 +1273,11 @@ static int one_foe(const Foe *f, int group, RBox *out, int max)
         if (style == S_HOPS)
             ly = fmul(ly, high), lx = fmul(lx, wide), lz = fmul(lz, wide), hy = fmul(hy, high), hx = fmul(hx, wide), hz = fmul(hz, wide);
         if (q->part == P_HEAD) {         /* turned about the neck */
-            yaw += f->head, ps = hs, pc = hc;
+            yaw += turned, ps = hs, pc = hc;
             lz -= neck;
         }
+        if (fall)                        /* over its heels */
+            tip(&ly, &lz, 0, -FIX(3), fall), tilt += fall;
         RBox *b = &out[n++];
         lx = fmul(lx, grow) / 16, lz = fmul(lz, grow) / 16;
         b->x = f->x + fmul(lx, pc) + fmul(lz, ps);

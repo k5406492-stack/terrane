@@ -28,6 +28,8 @@
 #define AIR_MS 10000          /* how long you can stay under water */
 
 enum { MODE_SURVIVAL, MODE_CREATIVE };
+enum { FROM_NOWHERE, FROM_FRONT, FROM_RIGHT, FROM_BEHIND, FROM_LEFT };     /* (as you face) */
+enum { HURT_FALL, HURT_AIR, HURT_FOE };
 /* the camera: your eyes, or outside you behind your shoulder or in front, looking back */
 enum { CAM_EYES, CAM_BEHIND, CAM_FRONT, CAMS };
 
@@ -49,6 +51,11 @@ typedef struct {
     int calm_ms;              /* ms since last hurt: health comes back after a while */
     int drown_ms, regen_ms;
     int hurt_ms;              /* the red edge after being hurt */
+    int hurt_from;            /* where the blow came from: FROM_* */
+    int hurt_by;              /* what it was: HURT_*, or HURT_FOE + its kind */
+    int chill_by;             /* whose cold (or brew) slows you: a kind of foe */
+    int night_was;            /* it was night a frame ago (NIGHT FALLS is said once) */
+    int hud_off;              /* only the view: behind the pause menu */
     int knocked_out;          /* health ran out: the screen says so; Enter wakes at spawn */
     int out_drawn;            /* that screen is in the buffer already: it isn't redrawn */
     fix spawn_x, spawn_y, spawn_z;
@@ -121,6 +128,8 @@ void game_chest_things(const Game *g, int x, int y, int z, Slot s[CHEST_SLOTS]);
 void game_draw_count(uint16_t *fb, int n, int x, int y);
 /* Draw the view and the HUD. scale: 1 full detail, 2 half (faster). */
 void game_draw(Game *g, uint16_t *fb, int scale);
+/* The same without the HUD and the hand: what a menu lies over. */
+void game_draw_plain(Game *g, uint16_t *fb, int scale);
 /* The plain view (no Tab screen, not knocked out or travelling) a ray per pixel, in parts
  * 0 .. parts - 1 over as many frames, without the HUD and (when it can: the return of the
  * last part says so) without the animals: game_draw's picture sharpened, for while the

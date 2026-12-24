@@ -7,6 +7,7 @@
 #include "save.h"
 #include "items.h"
 #include "ui.h"
+#include "gait.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -20,6 +21,7 @@
 #define SAFE_MS 600               /* after a creature's blow none other counts */
 #define STRIKE_MS 420
 #define FOE_SHOWN_MS 3000
+#define FOE_DOWN_MS 700           /* its emptied bar, once it has fallen */
 
 static void game_reset(Game *g, int mode)
 {
@@ -39,7 +41,8 @@ static void game_reset(Game *g, int mode)
     g->note = 0, g->note_ms = 0;
     g->health = HEALTH_MAX, g->air_ms = AIR_MS;
     g->calm_ms = g->drown_ms = g->regen_ms = 0;
-    g->hurt_ms = 0;
+    g->hurt_ms = g->hurt_from = g->hurt_by = g->chill_by = g->hud_off = 0;
+    g->night_was = 1;                   /* (nothing is said of a night you load into) */
     g->knocked_out = g->out_drawn = 0;
     g->bag_open = 0, g->bag_cur = 0, g->bag_held = -1, g->bag_drawn = 0;
     memset(g->grid, 0, sizeof g->grid);
@@ -530,11 +533,15 @@ static void act_on_animal(Game *g, const Input *in)
     }
 }
 
-static void hurt(Game *g, int points)
+/* by: HURT_*. The bag closes: behind it you would not see what is at you. */
+static void hurt(Game *g, int points, int by, int from)
 {
     if (points <= 0)
         return;
     g->health -= points;
+    g->hurt_by = by, g->hurt_from = from;
+    if (g->bag_open)
+        bag_close(g);
     g->calm_ms = g->regen_ms = 0;
     g->hurt_ms = HURT_FLASH_MS;
     player_knock(&g->player, FIX(3));
@@ -542,7 +549,6 @@ static void hurt(Game *g, int points)
         g->health = 0;
         g->knocked_out = 1;
         g->out_drawn = 0;
-        bag_close(g);
     }
 }
 
@@ -561,10 +567,12 @@ static void foes(Game *g, int dt)
         return;
     player_push(&g->player, b.vx, b.vy, b.vz);
     g->safe_ms = SAFE_MS;
-    hurt(g, b.points);
+    /* the side it came from, against the way it throws you */
+    const int off = turn_to(p->yaw, heading(-b.vx, -b.vz));
+    hurt(g, b.points, HURT_FOE + b.by, FROM_FRONT + ((off + DEG(45)) & ANGLE_MASK) / DEG(90) % 4);
     if (b.chill_ms) {
-        g->player.chill_ms = b.chill_ms;
-        game_note(g, "CHILLED TO THE BONE");
+        g->player.chill_ms = b.chill_ms, g->chill_by = b.by;
+        game_note(g, b.by == F_WITCH ? "THE BREW SLOWS YOU" : "CHILLED TO THE BONE");
     }
 }
 
@@ -581,7 +589,8 @@ static void strike(Game *g)
     const int kind = f->kind, whole = foe_health(f);
     const int gone = foes_strike(&g->foes, g->foe_at, item_blow(game_held(g)), g->player.x, g->player.z, &g->chips,
                                  &item, &n);
-    g->foe_ms = gone ? 0 : FOE_SHOWN_MS, g->foe_kind = kind, g->foe_hp = f->hp, g->foe_of = whole;
+    g->foe_ms = gone ? FOE_DOWN_MS : FOE_SHOWN_MS, g->foe_kind = kind, g->foe_of = whole;
+    g->foe_hp = gone || f->hp < 0 ? 0 : f->hp;
     if (gone && n) {
         static char note[48];
         const int left = inv_add(g->inv, item, n);
@@ -598,13 +607,13 @@ static void body(Game *g, int dt)
 {
     const Player *p = &g->player;
     if (p->landed > FALL_SAFE)
-        hurt(g, (p->landed - FALL_SAFE + FIX_ONE / 2) >> 16);
+        hurt(g, (p->landed - FALL_SAFE + FIX_ONE / 2) >> 16, HURT_FALL, FROM_NOWHERE);
     if (p->head_in_water) {
         g->air_ms -= dt;
         if (g->air_ms <= 0) {
             g->air_ms = 0;
             for (g->drown_ms += dt; g->drown_ms >= DROWN_MS && !g->knocked_out; g->drown_ms -= DROWN_MS)
-                hurt(g, 1);
+                hurt(g, 1, HURT_AIR, FROM_NOWHERE);
         }
     } else {
         g->air_ms += dt * 10;           /* back to full in a second */
@@ -757,7 +766,8 @@ static void place(Game *g, const Input *in)
     const int tall = item == B_DOOR;    /* two blocks high */
     if (!block_firm(world_get(&g->world, x, y, z)) && (unsigned)(y + tall) < WORLD_H &&
         (!tall || !block_firm(world_get(&g->world, x, y + 1, z))) &&
-        world_loaded(&g->world, x, z) && !player_overlaps(&g->player, x, y, z)) {
+        world_loaded(&g->world, x, z) && !player_overlaps(&g->player, x, y, z) &&
+        !foes_in(&g->foes, x, y, z) && !(tall && foes_in(&g->foes, x, y + 1, z))) {
         if (item == B_CHEST)            /* a new one is empty, whatever stood there once */
             chests_drop(&g->chests, chests_find(&g->chests, g->world.realm, x, y, z));
         world_edit(&g->world, x, y, z, (uint8_t)item);
@@ -819,6 +829,12 @@ void game_update(Game *g, const Input *in, int dt_ms)
         far_update(&g->far, &g->world, FLOOR(g->player.x), FLOOR(g->player.z), FAR_BUDGET);
     g->changes += (unsigned)water_update(&g->water, &g->world, dt_ms);
     g->animals.night = !g->clock_off && day_light(g->day_ms, RENDER_LIGHTS) < RENDER_LIGHTS / 3;
+    if (g->animals.night && !g->night_was && g->mode == MODE_SURVIVAL && !g->peaceful &&
+        g->world.realm == REALM_SURFACE) {
+        game_note(g, "NIGHT FALLS. MONSTERS ARE ABOUT");
+        g->note_ms = 3000;
+    }
+    g->night_was = g->animals.night;
     animals_update(&g->animals, &g->world, g->player.x, g->player.y, g->player.z,
                    g->player.yaw, dt_ms);
     chips_update(&g->chips, &g->world, dt_ms);
@@ -930,6 +946,8 @@ static int at_chest(const Game *g)
 
 static void draw_hud(Game *g, uint16_t *fb)
 {
+    if (g->hud_off)
+        return;
     const uint16_t white = RGB(255, 255, 255), dark = RGB(30, 30, 40);
     /* crosshair: from outside, on the spot your eyes look at */
     int cx = SCREEN_W / 2, cy = SCREEN_H / 2, aim = 1;
@@ -964,7 +982,8 @@ static void draw_hud(Game *g, uint16_t *fb)
         const int w = 60, x = (SCREEN_W - w) / 2, left = (w - 2) * (g->foe_hp > 0 ? g->foe_hp : 0) / g->foe_of;
         draw_text_shadow(fb, s, (SCREEN_W - draw_text_width(s, 1)) / 2, 8, 1, white, dark);
         draw_fill(fb, x, 19, w, 5, dark);
-        draw_fill(fb, x + 1, 20, left ? left : 1, 3, RGB(226, 70, 56));
+        if (g->foe_hp > 0)
+            draw_fill(fb, x + 1, 20, left ? left : 1, 3, RGB(226, 70, 56));
     }
 
     /* hotbar, hearts and air */
@@ -980,9 +999,11 @@ static void draw_hud(Game *g, uint16_t *fb)
     }
     ui_hotbar_pick(fb, x0, y0, g->slot);
     if (g->mode == MODE_SURVIVAL) {
-        ui_hearts(fb, x0, y0 - 11, g->health, 0);
+        ui_hearts(fb, x0, y0 - 11, g->health,
+                  g->hurt_ms > 0 ? HEARTS_HURT : !g->player.chill_ms ? HEARTS
+                  : g->chill_by == F_WITCH ? HEARTS_BREWED : HEARTS_CHILLED);
         if (g->air_ms < AIR_MS)
-            ui_hearts(fb, x0, y0 - 21, (g->air_ms * 20 + AIR_MS - 1) / AIR_MS, 1);
+            ui_hearts(fb, x0, y0 - 21, (g->air_ms * 20 + AIR_MS - 1) / AIR_MS, BUBBLES);
     }
     const char *line = g->note_ms > 0 && g->note ? g->note
                      : g->name_ms > 0 ? item_name(game_held(g))
@@ -1018,22 +1039,37 @@ static void draw_hud(Game *g, uint16_t *fb)
         draw_fill(fb, 0, 0, SCREEN_W, t, v), draw_fill(fb, 0, SCREEN_H - t, SCREEN_W, t, v);
         draw_fill(fb, 0, 0, t, SCREEN_H, v), draw_fill(fb, SCREEN_W - t, 0, t, SCREEN_H, v);
     }
-    /* hurt: a red edge for a moment */
+    /* hurt: a red edge for a moment, broad on the side the blow came from (the camera in
+     * front of you sees it the other way round) */
     if (g->hurt_ms > 0) {
         const uint16_t red = RGB(200, 40, 40);
         draw_fill(fb, 0, 0, SCREEN_W, 3, red), draw_fill(fb, 0, SCREEN_H - 3, SCREEN_W, 3, red);
         draw_fill(fb, 0, 0, 3, SCREEN_H, red), draw_fill(fb, SCREEN_W - 3, 0, 3, SCREEN_H, red);
+        const int from = !g->hurt_from ? FROM_NOWHERE
+                       : g->view == CAM_FRONT ? (g->hurt_from + 1) % 4 + 1 : g->hurt_from;
+        if (from == FROM_FRONT)
+            draw_fill(fb, 0, 0, SCREEN_W, 10, red);
+        else if (from == FROM_BEHIND)
+            draw_fill(fb, 0, SCREEN_H - 10, SCREEN_W, 10, red);
+        else if (from)
+            draw_fill(fb, from == FROM_LEFT ? 0 : SCREEN_W - 10, 0, 10, SCREEN_H, red);
     }
 }
 
-static void draw_knocked_out(uint16_t *fb)
+static void draw_knocked_out(const Game *g, uint16_t *fb)
 {
+    char by[40];
+    if (g->hurt_by >= HURT_FOE)
+        snprintf(by, sizeof by, "BY A %s", foe_name(g->hurt_by - HURT_FOE));
+    else
+        snprintf(by, sizeof by, "%s", g->hurt_by == HURT_AIR ? "OUT OF AIR" : "BY A LONG FALL");
     draw_dim(fb, 0, 0, SCREEN_W, SCREEN_H);
     draw_dim(fb, 0, 0, SCREEN_W, SCREEN_H);
-    draw_label(fb, "KNOCKED OUT", 70, 3, RGB(255, 200, 180));
-    draw_label(fb, "YOU WAKE UP WHERE THE WORLD STARTED,", 118, 1, RGB(240, 240, 250));
-    draw_label(fb, "WITH EVERYTHING IN YOUR BAG", 130, 1, RGB(240, 240, 250));
-    draw_label(fb, "ENTER: WAKE UP      ESC: SAVE AND QUIT", 166, 1, RGB(255, 236, 160));
+    draw_label(fb, "KNOCKED OUT", 58, 3, RGB(255, 200, 180));
+    draw_label(fb, by, 88, 2, RGB(255, 200, 180));
+    draw_label(fb, "YOU WAKE UP WHERE THE WORLD STARTED,", 124, 1, RGB(240, 240, 250));
+    draw_label(fb, "WITH EVERYTHING IN YOUR BAG", 136, 1, RGB(240, 240, 250));
+    draw_label(fb, "ENTER: WAKE UP      ESC: SAVE AND QUIT", 170, 1, RGB(255, 236, 160));
 }
 
 /* All that is drawn as boxes: the animals, the chips in the air, and you from outside. */
@@ -1109,7 +1145,8 @@ void game_picture_keys(const Game *g, int scale, uint32_t key[GAME_KEYS])
     for (int i = 0; i < HOTBAR_SLOTS; i++)
         MIX(g->inv[i].item), MIX(g->inv[i].count);
     MIX(g->note_ms > 0 ? (uint32_t)(uintptr_t)g->note : 0), MIX(g->name_ms > 0);
-    MIX(g->show_info), MIX(g->rift_ms), MIX(g->hurt_ms > 0);
+    MIX(g->show_info), MIX(g->rift_ms), MIX(g->hurt_ms > 0 ? 1 + g->hurt_from : 0);
+    MIX(g->player.chill_ms ? 1 + g->chill_by : 0), MIX(g->hud_off);
     MIX(g->foe_ms > 0 ? 1 + g->foe_kind + g->foe_hp * 16 : 0);
     MIX(g->break_at), MIX(g->break_done), MIX(g->break_need), MIX(outside ? (uint32_t)g->aim : hand_key(&g->hand));
     key[KEY_HUD] = h;
@@ -1191,11 +1228,18 @@ void game_draw(Game *g, uint16_t *fb, int scale)
     const int32_t target = view_setup(g, &c);
     render_world(fb, &g->world, &c, scale, target);
     if (g->knocked_out) {
-        draw_knocked_out(fb);
+        draw_knocked_out(g, fb);
         g->out_drawn = 1;
     }
     else
         draw_hud(g, fb);
+}
+
+void game_draw_plain(Game *g, uint16_t *fb, int scale)
+{
+    g->hud_off = 1;
+    game_draw(g, fb, scale);
+    g->hud_off = 0;
 }
 
 int game_draw_sharp(Game *g, uint16_t *fb, int part, int parts)

@@ -3184,6 +3184,88 @@ static void test_foes(void)
     }
     CHECK(wound_up > 5 && !hurt, "a step back in time (%d frames of warning, %d hurt)", wound_up, hurt);
 
+    /* a blow says whose it was and from which side, and closes the bag you are looking into */
+    for (int side = 0; side < 4; side++) {
+        static const int8_t AT[4][2] = {{0, 1}, {1, 0}, {0, -1}, {-1, 0}};       /* front, right, behind, left */
+        foe_yard(&g, B_GRASS, 0);
+        foes_put(z, F_ZOMBIE, g.player.x + AT[side][0] * FIX_FRAC(13, 10), g.player.y, g.player.z + AT[side][1] * FIX_FRAC(13, 10),
+                 DEG(180) + side * DEG(90));
+        in = none, in.bag = 1;
+        game_update(&g, &in, 40);
+        CHECK(g.bag_open, "the bag is open");
+        for (int f = 0; f < 100 && g.health == HEALTH_MAX; f++)
+            z->spawn_ms = -100000, game_update(&g, &none, 40);
+        CHECK(g.health < HEALTH_MAX && !g.bag_open, "a blow closes the bag");
+        CHECK(g.hurt_by == HURT_FOE + F_ZOMBIE && g.hurt_from == FROM_FRONT + side, "by %d, from %d of %d", g.hurt_by, g.hurt_from,
+              FROM_FRONT + side);
+    }
+    /* an archer with its back to a wall and you before it still shoots */
+    foe_yard(&g, B_GRASS, 0);
+    foes_put(z, F_SKELETON, g.player.x, g.player.y, g.player.z + FIX(12), DEG(180));
+    player_place(&g.player, w, g.player.x, g.player.y, g.player.z + FIX(10));
+    int shots = 0;
+    for (int f = 0; f < 250; f++) {
+        const int had = g.health;
+        z->spawn_ms = -100000;
+        game_update(&g, &none, 40);
+        shots += g.health < had, g.health = HEALTH_MAX;
+    }
+    CHECK(shots >= 2, "cornered, it shoots: %d hits in 10 s", shots);
+    /* nothing can be put where one stands; beside it, yes; and beaten it falls over in one piece */
+    foe_yard(&g, B_GRASS, 0);
+    foes_put(z, F_ZOMBIE, FIX(FLOOR(g.spawn_x)) + FIX_ONE / 2, FIX(40), FIX(FLOOR(g.spawn_z) + 3) + FIX_ONE / 2, 0);
+    CHECK(foes_in(z, FLOOR(g.spawn_x), 40, FLOOR(g.spawn_z) + 3) && foes_in(z, FLOOR(g.spawn_x), 41, FLOOR(g.spawn_z) + 3) &&
+          !foes_in(z, FLOOR(g.spawn_x), 42, FLOOR(g.spawn_z) + 3) && !foes_in(z, FLOOR(g.spawn_x) + 1, 40, FLOOR(g.spawn_z) + 3) &&
+          !foes_in(z, FLOOR(g.spawn_x), 39, FLOOR(g.spawn_z) + 3), "it fills its two blocks and no other");
+    {
+        static RBox bx[FOES_BOXES];
+        const int whole = foes_boxes(z, 7, bx, FOES_BOXES);
+        int item, n, lowest = 99;
+        z->f[0].hp = 1;
+        foes_strike(z, 0, 5, g.player.x, g.player.z, &g.chips, &item, &n);
+        for (int f = 0; f < 12; f++) {
+            z->spawn_ms = -100000, game_update(&g, &none, 40);
+            fix top = 0;
+            const int now = foes_boxes(z, 7, bx, FOES_BOXES);
+            for (int i = 0; i < now; i++)
+                top = bx[i].y - z->f[0].y > top ? bx[i].y - z->f[0].y : top;
+            CHECK(now == whole, "in one piece (%d of %d boxes)", now, whole);
+            const int tenths = (int)(top * 10 >> 16);
+            lowest = tenths < lowest ? tenths : lowest;
+        }
+        CHECK(lowest < 7, "flat on the ground at the end (%d tenths)", lowest);
+        for (int f = 0; f < 5; f++)
+            z->spawn_ms = -100000, game_update(&g, &none, 40);
+        CHECK(!z->f[0].alive && !foes_boxes(z, 7, bx, FOES_BOXES), "and gone");
+    }
+    /* a sword's blow stops one that is drawing back, and throws it; a bare hand does neither */
+    for (int sword = 0; sword < 2; sword++) {
+        foe_yard(&g, B_GRASS, 0);
+        foes_put(z, F_ZOMBIE, g.player.x, g.player.y, g.player.z + FIX(1), DEG(180));
+        z->f[0].mood = M_WIND, z->f[0].ms = 300;
+        int item, n;
+        const fix from = z->f[0].z;
+        foes_strike(z, 0, sword ? item_blow(I_WOOD_SWORD) : item_blow(0), g.player.x, g.player.z, &g.chips, &item, &n);
+        CHECK(sword ? z->f[0].mood == M_REST : z->f[0].mood == M_WIND && z->f[0].ms == 550, "%s", sword ? "stopped" : "put off");
+        for (int f = 0; f < 8; f++)
+            z->spawn_ms = -100000, game_update(&g, &none, 40);
+        const int far = (int)((z->f[0].z - from) * 10 >> 16);
+        CHECK(sword ? far >= 10 : far < 8, "thrown %d tenths of a block", far);
+    }
+    /* nightfall is said once, and not to those who have no monsters */
+    for (int off = 0; off < 2; off++) {
+        foe_yard(&g, B_GRASS, 0);
+        g.peaceful = off, g.day_ms = NIGHT_MS - 60000u, g.note_ms = 0;
+        int said = 0, was = 0;
+        for (int f = 0; f < 3000; f++) {
+            z->spawn_ms = -100000, foes_reset(z, 1), game_update(&g, &none, 40);
+            const int now = g.note_ms > 0 && g.note && !strncmp(g.note, "NIGHT", 5);
+            said += now && !was, was = now;
+        }
+        CHECK(said == !off, "nightfall said %d times, monsters %s", said, off ? "off" : "on");
+    }
+    g.peaceful = 0;
+
     /* a wraith stands somewhere else, all at once: never in a block, always in the open with you */
     foe_yard(&g, B_GRASS, 0);
     foes_put(z, F_WRAITH, g.player.x, g.player.y, g.player.z + FIX(11), DEG(180));

@@ -30,6 +30,7 @@
 #include "save.h"
 #include "savefile.h"
 #include "title.h"
+#include "version.h"
 #include "pause.h"
 #include "screen_nspire.h"
 #include "onchip_nspire.h"
@@ -154,7 +155,7 @@ static int pause_menu(int *scale, unsigned *saved_changes)
     while (result < 0) {
         if (world) {
             game.bag_drawn = 0;           /* (the Tab screen may be under the menu) */
-            game_draw(&game, fb, *scale);
+            game_draw_plain(&game, fb, *scale);
             pause_dim(fb);
             world = 0;
         }
@@ -239,7 +240,7 @@ int main(int argc, char **argv)
     clock_start();
     open_log(argc > 0 ? argv[0] : 0);
     have_paths = savefile_paths(&paths, argc > 0 ? argv[0] : 0) == 0;
-    glog_line(&glog, 0, "Terrane %s, built %s %s", TERRANE_BUILD, __DATE__, __TIME__);
+    glog_line(&glog, 0, "Terrane %s (%s), built %s %s", TERRANE_VERSION, TERRANE_BUILD, __DATE__, __TIME__);
     glog_line(&glog, 0, "calculator: hwtype %d%s", hwtype(), is_cx2 ? " (CX II)" : "");
     glog_line(&glog, 0, "view %d blocks (%d standing still), starts in half detail", VIEW_MOVE, VIEW_BLOCKS);
     if (!lcd_init(SCR_320x240_565)) {

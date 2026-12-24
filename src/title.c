@@ -1,6 +1,7 @@
 #include "title.h"
 #include "assets.h"
 #include "ui.h"
+#include "version.h"
 
 static int items(const Title *t)
 {
@@ -113,6 +114,7 @@ static void keys(uint16_t *fb, const char *s)
 {
     draw_dim(fb, 0, SCREEN_H - 18, SCREEN_W, 18);
     centred(fb, s, SCREEN_H - 13, UI_WHITE);
+    ui_text(fb, TERRANE_VERSION, SCREEN_W - 6 - draw_text_width(TERRANE_VERSION, 1), SCREEN_H - 13, UI_GREY);
 }
 
 void title_draw(uint16_t *fb, const Title *t)
@@ -122,7 +124,7 @@ void title_draw(uint16_t *fb, const Title *t)
     if (t->stage == STAGE_CONFIRM) {
         const char *const ask = t->mode_choice == TITLE_CREATIVE ? "START A CREATIVE WORLD?"
                                                                  : "START A SURVIVAL WORLD?";
-        ui_panel(fb, 16, 92, 288, 76);
+        ui_panel(fb, 8, 92, 304, 76);
         draw_text_shadow(fb, ask, (SCREEN_W - draw_text_width(ask, 2)) / 2, 101, 2, UI_HINT, UI_DARK);
         centred(fb, "YOUR SAVED WORLD WILL BE KEPT", 125, UI_WHITE);
         centred(fb, "AS TERRANE_WORLD_OLD", 137, UI_WHITE);
@@ -131,7 +133,7 @@ void title_draw(uint16_t *fb, const Title *t)
         return;
     }
     if (t->stage == STAGE_MODE) {
-        button(fb, "SURVIVAL", "BREAK, GATHER, MAKE TOOLS", 94, t->sel == 0);
+        button(fb, "SURVIVAL", "GATHER, CRAFT, FIGHT MONSTERS", 94, t->sel == 0);
         button(fb, "CREATIVE", "ANY BLOCK, ANY TIME", 138, t->sel == 1);
         keys(fb, "ENTER: CHOOSE    ESC: BACK");
         return;
