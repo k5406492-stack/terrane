@@ -13,7 +13,7 @@
  *                                             first on (default: the part A blocks), seen
  *                                             from in front
  *   shot title <out.ppm> [save|damaged|mode|confirm|saving]
- *   shot motion <out prefix> walk|run|break|place|switch|jump|turn|tumbler|shellback|glowmite|scare|feed|splash
+ *   shot motion <out prefix> walk|run|break|place|switch|jump|turn|tumbler|shellback|scare|feed|splash
  *                                             24 frames of 40 ms, out prefix_00.ppm on (SHOT_ITEM:
  *                                             what is held)
  *   shot play <seed> <out.ppm> hud|bag|creative|chest|chestat|out   survival's screens, with a made-up bag
@@ -68,8 +68,6 @@ static int motion(const char *prefix, const char *what)
     if (game_init(&g, 4242, getenv("SHOT_SURVIVAL") ? MODE_SURVIVAL : MODE_CREATIVE))
         return 1;
     shot_time(&g);
-    if (!strcmp(what, "glowmite"))
-        game_travel(&g);
     World *w = &g.world;
     const int px = FLOOR(g.player.x), pz = FLOOR(g.player.z), y0 = 40;
     const int wet = !strcmp(what, "splash");
@@ -91,11 +89,11 @@ static int motion(const char *prefix, const char *what)
     animals_reset(&g.animals, 5);
     if (getenv("SHOT_ITEM"))
         g.inv[g.slot].item = (uint8_t)atoi(getenv("SHOT_ITEM")), g.inv[g.slot].count = 9;
-    static const char *const kinds[A_KINDS] = {"tumbler", "shellback", "glowmite", "folk",
+    static const char *const kinds[A_KINDS] = {"tumbler", "shellback", "folk",
                                                "cow", "pig", "sheep", "chicken"};
     int beast = -1;
     for (int k = 0; k < A_KINDS; k++)
-        if (!strcmp(what, kinds[k]))
+        if (kinds[k] && !strcmp(what, kinds[k]))
             beast = animals_put(&g.animals, k, FIX(px) - FIX(1), FIX(y0), FIX(pz + 3), DEG(100));
     if (!strcmp(what, "scare") || !strcmp(what, "feed"))
         beast = animals_put(&g.animals, A_TUMBLER, FIX(px) + FIX_ONE / 2, FIX(y0), FIX(pz + 3), DEG(180));
@@ -339,7 +337,7 @@ static int view(uint32_t seed, const char *out, int argc, char **argv)
                 y++;
             while (y > 1 && !block_solid(world_get(&g.world, FLOOR(x), y - 1, FLOOR(z))))
                 y--;
-            const int kind = g.world.realm == REALM_HOLLOW ? A_GLOWMITE : KIND[k];
+            const int kind = KIND[k];
             animals_put(&g.animals, kind, x, FIX(y), z, g.player.yaw + DEG(150 + 50 * k));
         }
         if (getenv("SHOT_FED"))
@@ -360,7 +358,7 @@ static int view(uint32_t seed, const char *out, int argc, char **argv)
             if (i >= 0) {
                 Foe *f = &g.foes.f[i];
                 f->mood = (uint8_t)mood;
-                if (kind == F_GLOOMWING || kind == F_GLARELING)
+                if (kind == F_GLOOMWING)
                     f->y += FIX_ONE;
                 if (mood == M_WIND)
                     f->ms = 300, f->arm = DEG(120), f->puff = kind == F_PUFFCAP ? FIX_ONE * 2 / 3 : 0;

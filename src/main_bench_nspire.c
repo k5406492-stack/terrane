@@ -29,6 +29,10 @@
 #include "draw.h"
 #include "game.h"
 #include "gamelog.h"
+#include "savefile.h"
+#include "textures.h"
+#include "sprites.h"
+#include "assets.h"
 #include "worldgen.h"
 #include "daytime.h"
 #include "animals.h"
@@ -879,6 +883,18 @@ int main(int argc, char **argv)
             game.player = kept;
         }
         const fix fx = fsin(game.player.yaw), fz = fcos(game.player.yaw);
+        /* and again in the shapes and pictures of a texture pack, if one is there (what comes after
+         * has the game's own again) */
+        uint16_t *own = malloc(sizeof TEX_PIXELS + sizeof SPRITE_PIXELS);
+        const PicModel *const cow = pic_animal(A_COW, 0);
+        for (int pack = 0; pack < 2 && own; pack++) {
+        SavePaths where;
+        if (!pack)
+            memcpy(own, TEX_PIXELS, sizeof TEX_PIXELS), memcpy((uint8_t *)own + sizeof TEX_PIXELS, SPRITE_PIXELS, sizeof SPRITE_PIXELS);
+        if (pack && (savefile_paths(&where, argc > 0 ? argv[0] : 0) || savefile_textures(&where) <= 0 || pic_animal(A_COW, 0) == cow))
+            break;
+        if (pack)
+            glog_line(&glog, clock_ms(), "with the texture pack:");
         for (int k = 0; k < 6; k++) {
             const int across = (k % 3) - 1, ahead = 3 + k * 7 / 5;
             const fix x = start.x + fz * across * 2 + fx * ahead;
@@ -926,6 +942,11 @@ int main(int argc, char **argv)
         glog_line(&glog, clock_ms(), "monsters: the same view, 4 close %u.%u ms (%d boxes drawn); their boxes %u us, "
                   "their moves %u us a frame", MS(four), drawn, (unsigned)made, (unsigned)thought);
         foes_reset(&game.foes, 1), chips_reset(&game.chips);
+        }
+        textures_drop_models();
+        if (own)
+            memcpy(TEX_PIXELS, own, sizeof TEX_PIXELS), memcpy(SPRITE_PIXELS, (uint8_t *)own + sizeof TEX_PIXELS, sizeof SPRITE_PIXELS);
+        free(own);
 
         /* rain and snow over that view, then a farm in it: 7 x 5 of wheat in a fence with
          * four torches, three stairs before it */

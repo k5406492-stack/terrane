@@ -14,6 +14,41 @@
 #define PIC_BYTES (32 + 512)
 enum { PIC_BLOCK, PIC_SPRITE, PIC_ITEM };
 
+/* A file with creatures in it too begins "TERRANE PICS 2\n", and after the pictures come (all of
+ * it low byte first): how many faces, creatures, boxes and bytes of dots (4 each); the faces
+ * (FACE_BYTES: w, h, log2 of the width and height kept, colours, see-through?, their mean (2),
+ * where in the dots they are (4): first the colours, 2 bytes each, then a byte a dot); the
+ * creatures (MODEL_BYTES: name (32), boxes, hip, shoulder, neck, first box (4)); the boxes
+ * (PART_BYTES, as PicPart) and the dots. A creature's name is the game's own for it, with
+ * "/1" and on for another look (animals.c, foes.c); see-through faces have colour 0 for it. */
+#define FACE_BYTES 12
+#define MODEL_BYTES 40
+#define PART_BYTES 28
+#define PIC_COLOURS 32
+#define PIC_BOXES 15             /* boxes in one creature at most */
+#define PIC_LOOKS 40             /* how many looks a creature may have */
+typedef struct {
+    uint8_t w, h, su, sv, n, holes;
+    uint16_t mean;
+    const uint16_t *pal;
+    const uint8_t *px;
+} PicFace;
+typedef struct PicPart {
+    int16_t x, y, z, hx, hy, hz; /* middle and half sizes, in 1/256 block */
+    int16_t tilt;                /* how it leans when at rest */
+    uint8_t part;                /* what it moves with: animals.c's, foes.c's P_* */
+    uint8_t flags;               /* 1 glows, 2 has holes: seen into */
+    uint16_t face[6];            /* -x +x -y +y -z +z; PIC_NONE: nothing there */
+} PicPart;
+#define PIC_NONE 0xFFFF
+typedef struct { const PicPart *p; uint8_t n, hip, shoulder; int8_t neck; } PicModel;
+extern const PicFace *pic_faces;          /* the game's own, then the pack's */
+/* A creature's shape and skin: the pack's if it has it, else the game's own (creatures.h). A look
+ * there is none of is look 0. */
+const PicModel *pic_animal(int kind, int look), *pic_foe(int kind, int look);
+/* Forget the pack's (for tests). */
+void textures_drop_models(void);
+
 /* Put the pictures of the file in place of ours; before the first picture is drawn. Returns how
  * many were taken, or -1 if the file isn't whole (then nothing is changed). Names it doesn't
  * know are passed over. */

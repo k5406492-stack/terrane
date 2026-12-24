@@ -1,5 +1,5 @@
 #include "animals.h"
-#include "skins.h"
+#include "textures.h"
 #include "items.h"
 #include "village.h"
 #include "gait.h"
@@ -19,14 +19,14 @@ enum { ACT_NONE, ACT_ASIDE, ACT_WATCH, ACT_EARS, ACT_SNIFF, ACT_TAIL };
 
 /* how each kind moves: turning (angle steps a second), getting up a step (blocks a second) */
 static const struct { int turn; fix climb; } MOVES[A_KINDS] = {
-    {DEG(330), FIX(5)}, {DEG(110), FIX_FRAC(22, 10)}, {DEG(260), FIX(4)},
+    {DEG(330), FIX(5)}, {DEG(110), FIX_FRAC(22, 10)},
     {DEG(240), FIX(4)}, {DEG(150), FIX(3)}, {DEG(180), FIX(3)}, {DEG(160), FIX(3)}, {DEG(300), FIX(4)},
     {DEG(300), FIX(5)}, {DEG(320), FIX(6)}, {DEG(220), FIX(6)}, {DEG(120), FIX(3)}, {DEG(500), FIX(3)}, {DEG(150), FIX(3)}};
 
 /* how high legs that swing hang from, how tall each stands and its half width, in 1/16 */
-static const uint8_t HIP[A_KINDS] = {0, 0, 0, 6, 12, 6, 12, 5, 6, 5, 8, 7, 0, 13},
-                     TALL[A_KINDS] = {19, 9, 9, 32, 25, 16, 22, 15, 15, 13, 27, 18, 13, 40},
-                     HALF[A_KINDS] = {6, 9, 6, 6, 8, 7, 7, 5, 5, 4, 7, 6, 5, 10};
+static const uint8_t HIP[A_KINDS] = {0, 0, 6, 12, 6, 12, 5, 6, 5, 8, 7, 0, 13},
+                     TALL[A_KINDS] = {19, 9, 32, 25, 16, 22, 15, 15, 13, 27, 22, 13, 40},
+                     HALF[A_KINDS] = {6, 9, 6, 8, 7, 7, 5, 5, 4, 7, 6, 5, 10};
 
 static uint32_t rnd(Animals *z)
 {
@@ -72,14 +72,13 @@ int animals_kept(const Animals *z)
 
 int animal_food(int kind)
 {
-    return kind == A_WOLF ? I_BONES : kind == A_CAT ? I_CHICKEN : kind == A_SHELLBACK ? B_REEDS : kind == A_GLOWMITE ? B_GLOWCAP : B_BERRY_BUSH;
+    return kind == A_WOLF ? I_BONES : kind == A_CAT ? I_CHICKEN : kind == A_SHELLBACK ? B_REEDS : B_BERRY_BUSH;
 }
 
 int animal_likes(int kind, int item)
 {
     switch (kind) {
     case A_SHELLBACK: return item == B_REEDS;
-    case A_GLOWMITE: return item == B_GLOWCAP;
     case A_COW: case A_SHEEP: if (item == B_WHEAT) return 1; break;
     case A_CHICKEN: if (item == I_SEEDS) return 1; break;
     case A_GOAT: if (item == B_WHEAT) return 1; break;
@@ -100,13 +99,13 @@ static int wild_count(const Animals *z)
 /* health when whole */
 static int health_of(int kind)
 {
-    static const uint8_t HP[A_KINDS] = {4, 14, 8, 20, 10, 10, 8, 4, 8, 10, 10, 10, 6, 100};
+    static const uint8_t HP[A_KINDS] = {4, 14, 20, 10, 10, 8, 4, 8, 10, 10, 10, 6, 100};
     return HP[kind];
 }
 
 const char *animal_name(int kind)
 {
-    static const char *const NAME[A_KINDS] = {"TUMBLER", "SHELLBACK", "GLOWMITE", "HEARTHLING",
+    static const char *const NAME[A_KINDS] = {"TUMBLER", "SHELLBACK", "HEARTHLING",
                                               "COW", "PIG", "SHEEP", "CHICKEN",
                                               "WOLF", "CAT", "GOAT", "SQUID", "BAT", "IRON GUARD"};
     return NAME[kind];
@@ -133,10 +132,8 @@ static int stand_at(const World *w, int x, int z, int y_hi, int y_lo)
 
 static int kind_for_ground(const World *w, uint8_t ground)
 {
-    if (w->realm == REALM_EMBER)
+    if (w->realm != REALM_SURFACE)
         return -1;
-    if (w->realm == REALM_HOLLOW)
-        return ground == B_GLOW_MOSS || ground == B_CINDER ? A_GLOWMITE : -1;
     switch (ground) {
     case B_GRASS: case B_DRY_GRASS: return A_TUMBLER;
     case B_SAND: case B_MUD: case B_PEAT: return A_SHELLBACK;
@@ -636,8 +633,8 @@ void animals_update(Animals *z, const World *w, fix px, fix py, fix pz, int play
                 if (y >= 0)
                     a->x = hx, a->z = hz, a->y = feet(w, FLOOR(hx), y, FLOOR(hz)), a->rise = 0, a->speed = 0;
             }
-        } else if (far || (w->realm == REALM_HOLLOW) != (a->kind == A_GLOWMITE)) {
-            a->alive = 0;               /* left behind (or the other realm's) */
+        } else if (far || w->realm == REALM_HOLLOW) {
+            a->alive = 0;               /* left behind (or up there) */
             continue;
         } else {
             a->realm = (uint8_t)w->realm;
@@ -767,7 +764,7 @@ int animals_strike(Animals *z, int i, int points, fix px, fix pz, int plenty, Le
         return 1;
     static const struct { uint8_t item[2], least[2], most[2]; } LEAVES[A_KINDS] = {
         [A_TUMBLER] = {{I_LEATHER, 0}, {0, 0}, {1, 0}}, [A_SHELLBACK] = {{B_REEDS, 0}, {0, 0}, {2, 0}},
-        [A_GLOWMITE] = {{B_GLOWCAP, 0}, {0, 0}, {1, 0}}, [A_COW] = {{I_BEEF, I_LEATHER}, {1, 0}, {3, 2}},
+        [A_COW] = {{I_BEEF, I_LEATHER}, {1, 0}, {3, 2}},
         [A_PIG] = {{I_PORK, 0}, {1, 0}, {3, 0}}, [A_SHEEP] = {{I_MUTTON, B_WOOL}, {1, 1}, {2, 1}},
         [A_CHICKEN] = {{I_CHICKEN, I_FEATHER}, {1, 0}, {1, 2}},
         [A_CAT] = {{I_STRING, 0}, {0, 0}, {2, 0}}, [A_GOAT] = {{I_MUTTON, I_LEATHER}, {1, 0}, {2, 1}},
@@ -781,247 +778,15 @@ int animals_strike(Animals *z, int i, int points, fix px, fix pz, int plenty, Le
     return 1;
 }
 
-/* ---- shapes: boxes in sixteenths of a block, x across, y up, z forward ---- */
+/* ---- shapes: art/make_creatures.py's, or a texture pack's (textures.h) ---- */
 
-typedef struct {
-    int8_t x, y, z;              /* centre, in 1/16 (y from the feet) */
-    uint8_t hx, hy, hz;          /* half sizes, in 1/32: its size in 1/16 */
-    uint8_t r, g, b, glow;
-    uint8_t part;                /* 0 body, 1 left legs, 2 right legs, then: */
-    uint8_t skin, front;         /* skins.h: all round, and on its face */
-} Part;
-
+/* what a box moves with */
 enum { P_BODY, P_LEFT, P_RIGHT, P_HEART, P_HEAD, P_EARS, P_TAIL,    /* ears turn with the head */
-       P_ARM_L, P_ARM_R, P_WING, P_COLLAR };                         /* a guard's arms; a bat's wings; on one that is yours */
+       P_ARM_L, P_ARM_R, P_WING };                                  /* a guard's arms; a bat's wings */
 
-/* half sizes in 1/32 so that half-sixteenths fit; each kind's body first */
-#define FUR 158, 124, 90, 0
-static const Part TUMBLER[] = {
-    {0, 6, -1, 6, 6, 10, FUR, P_BODY, SK_FUR, 0},
-    {0, 11, 5, 5, 5, 6, FUR, P_HEAD, SK_FUR, SK_HARE_FACE},
-    {-2, 16, 4, 2, 6, 1, FUR, P_EARS, SK_FUR, SK_EAR},
-    {2, 16, 4, 2, 6, 1, FUR, P_EARS, SK_FUR, SK_EAR},
-    {0, 8, -7, 3, 3, 3, 236, 230, 220, 0, P_TAIL, SK_FUR, 0},
-    {-3, 5, -4, 2, 5, 5, FUR, P_RIGHT, SK_FUR, 0},                 /* haunches, feet */
-    {3, 5, -4, 2, 5, 5, FUR, P_LEFT, SK_FUR, 0},
-    {-3, 1, -3, 2, 2, 7, FUR, P_RIGHT, SK_FUR, 0},
-    {3, 1, -3, 2, 2, 7, FUR, P_LEFT, SK_FUR, 0},
-    {-2, 3, 3, 2, 6, 2, FUR, P_LEFT, SK_FUR, 0},
-    {2, 3, 3, 2, 6, 2, FUR, P_RIGHT, SK_FUR, 0},
-};
-#undef FUR
-#define GREEN 74, 146, 62, 0
-static const Part SHELLBACK[] = {
-    {0, 5, 0, 14, 6, 16, 58, 124, 50, 0, P_BODY, SK_SHELL, 0},
-    {0, 2, 0, 12, 2, 14, 206, 198, 144, 0, P_BODY, SK_FUR, 0},      /* its belly */
-    {0, 4, 10, 6, 5, 6, GREEN, P_HEAD, SK_FUR, SK_TURTLE_FACE},
-    {0, 2, -9, 2, 1, 3, GREEN, P_TAIL, 0, 0},
-    {-9, 2, 5, 8, 1, 4, GREEN, P_LEFT, SK_FUR, 0},                  /* flippers */
-    {9, 2, 5, 8, 1, 4, GREEN, P_RIGHT, SK_FUR, 0},
-    {-5, 2, -9, 3, 1, 6, GREEN, P_RIGHT, SK_FUR, 0},
-    {5, 2, -9, 3, 1, 6, GREEN, P_LEFT, SK_FUR, 0},
-};
-#undef GREEN
-#define VIOLET 86, 66, 132, 0
-static const Part GLOWMITE[] = {
-    {0, 3, 1, 8, 6, 5, VIOLET, P_BODY, SK_FUR, 0},                  /* rings, thick to thin */
-    {0, 3, 5, 6, 5, 3, VIOLET, P_BODY, SK_FUR, 0},
-    {0, 2, 7, 5, 4, 2, 64, 48, 102, 0, P_HEAD, SK_FUR, 0},
-    {0, 2, -3, 5, 4, 3, VIOLET, P_BODY, SK_FUR, 0},
-    {0, 2, -6, 3, 3, 3, VIOLET, P_BODY, SK_FUR, 0},
-    {0, 1, -8, 2, 2, 2, 64, 48, 102, 0, P_TAIL, 0, 0},
-    {0, 8, 1, 7, 5, 1, 96, 226, 206, 1, P_BODY, SK_FUR, 0},        /* the glowing plates */
-    {0, 7, 5, 5, 4, 1, 82, 200, 188, 1, P_BODY, SK_FUR, 0},
-    {0, 6, -3, 5, 4, 1, 82, 200, 188, 1, P_BODY, SK_FUR, 0},
-    {-1, 3, 8, 1, 1, 1, 170, 255, 236, 1, P_HEAD, 0, 0},            /* eyes */
-    {1, 3, 8, 1, 1, 1, 170, 255, 236, 1, P_HEAD, 0, 0},
-};
-#undef VIOLET
-/* a hearthling: a tall head with one long brow, a long nose, a robe nearly to the ground with
- * the arms folded in its sleeves. Colours 0, 0, 0 its robe's and 1, 0, 0 the darker of its
- * sleeves (ROBE: by village); what each wears over it goes by its work (JOBS) */
-#define FACE 196, 146, 118, 0
-static const Part FOLK[] = {
-    {0, 13, 0, 8, 20, 6, 0, 0, 0, 0, P_BODY, SK_CLOTH, 0},
-    {-6, 19, 1, 4, 7, 4, 1, 0, 0, 0, P_BODY, SK_CLOTH, 0},          /* arms, folded */
-    {6, 19, 1, 4, 7, 4, 1, 0, 0, 0, P_BODY, SK_CLOTH, 0},
-    {0, 16, 4, 16, 4, 4, 1, 0, 0, 0, P_BODY, SK_CLOTH, 0},
-    {0, 27, 0, 8, 10, 8, FACE, P_HEAD, SK_FUR, SK_FOLK_FACE},
-    {0, 24, 5, 2, 4, 2, 178, 122, 98, 0, P_HEAD, 0, 0},             /* the nose */
-    {-2, 2, 0, 4, 4, 5, 66, 50, 40, 0, P_LEFT, SK_FUR, 0},          /* boots */
-    {2, 2, 0, 4, 4, 5, 66, 50, 40, 0, P_RIGHT, SK_FUR, 0},
-};
-#undef FACE
-static const Part FARMER[] = {                                      /* a straw hat */
-    {0, 32, 0, 14, 1, 14, 216, 180, 86, 0, P_HEAD, SK_FUR, 0},
-    {0, 34, 0, 9, 3, 9, 206, 168, 76, 0, P_HEAD, SK_FUR, 0},
-};
-static const Part LIBRARIAN[] = {                                   /* a red cap, its gold band; a white front */
-    {0, 32, 0, 9, 6, 9, 150, 42, 34, 0, P_HEAD, SK_FUR, 0},
-    {0, 30, 0, 10, 2, 10, 220, 176, 72, 0, P_HEAD, 0, 0},
-    {0, 9, 3, 4, 11, 1, 222, 216, 200, 0, P_BODY, SK_CLOTH, 0},
-};
-static const Part CLERIC[] = {                                      /* violet, a gold stripe down it */
-    {0, 9, 3, 6, 11, 1, 122, 56, 132, 0, P_BODY, SK_CLOTH, 0},
-    {0, 9, 4, 2, 11, 1, 222, 176, 70, 0, P_BODY, 0, 0},
-};
-static const Part SMITH[] = {                                       /* a black apron, a patch on one eye */
-    {0, 10, 3, 8, 14, 1, 54, 50, 52, 0, P_BODY, SK_CLOTH, 0},
-    {-2, 27, 4, 3, 4, 1, 34, 30, 32, 0, P_HEAD, 0, 0},
-    {0, 30, 0, 9, 2, 9, 34, 30, 32, 0, P_HEAD, 0, 0},
-};
-static const Part COOK[] = {                                        /* a white apron, a red headband */
-    {0, 10, 3, 8, 14, 1, 226, 222, 214, 0, P_BODY, SK_CLOTH, 0},
-    {0, 30, 0, 9, 2, 9, 178, 44, 38, 0, P_HEAD, SK_CLOTH, 0},
-};
-/* by Village.style */
-static const uint8_t ROBE[8][2][3] = {
-    {{106, 76, 56}, {86, 61, 45}}, {{126, 82, 48}, {102, 66, 39}}, {{70, 100, 122}, {56, 80, 99}},
-    {{122, 116, 130}, {98, 93, 106}}, {{204, 164, 110}, {168, 132, 86}}, {{172, 74, 46}, {138, 58, 36}},
-    {{92, 116, 56}, {74, 93, 45}}, {{94, 76, 70}, {75, 60, 56}}};
-#define COAT 70, 53, 41, 0
-static const Part COW[] = {
-    {0, 17, 0, 12, 10, 18, COAT, P_BODY, SK_HIDE, 0},
-    {0, 12, -5, 4, 2, 6, 224, 164, 158, 0, P_BODY, 0, 0},           /* the udder */
-    {0, 20, 11, 8, 8, 6, COAT, P_HEAD, SK_HIDE, SK_COW_FACE},
-    {-4, 24, 11, 2, 3, 1, 202, 198, 186, 0, P_HEAD, 0, 0},          /* horns */
-    {4, 24, 11, 2, 3, 1, 202, 198, 186, 0, P_HEAD, 0, 0},
-    {-4, 6, 6, 4, 12, 4, COAT, P_LEFT, SK_COW_LEG, 0},
-    {4, 6, 6, 4, 12, 4, COAT, P_RIGHT, SK_COW_LEG, 0},
-    {-4, 6, -7, 4, 12, 4, COAT, P_RIGHT, SK_COW_LEG, 0},
-    {4, 6, -7, 4, 12, 4, COAT, P_LEFT, SK_COW_LEG, 0},
-};
-#undef COAT
-#define PINK 250, 184, 180, 0
-static const Part PIG[] = {
-    {0, 10, 0, 10, 8, 16, PINK, P_BODY, SK_FUR, 0},
-    {0, 12, 10, 8, 8, 8, PINK, P_HEAD, SK_FUR, SK_PIG_FACE},
-    {0, 10, 15, 4, 3, 2, 238, 158, 158, 0, P_HEAD, 0, SK_SNOUT},
-    {-3, 3, 5, 4, 6, 4, PINK, P_LEFT, SK_PIG_LEG, 0},
-    {3, 3, 5, 4, 6, 4, PINK, P_RIGHT, SK_PIG_LEG, 0},
-    {-3, 3, -6, 4, 6, 4, PINK, P_RIGHT, SK_PIG_LEG, 0},
-    {3, 3, -6, 4, 6, 4, PINK, P_LEFT, SK_PIG_LEG, 0},
-};
-#undef PINK
-#define WOOL 240, 240, 236, 0
-#define BARE 216, 178, 152, 0
-static const Part SHEEP[] = {
-    {0, 15, -1, 12, 10, 18, WOOL, P_BODY, SK_WOOL, 0},
-    {0, 20, 8, 7, 7, 4, WOOL, P_HEAD, SK_WOOL, 0},                  /* wool over its head */
-    {0, 19, 12, 6, 6, 4, BARE, P_HEAD, SK_FUR, SK_SHEEP_FACE},
-    {-3, 8, 5, 5, 4, 5, WOOL, P_LEFT, SK_WOOL, 0},
-    {3, 8, 5, 5, 4, 5, WOOL, P_RIGHT, SK_WOOL, 0},
-    {-3, 8, -7, 5, 4, 5, WOOL, P_RIGHT, SK_WOOL, 0},
-    {3, 8, -7, 5, 4, 5, WOOL, P_LEFT, SK_WOOL, 0},
-    {-3, 3, 5, 4, 6, 4, BARE, P_LEFT, SK_SHEEP_LEG, 0},
-    {3, 3, 5, 4, 6, 4, BARE, P_RIGHT, SK_SHEEP_LEG, 0},
-    {-3, 3, -7, 4, 6, 4, BARE, P_RIGHT, SK_SHEEP_LEG, 0},
-    {3, 3, -7, 4, 6, 4, BARE, P_LEFT, SK_SHEEP_LEG, 0},
-};
-#undef BARE
-#undef WOOL
-#define WHITE 242, 242, 240, 0
-#define YELLOW 214, 162, 58, 0
-static const Part CHICKEN[] = {
-    {0, 8, 0, 6, 6, 8, WHITE, P_BODY, SK_FUR, 0},
-    {0, 12, 4, 4, 6, 3, WHITE, P_HEAD, SK_FUR, SK_HEN_FACE},
-    {0, 12, 6, 4, 2, 2, 226, 172, 60, 0, P_HEAD, 0, 0},             /* beak, wattle */
-    {0, 10, 6, 2, 2, 1, 204, 40, 36, 0, P_HEAD, 0, 0},
-    {-3, 8, 0, 2, 4, 6, WHITE, P_BODY, SK_FUR, 0},                  /* wings */
-    {3, 8, 0, 2, 4, 6, WHITE, P_BODY, SK_FUR, 0},
-    {-2, 3, 1, 1, 5, 1, YELLOW, P_LEFT, 0, 0},
-    {2, 3, 1, 1, 5, 1, YELLOW, P_RIGHT, 0, 0},
-    {-2, 1, 2, 3, 1, 3, YELLOW, P_LEFT, 0, 0},
-    {2, 1, 2, 3, 1, 3, YELLOW, P_RIGHT, 0, 0},
-};
-#undef YELLOW
-#undef WHITE
-#define GREY 172, 168, 166, 0
-static const Part WOLF[] = {
-    {0, 9, 3, 8, 8, 6, 156, 152, 152, 0, P_BODY, SK_FUR, 0},        /* a thick mane */
-    {0, 9, -3, 6, 6, 9, GREY, P_BODY, SK_FUR, 0},
-    {0, 11, 8, 6, 6, 4, GREY, P_HEAD, SK_FUR, SK_WOLF_FACE},
-    {0, 10, 11, 3, 3, 4, 206, 196, 182, 0, P_HEAD, SK_FUR, 0},
-    {0, 11, 13, 1, 1, 1, 40, 34, 34, 0, P_HEAD, 0, 0},
-    {-2, 15, 7, 2, 2, 1, 132, 128, 128, 0, P_EARS, 0, 0}, {2, 15, 7, 2, 2, 1, 132, 128, 128, 0, P_EARS, 0, 0},
-    {0, 10, -10, 2, 2, 7, GREY, P_TAIL, SK_FUR, 0},
-    {-2, 3, 3, 2, 6, 2, GREY, P_LEFT, SK_FUR, 0}, {2, 3, 3, 2, 6, 2, GREY, P_RIGHT, SK_FUR, 0},
-    {-2, 3, -6, 2, 6, 2, GREY, P_RIGHT, SK_FUR, 0}, {2, 3, -6, 2, 6, 2, GREY, P_LEFT, SK_FUR, 0},
-    {0, 10, 6, 7, 7, 1, 206, 52, 46, 0, P_COLLAR, 0, 0},
-};
-#undef GREY
-#define GINGER 212, 142, 68, 0
-static const Part CAT[] = {
-    {0, 7, -1, 4, 5, 11, GINGER, P_BODY, SK_TABBY, 0},
-    {0, 10, 6, 5, 4, 4, GINGER, P_HEAD, SK_TABBY, SK_CAT_FACE},
-    {0, 9, 8, 3, 2, 1, 240, 226, 204, 0, P_HEAD, 0, 0},
-    {-2, 12, 6, 1, 2, 1, 176, 108, 50, 0, P_EARS, 0, 0}, {2, 12, 6, 1, 2, 1, 176, 108, 50, 0, P_EARS, 0, 0},
-    {0, 10, -7, 1, 6, 1, GINGER, P_TAIL, SK_TABBY, 0}, {0, 13, -8, 1, 1, 3, 240, 226, 204, 0, P_TAIL, 0, 0},
-    {-1, 2, 3, 2, 5, 2, GINGER, P_LEFT, SK_TABBY, 0}, {1, 2, 3, 2, 5, 2, GINGER, P_RIGHT, SK_TABBY, 0},
-    {-1, 2, -5, 2, 5, 2, GINGER, P_RIGHT, SK_TABBY, 0}, {1, 2, -5, 2, 5, 2, GINGER, P_LEFT, SK_TABBY, 0},
-    {0, 8, 4, 5, 5, 1, 62, 128, 190, 0, P_COLLAR, 0, 0},
-};
-#undef GINGER
-#define CREAM 226, 218, 200, 0
-#define KEEL 150, 142, 128, 0
-static const Part GOAT[] = {
-    {0, 13, 0, 9, 10, 14, CREAM, P_BODY, SK_WOOL, 0},
-    {0, 20, 9, 5, 7, 8, CREAM, P_HEAD, SK_FUR, SK_GOAT_FACE},
-    {0, 15, 11, 2, 4, 1, 176, 166, 148, 0, P_HEAD, SK_FUR, 0},      /* its beard */
-    {-2, 25, 7, 1, 5, 2, KEEL, P_HEAD, SK_BONE, 0}, {2, 25, 7, 1, 5, 2, KEEL, P_HEAD, SK_BONE, 0},
-    {-2, 27, 5, 1, 2, 3, KEEL, P_HEAD, SK_BONE, 0}, {2, 27, 5, 1, 2, 3, KEEL, P_HEAD, SK_BONE, 0},
-    {-3, 4, 5, 3, 8, 3, CREAM, P_LEFT, SK_SHEEP_LEG, 0}, {3, 4, 5, 3, 8, 3, CREAM, P_RIGHT, SK_SHEEP_LEG, 0},
-    {-3, 4, -5, 3, 8, 3, CREAM, P_RIGHT, SK_SHEEP_LEG, 0}, {3, 4, -5, 3, 8, 3, CREAM, P_LEFT, SK_SHEEP_LEG, 0},
-};
-#undef KEEL
-#undef CREAM
-#define INK 60, 88, 116, 0
-static const Part SQUID[] = {
-    {0, 12, 0, 9, 11, 9, INK, P_BODY, SK_FUR, SK_SQUID_FACE},
-    {0, 18, 0, 6, 2, 6, 74, 104, 134, 0, P_BODY, SK_FUR, 0},
-    {-3, 3, 3, 2, 8, 2, 78, 108, 136, 0, P_LEFT, SK_FUR, 0}, {3, 3, 3, 2, 8, 2, 78, 108, 136, 0, P_RIGHT, SK_FUR, 0},
-    {-3, 3, -3, 2, 8, 2, 78, 108, 136, 0, P_RIGHT, SK_FUR, 0}, {3, 3, -3, 2, 8, 2, 78, 108, 136, 0, P_LEFT, SK_FUR, 0},
-    {0, 2, 4, 2, 9, 2, INK, P_RIGHT, SK_FUR, 0}, {0, 2, -4, 2, 9, 2, INK, P_LEFT, SK_FUR, 0},
-};
-#undef INK
-#define DUSK 84, 70, 66, 0
-static const Part BAT[] = {
-    {0, 5, 0, 3, 5, 3, DUSK, P_BODY, SK_FUR, 0},
-    {0, 9, 1, 4, 4, 4, 98, 82, 76, 0, P_HEAD, SK_FUR, SK_BAT_FACE},
-    {-2, 12, 1, 2, 3, 1, 122, 92, 86, 0, P_EARS, 0, 0}, {2, 12, 1, 2, 3, 1, 122, 92, 86, 0, P_EARS, 0, 0},
-    {-5, 6, 0, 9, 6, 1, 62, 50, 50, 0, P_WING, SK_FUR, 0}, {5, 6, 0, 9, 6, 1, 62, 50, 50, 0, P_WING, SK_FUR, 0},
-};
-#undef DUSK
-/* the village's guard: plates of iron riveted over a stove, its fire showing in the chest */
-#define IRON 196, 192, 186, 0
-#define RUST 158, 138, 122, 0
-static const Part GUARD[] = {
-    {0, 26, 0, 16, 12, 10, IRON, P_BODY, SK_PLATES, 0},
-    {0, 17, 0, 9, 7, 7, RUST, P_BODY, SK_ROCK, 0},
-    {0, 26, 5, 6, 6, 1, 92, 78, 74, 0, P_BODY, 0, 0}, {0, 26, 6, 4, 4, 1, 255, 176, 72, 1, P_BODY, 0, 0},
-    {0, 36, 1, 8, 8, 8, IRON, P_HEAD, SK_ROCK, SK_GUARD_FACE},
-    {0, 40, 1, 10, 1, 10, RUST, P_HEAD, 0, 0},                      /* the brim of its hat */
-    {-11, 21, 0, 5, 23, 6, IRON, P_ARM_L, SK_ROCK, 0}, {11, 21, 0, 5, 23, 6, IRON, P_ARM_R, SK_ROCK, 0},
-    {-11, 10, 0, 6, 4, 7, RUST, P_ARM_L, 0, 0}, {11, 10, 0, 6, 4, 7, RUST, P_ARM_R, 0, 0},
-    {-4, 7, 0, 6, 14, 7, RUST, P_LEFT, SK_ROCK, 0}, {4, 7, 0, 6, 14, 7, RUST, P_RIGHT, SK_ROCK, 0},
-};
-#undef RUST
-#undef IRON
-static const Part HEART[] = {
-    {-1, 0, 0, 2, 2, 1, 250, 120, 160, 1, P_HEART, 0, 0},
-    {1, 0, 0, 2, 2, 1, 250, 120, 160, 1, P_HEART, 0, 0},
-    {0, -1, 0, 2, 2, 1, 250, 120, 160, 1, P_HEART, 0, 0},
-};
-
-#define COUNT(a) ((int)(sizeof(a) / sizeof((a)[0])))
-static const struct { const Part *p; int n; } BUILT[A_KINDS] = {
-    {TUMBLER, COUNT(TUMBLER)}, {SHELLBACK, COUNT(SHELLBACK)}, {GLOWMITE, COUNT(GLOWMITE)}, {FOLK, COUNT(FOLK)},
-    {COW, COUNT(COW)}, {PIG, COUNT(PIG)}, {SHEEP, COUNT(SHEEP)}, {CHICKEN, COUNT(CHICKEN)},
-    {WOLF, COUNT(WOLF)}, {CAT, COUNT(CAT)}, {GOAT, COUNT(GOAT)}, {SQUID, COUNT(SQUID)}, {BAT, COUNT(BAT)}, {GUARD, COUNT(GUARD)}};
-
-static const struct { const Part *p; int n; } JOBS[FOLK_JOBS] = {
-    {FARMER, COUNT(FARMER)}, {LIBRARIAN, COUNT(LIBRARIAN)}, {CLERIC, COUNT(CLERIC)}, {SMITH, COUNT(SMITH)},
-    {COOK, COUNT(COOK)}};
+static const PicPart HEART[] = {
+    {-16, 0, 0, 16, 16, 8, 0, P_HEART, 1, {0}}, {16, 0, 0, 16, 16, 8, 0, P_HEART, 1, {0}}, {0, -16, 0, 16, 16, 8, 0, P_HEART, 1, {0}}};
+#define HEARTS 3
 
 /* how high the tumbler is in its hop, in blocks */
 static fix hop_lift(const Animal *a)
@@ -1044,14 +809,12 @@ int animals_boxes_but(const Animals *z, unsigned skip, RBox *out, int max)
         /* the young: half as big, with a big head; the dying shrink away */
         const fix whole = a->dying_ms ? FIX(a->dying_ms) / ANIMAL_DYING_MS : FIX_ONE;
         const fix size = a->baby_ms ? whole / 2 : whole, head = a->baby_ms ? whole * 3 / 4 : whole;
-        const Part *p = BUILT[a->kind].p;
-        const int nb = BUILT[a->kind].n, job = (a->look & 7) % FOLK_JOBS;
-        const int np = nb + (a->kind == A_FOLK ? JOBS[job].n : 0);
+        /* folk by work and village, yours, shorn */
+        const PicModel *pm = pic_animal(a->kind, a->kind == A_FOLK ? (a->look & 7) % FOLK_JOBS + (a->look >> 3 & 7) * FOLK_JOBS : a->kind == A_SHEEP ? a->shorn_ms > 0 : a->kept);
         const fix s = fsin(a->yaw), c = fcos(a->yaw);
         const fix hs = fsin(a->yaw + a->head), hc = fcos(a->yaw + a->head);
         /* all of these in 1/16 */
-        static const int8_t NECK[A_KINDS] = {2, 7, 6, 0, 8, 6, 7, 3, 6, 4, 6, 0, 0, 0};
-        const fix neck = FIX(NECK[a->kind]), hip = FIX(HIP[a->kind]);
+        const fix neck = FIX(pm->neck), hip = FIX(pm->hip);
         const fix swing = fmul(a->gait, fsin(a->stride)) * 3 / 2;
         const fix pick_l = fmul(a->gait, fcos(a->stride)), pick_r = -pick_l;   /* feet lifted */
         /* long legs swing from the hip, up to 32 degrees each way */
@@ -1068,13 +831,11 @@ int animals_boxes_but(const Animals *z, unsigned skip, RBox *out, int max)
         const fix flick = a->act == ACT_EARS ? size_of(fsin(at)) * 5 / 4 : 0;
         const fix sniff = a->act == ACT_SNIFF ? size_of(fsin(at * 3 / 2)) * (hip > FIX(6) ? 3 : 1) * 5 / 4 : 0;
         const fix wag = a->act == ACT_TAIL ? fsin(at * 2) : 0;
-        for (int k = 0; k < np + (a->heart_ms > 0 ? COUNT(HEART) : 0) && n < max; k++) {
-            const Part *q = k < nb ? &p[k] : k < np ? &JOBS[job].p[k - nb] : &HEART[k - np];
-            fix lx = FIX(q->x), ly = FIX(q->y) + lift, lz = FIX(q->z);
+        for (int k = 0; k < pm->n + (a->heart_ms > 0 ? HEARTS : 0) && n < max; k++) {
+            const PicPart *q = k < pm->n ? &pm->p[k] : &HEART[k - pm->n];
+            fix lx = q->x * (FIX_ONE / 16), ly = q->y * (FIX_ONE / 16) + lift, lz = q->z * (FIX_ONE / 16);
             fix ps = s, pc = c;
             int yaw = a->yaw, tilt = 0;
-            if (q->part == P_COLLAR && !a->kept)
-                continue;
             if (a->sits && q->part != P_HEAD && q->part != P_EARS && q->part != P_HEART && q->z < 0) {
                 /* sitting: down on its haunches, the back legs along the ground */
                 const int leg = q->part == P_LEFT || q->part == P_RIGHT;
@@ -1083,7 +844,7 @@ int animals_boxes_but(const Animals *z, unsigned skip, RBox *out, int max)
             }
             switch (q->part) {
             case P_ARM_L: case P_ARM_R: {     /* from the shoulder: both up as it strikes */
-                const fix hang = FIX(31 - q->y);
+                const fix hang = FIX(31) - ly;
                 tilt = a->bite_ms > 600 ? (int)(fsin((a->bite_ms - 600) * (ANGLE_STEPS / 2) / 400) * DEG(120) >> 16) : (q->part == P_ARM_L ? -legs : legs) / 2;
                 ly = FIX(31) - fmul(hang, fcos(tilt & ANGLE_MASK)), lz += fmul(hang, fsin(tilt & ANGLE_MASK));
                 break;
@@ -1100,7 +861,7 @@ int animals_boxes_but(const Animals *z, unsigned skip, RBox *out, int max)
                 if (hip) {
                     tilt = q->part == P_LEFT ? legs : -legs;
                     if (tilt) {
-                        const fix hang = hip - FIX(q->y);
+                        const fix hang = hip - ly;
                         ly = hip - fmul(hang, fcos(tilt & ANGLE_MASK)), lz += fmul(hang, fsin(tilt & ANGLE_MASK));
                     }
                     break;
@@ -1127,8 +888,6 @@ int animals_boxes_but(const Animals *z, unsigned skip, RBox *out, int max)
                 break;
             default:
                 ly -= squash;
-                if (a->kind == A_GLOWMITE)        /* it winds along */
-                    lx += fmul(a->gait, fsin(a->stride / 2 + q->z * 160)) * 3 / 4;
             }
             if (q->part == P_EARS || q->part == P_HEAD) {      /* turned about the neck */
                 ly -= sniff, lz += sniff / 2 - a->tuck * 4;
@@ -1142,20 +901,14 @@ int animals_boxes_but(const Animals *z, unsigned skip, RBox *out, int max)
             if (q->part == P_EARS || q->part == P_HEAD)
                 b->x += fmul(neck / 16, s), b->z += fmul(neck / 16, c);
             b->y = a->y + a->rise + ly / 16;
-            b->hx = FIX(q->hx) / 32, b->hy = FIX(q->hy) / 32, b->hz = FIX(q->hz) / 32;
+            b->hx = q->hx * (FIX_ONE / 256), b->hy = q->hy * (FIX_ONE / 256), b->hz = q->hz * (FIX_ONE / 256);
             b->yaw = yaw & ANGLE_MASK;
-            b->r = q->r, b->g = q->g, b->b = q->b, b->glow = q->glow;
-            b->skin = q->skin, b->front = q->front;
-            if (a->kind == A_FOLK && q->r < 2) {
-                const uint8_t *c3 = ROBE[a->look >> 3 & 7][q->r];
-                b->r = c3[0], b->g = c3[1], b->b = c3[2];
-            }
-            b->group = (uint8_t)(i + 1), b->tilt = tilt & ANGLE_MASK, b->same = 0, b->tint = 0;
-            if (a->shorn_ms && b->skin == SK_WOOL) {           /* shorn: thinner, and bare */
-                b->skin = SK_FUR, b->r = 226, b->g = 196, b->b = 176;
-                b->hx -= FIX_ONE / 16, b->hy -= FIX_ONE / 16, b->hz -= FIX_ONE / 16;
-            }
-            if (size != FIX_ONE && q->part != P_HEART) {
+            const int heart = q->part == P_HEART;
+            b->pic = heart ? 0 : q;
+            b->r = 250, b->g = 120, b->b = 160, b->glow = q->flags & 1;        /* (a heart; the others have their pictures) */
+            b->skin = b->front = 0;
+            b->group = (uint8_t)(i + 1), b->tilt = (tilt + q->tilt) & ANGLE_MASK, b->same = 0, b->tint = 0;
+            if (size != FIX_ONE && !heart) {
                 const fix k = q->part == P_HEAD || q->part == P_EARS ? head : size;
                 const fix y0 = a->y + a->rise;
                 b->x = a->x + fmul(b->x - a->x, size), b->z = a->z + fmul(b->z - a->z, size);

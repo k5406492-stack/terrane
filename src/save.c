@@ -2,6 +2,10 @@
 #include "worldgen.h"
 #include <string.h>
 
+/* the number a kind of animal had in the file that is no more (the glowmite, until 2026-12-24): the
+ * others keep theirs, so old saves and older builds read them right; one saved is left out */
+#define KIND_GONE 2
+
 static const char MAGIC[16] = "STRATA WORLD 7\n";   /* and its 0 byte */
 static const char MAGIC_6[16] = "STRATA WORLD 6\n";
 static const char MAGIC_5[16] = "STRATA WORLD 5\n";
@@ -210,7 +214,7 @@ long save_write(const Game *g, uint8_t *buf)
         if (!a->alive || !a->kept)
             continue;
         put32(buf + at, (uint32_t)a->x), put32(buf + at + 4, (uint32_t)a->y), put32(buf + at + 8, (uint32_t)a->z);
-        buf[at + 12] = a->kind, buf[at + 13] = a->realm, buf[at + 14] = a->shorn_ms > 0, buf[at + 15] = a->sits;
+        buf[at + 12] = (uint8_t)(a->kind + (a->kind >= KIND_GONE)), buf[at + 13] = a->realm, buf[at + 14] = a->shorn_ms > 0, buf[at + 15] = a->sits;
         put32(buf + at + 16, (uint32_t)a->baby_ms);
         at += KEPT_BYTES;
     }
@@ -384,11 +388,11 @@ static int the_rest(const uint8_t *buf, long len, long *at, SaveInfo *s, Game *g
     for (long i = 0; i < s->kept; i++, p += KEPT_BYTES) {
         const fix x = (fix)get32(buf + p), y = (fix)get32(buf + p + 4), z = (fix)get32(buf + p + 8);
         const int32_t baby = (int32_t)get32(buf + p + 16);
-        if (!position_ok(x, y, z) || buf[p + 12] >= A_KINDS || buf[p + 13] > REALM_EMBER || buf[p + 14] > 1 || buf[p + 15] > 1 ||
+        if (!position_ok(x, y, z) || buf[p + 12] > A_KINDS || buf[p + 13] > REALM_EMBER || buf[p + 14] > 1 || buf[p + 15] > 1 ||
             baby < 0 || baby > BABY_MS)
             return -1;
-        if (g) {
-            const int k = animals_put(&g->animals, buf[p + 12], x, y, z, 0);
+        if (g && buf[p + 12] != KIND_GONE) {
+            const int k = animals_put(&g->animals, buf[p + 12] - (buf[p + 12] > KIND_GONE), x, y, z, 0);
             if (k >= 0) {
                 Animal *a = &g->animals.a[k];
                 a->kept = 1, a->realm = buf[p + 13], a->baby_ms = baby, a->shorn_ms = buf[p + 14] ? SHORN_MS : 0, a->sits = buf[p + 15];

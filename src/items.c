@@ -531,7 +531,6 @@ const Recipe RECIPES[] = {
     WEAR(2, I_IRON),
     {B_RUNE_TABLE, 1, {I_CRYSTAL, B_SLATE, I_AMBER}, {2, 4, 1}, " C ABABBB"},
     WEAR(3, I_UMBRITE),
-    {I_HORN, 1, {B_BONE, I_UMBRITE, I_CRYSTAL}, {4, 2, 1}, "A A BCAAB"},
     /* to build with */
     {B_RUIN_BRICKS, 4, {B_CINDER}, {4}, 0},
     {I_FENCE, 3, {RG_ANY_PLANKS, I_STICK}, {4, 2}, "ABAABA   "},

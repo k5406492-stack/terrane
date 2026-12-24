@@ -808,7 +808,6 @@ static Prey prey_now(const Game *g)
 {
     const Player *p = &g->player;
     const Prey you = {.x = p->x, .y = p->y, .z = p->z, .eye = player_eye(p), .yaw = p->yaw, .in_water = p->in_water,
-                      .aloft = !p->on_ground && !p->in_water,
                       .prey = g->mode == MODE_SURVIVAL && !g->peaceful && !g->clock_off, .night = g->animals.night};
     return you;
 }
@@ -857,13 +856,7 @@ static void foe_leaves(Game *g, int kind, int item, int n, int plenty, int whole
         drops_item(&g->drops, I_STRING, 1 + (int)(rnd(g) % 2), x, y, z);
     else if (kind == F_GLOOMWING)
         drops_item(&g->drops, I_FEATHER, 1 + (int)(rnd(g) % 2), x, y, z);
-    drops_xp(&g->drops, kind == F_KING ? 900 : whole < 10 ? 1 : 5, x, y, z);
-    if (kind == F_KING) {
-        inv_take(g->inv, I_HORN, inv_count(g->inv, I_HORN) ? 1 : 0);
-        g->stir++;
-        game_note(g, "THE GLOAM KING IS NO MORE. THE HORN CRACKS");
-        g->note_ms = 5000;
-    }
+    drops_xp(&g->drops, whole < 10 ? 1 : 5, x, y, z);
 }
 
 /* One of them struck for so many points from (px, pz): its bar, and what it leaves. */
@@ -1856,24 +1849,10 @@ static int bow(Game *g, const Input *in, int press, int dt)
     return 0;
 }
 
-/* The deep horn: in the Hollow it calls the gloam king. */
+/* The deep horn, from an older game's bag: what it called is no more. */
 static void blow_horn(Game *g)
 {
-    if (g->mode != MODE_SURVIVAL || g->peaceful) {
-        game_note(g, "NOBODY ANSWERS WITHOUT SURVIVAL AND MONSTERS");
-    } else if (g->world.realm != REALM_HOLLOW) {
-        game_note(g, "IT ECHOES FAR BELOW. BLOW IT IN THE HOLLOW");
-    } else if (foes_king(&g->foes) >= 0) {
-        game_note(g, "THE GLOAM KING IS HERE ALREADY");
-    } else {
-        const Prey you = prey_now(g);
-        if (foes_call(&g->foes, &g->world, &you, &g->chips) < 0) {
-            game_note(g, "TOO NARROW HERE. FIND A WIDE CAVE");
-        } else {
-            game_note(g, "THE GLOAM KING! JUMP AS THE ARMS COME DOWN");
-            g->note_ms = 5000;
-        }
-    }
+    game_note(g, "IT ECHOES FAR BELOW. NOBODY ANSWERS");
     hand_do(&g->hand, HAND_PUT);
 }
 
@@ -2216,20 +2195,8 @@ static void draw_hud(Game *g, uint16_t *fb)
         draw_fill(fb, cx - 16, cy + 10, 32, 5, dark);
         draw_fill(fb, cx - 15, cy + 11, 30 * g->draw_ms / DRAW_MS, 3, g->draw_ms < DRAW_MS ? RGB(236, 236, 236) : RGB(128, 232, 60));
     }
-    /* the king of the Hollow, as long as it is here */
-    const int king = foes_king(&g->foes);
-    if (king >= 0) {
-        const int hp = g->foes.f[king].hp, of = foe_health(&g->foes.f[king]), w = 180, x = (SCREEN_W - w) / 2;
-        const char *s = foe_name(F_KING);
-        draw_text_shadow(fb, s, (SCREEN_W - draw_text_width(s, 1)) / 2, 6, 1, RGB(255, 170, 236), dark);
-        draw_fill(fb, x, 16, w, 7, dark);
-        draw_fill(fb, x + 1, 17, w - 2, 5, RGB(70, 36, 66));
-        draw_fill(fb, x + 1, 17, (w - 2) * (hp > 0 ? hp : 0) / of, 5, hp * 2 < of ? RGB(255, 70, 90) : RGB(226, 84, 200));
-        for (int k = 1; k < 6; k++)
-            draw_fill(fb, x + w * k / 6, 17, 1, 5, dark);
-    }
     /* the creature you are fighting: its name and what health it has left */
-    if (g->foe_ms > 0 && g->foe_of && king < 0) {
+    if (g->foe_ms > 0 && g->foe_of) {
         const char *s = foe_name(g->foe_kind);
         const int w = 60, x = (SCREEN_W - w) / 2, left = (w - 2) * (g->foe_hp > 0 ? g->foe_hp : 0) / g->foe_of;
         draw_text_shadow(fb, s, (SCREEN_W - draw_text_width(s, 1)) / 2, 8, 1, white, dark);
@@ -2449,7 +2416,7 @@ void game_picture_keys(const Game *g, int scale, uint32_t key[GAME_KEYS])
         seen[i] = animal_shows(g, &c, i);
     for (int i = 0; i < FOES_MAX; i++) {
         const Foe *f = &g->foes.f[i];
-        seen[ANIMALS_MAX + i] = f->alive && render_ball_seen(&c, f->x, f->y + f->rise + FIX_ONE, f->z, f->kind == F_KING || f->kind == F_DRIFTER ? FIX(4) : FIX(2));
+        seen[ANIMALS_MAX + i] = f->alive && render_ball_seen(&c, f->x, f->y + f->rise + FIX_ONE, f->z, f->kind == F_DRIFTER ? FIX(4) : FIX(2));
     }
     static RBox boxes[GAME_BOXES];
     const int nb = game_boxes(g, &c, outside, boxes);
@@ -2488,7 +2455,7 @@ void game_picture_keys(const Game *g, int scale, uint32_t key[GAME_KEYS])
     MIX(g->show_info), MIX(g->rift_ms), MIX(g->hurt_ms > 0 ? 1 + g->hurt_from : 0);
     MIX(g->player.chill_ms ? 1 + g->chill_by : 0), MIX(g->hud_off);
     MIX(g->foe_ms > 0 ? 1 + g->foe_kind + g->foe_hp * 16 : 0);
-    MIX(foes_king(&g->foes) >= 0 ? g->foes.f[foes_king(&g->foes)].hp : -1000), MIX(g->draw_ms);
+    MIX(g->draw_ms);
     MIX(g->break_at), MIX(g->break_done), MIX(g->break_need), MIX(outside ? (uint32_t)g->aim : hand_key(&g->hand));
     key[KEY_HUD] = h;
     /* the daylight, once the tables are all built for it (game_light_idle) */

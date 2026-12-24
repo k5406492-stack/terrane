@@ -112,7 +112,7 @@ static void add(Boxes *o, const Joint *j, int x, int y, int z, int hx, int hy, i
     b->yaw = j->yaw, b->tilt = j->tilt;
     b->r = c.r, b->g = c.g, b->b = c.b, b->glow = 0, b->group = 0;
     b->skin = (uint8_t)skin, b->front = (uint8_t)front;
-    b->tint = 0;
+    b->tint = 0, b->pic = 0;
     if (o->hurt)
         b->tint = 128, b->tr = 255, b->tg = b->tb = 0;
     else if (b->y < o->wet)

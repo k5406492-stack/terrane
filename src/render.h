@@ -89,12 +89,14 @@ void render_set_realm(int realm);
  * boxes with the same non-zero group are one animal, the first of them its body. tilt: turned
  * about its own x too (+ swings what is low forward). same: drawn straight after the box
  * before it, whatever its distance (you.c puts its own in order). */
+struct PicPart;
 typedef struct {
     fix x, y, z, hx, hy, hz;
     int yaw, tilt;
     uint8_t r, g, b, glow, group, same;
     uint8_t skin, front;         /* what covers it, and its forward face (skins.h; 0 nothing) */
     uint8_t tint, tr, tg, tb;    /* every colour of it mixed towards one, by tint / 256 */
+    const struct PicPart *pic;   /* a texture pack's picture on each side instead (textures.h), or 0 */
 } RBox;
 /* A small picture (16 x 16, 0xF81F see-through) that faces you, size blocks across, its middle at
  * (x, y, z): things on the ground. Drawn with the boxes, and like them only once. */

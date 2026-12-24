@@ -1,5 +1,5 @@
 """Make terrane_textures.tns, the texture pack file the game reads at its start, from a pack you
-have: a .zip or folder in the layout block games use (assets/*/textures/block, item), or a folder
+have: a .zip or folder in the layout block games use (assets/*/textures/block, item, entity), or a folder
 of 16 x 16 PNGs under this game's own names. Nothing is downloaded, and no pack comes with this
 game: whose pictures you use is up to you, and a file made from somebody's pack is for yourself,
 not for passing on.
@@ -11,14 +11,17 @@ not for passing on.
   py tools/make_textures.py --show F.tns PNG    a sheet of what is in such a file
 
 Copy the file beside terrane.tns; delete it there and the game has its own pictures again. Pictures
-the pack doesn't have stay the game's own. Creatures and the chest keep theirs always (they are
-built differently). Needs Pillow."""
+the pack doesn't have stay the game's own. Creatures get the pack's pictures and the shape those are
+made for (tools/pack_creatures.py), so a file with some needs a game newer than 2.0; --no-creatures
+leaves them out. The chest keeps its own always. Needs Pillow."""
 import io, os, re, struct, sys, zipfile
 from PIL import Image
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import pack_creatures
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 KEY = 0xF81F
-MAGIC = b"TERRANE PICS 1\n\0"
+MAGIC, MAGIC2 = b"TERRANE PICS 1\n\0", b"TERRANE PICS 2\n\0"
 BLOCK, SPRITE, ITEM = 0, 1, 2
 FOLDERS = {BLOCK: "blocks", SPRITE: "sprites", ITEM: "items"}
 GRASS, LEAF, PINE, BIRCH = (145, 189, 89), (119, 171, 47), (97, 153, 97), (128, 167, 85)
@@ -164,6 +167,16 @@ class Pack:
             im = flat
         return im
 
+    def creature(self, name):
+        """textures/entity/<name>.png, whole."""
+        for f in self.files:
+            if f.endswith("/textures/entity/" + name + ".png") or f == "textures/entity/" + name + ".png":
+                im = Image.open(io.BytesIO(self.files[f]()))
+                if im.width > 4096 or im.height > 4096:
+                    raise ValueError("too big")
+                return im.convert("RGBA")
+        return None
+
     def own(self, kind, name):
         return self.files.get(FOLDERS[kind] + "/" + name.lower() + ".png") and self.open(FOLDERS[kind] + "/" + name.lower() + ".png")
 
@@ -181,8 +194,9 @@ def dots(im):
 
 
 def grey(im):
+    """Most of it is (jungle leaves have fruit between them)."""
     px = [p for p in dots(im) if p[3] > 127]
-    return bool(px) and sum(max(p[:3]) - min(p[:3]) for p in px) / len(px) < 12
+    return bool(px) and sum(max(p[:3]) - min(p[:3]) < 12 for p in px) * 2 > len(px)
 
 
 def tinted(im, c):
@@ -233,12 +247,14 @@ def make(pack):
     return out
 
 
-def as_file(pics):
+def as_file(pics, creatures=None):
     body = b"".join(struct.pack("<B31s256H", kind, name.encode("ascii"), *v) for kind, name, v in pics)
+    if creatures:
+        body += pack_creatures.as_part(creatures)
     h = 2166136261
     for c in body:
         h = (h ^ c) * 16777619 & 0xFFFFFFFF
-    return MAGIC + struct.pack("<II", len(pics), h) + body
+    return (MAGIC2 if creatures else MAGIC) + struct.pack("<II", len(pics), h) + body
 
 
 def read(data):
@@ -264,14 +280,15 @@ def main():
         sheet.save(a[2])
     elif a and not a[0].startswith("-"):
         to = a[a.index("--out") + 1] if "--out" in a else os.path.join(HERE, "build", "terrane_textures.tns")
-        pics = make(Pack(a[0]))
-        if not pics:
+        pack = Pack(a[0])
+        pics, creatures = make(pack), {} if "--no-creatures" in a else pack_creatures.Shapes(pack.creature).out
+        if not pics and not creatures:
             sys.exit("no picture in there that the game knows")
         with open(to, "wb") as f:
-            f.write(as_file(pics))
+            f.write(as_file(pics, creatures))
         count = [sum(p[0] == k for p in pics) for k in range(3)]
         print(f"{to}: {count[0]} blocks', {count[1]} plants' and small things', {count[2]} items' pictures "
-              f"of {len(ours())}; the rest stay the game's own")
+              f"of {len(ours())}, {len({n.split('/')[0] for n in creatures})} creatures; the rest stay the game's own")
     else:
         sys.exit(__doc__)
 

@@ -5,6 +5,7 @@
 #include <string.h>
 #include <math.h>
 #include <stdint.h>
+#include "../src/creatures.h"
 #include "../src/draw.h"
 #include "../src/game.h"
 #include "../src/still.h"
@@ -940,7 +941,7 @@ static void test_motion(void)
         if (kind == A_SQUID || kind == A_BAT)
             continue;                   /* (test_new_beasts) */
         const fix most_a_frame = kind == A_WOLF || kind == A_CAT ? FIX_FRAC(24, 100) : FIX_FRAC(22, 100);
-        w->realm = kind == A_GLOWMITE ? REALM_HOLLOW : REALM_SURFACE;
+        w->realm = REALM_SURFACE;
         Animals *z = &mg.animals;
         animals_reset(z, 11 + (uint32_t)kind);
         animals_put(z, kind, FIX(px) + FIX_ONE / 2, FIX(y0), FIX(pz + 7) + FIX_ONE / 2, 0);
@@ -986,7 +987,7 @@ static void test_motion(void)
         for (int i = 0; i < n; i++) {
             low = a0[i].y - a0[i].hy < low ? a0[i].y - a0[i].hy : low;
             high = a0[i].y + a0[i].hy > high ? a0[i].y + a0[i].hy : high;
-            odd += a0[i].skin >= SKINS || a0[i].front >= SKINS, tilted += a0[i].tilt != 0;
+            odd += a0[i].skin >= SKINS || a0[i].front >= SKINS, tilted += a0[i].tilt != (a0[i].pic->tilt & ANGLE_MASK);
         }
         fix hit = 0;            /* the highest a level look from in front still meets it */
         fix at;
@@ -1853,9 +1854,10 @@ static void test_survival(Game *g)
             recipes_ok &= !RECIPES[r].need[k] || item_valid(RECIPES[r].need[k]) ||
                           RECIPES[r].need[k] >= RG_ANY_LOG;
     }
-    /* what else there is: out of the furnace, from creatures, from the hoe, from the last one */
+    /* what else there is: out of the furnace, from creatures, from the hoe; the horn and the crown from
+     * bags older than 2026-12-24 */
     static const uint8_t ELSE[] = {I_BEEF, I_PORK, I_MUTTON, I_CHICKEN, I_LEATHER, I_FEATHER, I_STRING, I_SEEDS,
-                                   I_BERRIES, I_CROWN, I_POWDER, I_SLIMEBALL, I_BONES, I_EMBER_ROD,
+                                   I_BERRIES, I_CROWN, I_HORN, I_POWDER, I_SLIMEBALL, I_BONES, I_EMBER_ROD,
                                    I_WATER_BUCKET, I_LAVA_BUCKET, I_MILK_BUCKET};
     for (int i = 0; i < (int)sizeof ELSE; i++)
         had[ELSE[i]] = 1;
@@ -3268,8 +3270,8 @@ static void foes_one_by_one(int from, int to)
 }
 
 static void test_foes_a(void) { foes_one_by_one(0, F_KINDS / 2); }
-static void test_foes_b(void) { foes_one_by_one(F_KINDS / 2, F_KING); }
-static void test_foes_c(void) { foes_one_by_one(F_KING + 1, F_KINDS); }
+static void test_foes_b(void) { foes_one_by_one(F_KINDS / 2, F_CINDER); }
+static void test_foes_c(void) { foes_one_by_one(F_CINDER, F_KINDS); }
 
 static void test_foes(void)
 {
@@ -5195,8 +5197,8 @@ static void test_weather(void)
     game_free(&g);
 }
 
-/* The bow, the gloam king, and the runes. */
-static void test_bow_and_king(void)
+/* The bow and the runes. */
+static void test_bow_and_runes(void)
 {
     static Game g;
     static uint16_t fb[SCREEN_W * SCREEN_H];
@@ -5260,87 +5262,16 @@ static void test_bow_and_king(void)
     calm(&g, none, 100);
     CHECK(!arrows_count(&g.arrows), "all down again");
 
-    /* ---- the king ---- */
+    /* ---- the horn and the crown: from an older bag; the one calls nobody, the other is worn, and lasts ---- */
     foe_yard(&g, B_GRASS, 0), drops_reset(&g.drops, 1);
     hold(&g, I_HORN, 1);
-    calm(&g, use, 1), calm(&g, none, 1);
-    CHECK(foes_king(z) < 0 && g.inv[0].count == 1, "on the surface nobody comes: %s", g.note);
     w->realm = REALM_HOLLOW;                /* (the yard will do for it) */
     calm(&g, use, 1), calm(&g, none, 1);
-    const int k = foes_king(z);
-    CHECK(k >= 0 && g.inv[0].count == 1, "in the Hollow it does: %s", g.note);
-    const int hp = z->f[k].hp;
-    CHECK(size_diff(FLOOR(z->f[k].x), FLOOR(px)) < 11 && !foe_stuck(w, &z->f[k]), "some way off");
-    calm(&g, use, 1), calm(&g, none, 1);
-    CHECK(foes_count(z) == 1, "only one");
-    game_draw(&g, fb, 1);
-    CHECK(render_boxes_drawn >= 12, "it is drawn (%d boxes)", render_boxes_drawn);
-    /* two minutes: all it can do, and what it costs who stands still and who jumps in time */
-    int did[4] = {0}, stuck = 0, others = 0, lost[2] = {0};
-    for (int jump = 0; jump < 2; jump++)
-        for (int f = 0, was = M_ROAM; f < 1800; f++) {
-            const Foe *q = &z->f[k];
-            Input in = none;
-            /* up just before the arms come down */
-            in.jump = jump && q->mood == M_WIND && q->act == 1 && q->ms < 200;
-            const int had = g.health;
-            z->spawn_ms = -100000;
-            game_update(&g, &in, 40);
-            if (g.health < had && g.foes.blow.by == F_KING && was == M_WIND && q->act == 1)
-                lost[jump] += had - g.health;
-            if (was != M_WIND && q->mood == M_WIND)
-                did[q->act]++;
-            was = q->mood;
-            stuck += foe_stuck(w, q);
-            others = foes_count(z) > others ? foes_count(z) : others;
-            if (!(f % 50))
-                player_place(&g.player, w, px, py, pz);
-            for (int i = 0; !(f % 700) && i < FOES_MAX; i++)       /* (its helpers fall now and then) */
-                if (i != k)
-                    z->f[i].alive = 0;
-            g.health = HEALTH_MAX, g.food = FOOD_MAX, g.knocked_out = 0;
-        }
-    CHECK(did[1] > 10 && did[2] > 4 && did[3] >= 2, "it slams %d times, throws %d, calls %d", did[1], did[2], did[3]);
-    CHECK(others >= 2 && others <= FOES_MAX, "%d at once", others);
-    CHECK(!stuck, "never in a block (%d)", stuck);
-    CHECK(lost[0] > 40 && lost[1] < lost[0] / 4, "the slams cost %d points standing, %d jumping", lost[0], lost[1]);
-    /* it can be beaten; half way it is angry; what it leaves */
-    int blows = 0;
-    for (int i = 0; i < FOES_MAX; i++)
-        if (i != k)
-            z->f[i].alive = 0;
-    foes_put(z, F_KNIGHT, px, py, pz - FIX(6), 0);
-    memset(g.worn, 0, sizeof g.worn);
-    hold(&g, I_HORN, 1);
-    g.xp = 0;
-    while (foes_king(z) >= 0 && blows < 200) {
-        arrows_shoot(&g.arrows, z->f[k].x, z->f[k].y + FIX(2), z->f[k].z - FIX(2), 0, 0, 256, 9, 3), blows++;
-        g.health = HEALTH_MAX;
-        for (int f = 0; f < 3; f++)
-            z->spawn_ms = -100000, game_update(&g, &none, 40);
-        g.health = HEALTH_MAX, g.knocked_out = 0;
-    }
-    CHECK(blows == (hp + 8) / 9, "beaten by %d arrows", blows);
-    calm(&g, none, 20);
-    CHECK(!foes_count(z) && had_of(&g, I_CROWN) == 1 && had_of(&g, I_HORN) == 0, "all of them are gone, the crown is there, the horn isn't");
-    int xp = g.xp;
-    for (int i = 0; i < DROPS_MAX; i++)
-        xp += g.drops.d[i].alive ? g.drops.d[i].xp : 0;
-    CHECK(xp >= 800, "%d points of experience", xp);
-    /* the crown is worn, and lasts */
+    CHECK(!foes_count(z) && g.inv[0].count == 1, "nobody comes: %s", g.note);
+    w->realm = REALM_SURFACE;
     hold(&g, I_CROWN, 1);
     calm(&g, none, 1), calm(&g, use, 1), calm(&g, none, 1);
     CHECK(g.worn[0].item == I_CROWN && item_armour(I_CROWN) == 4 && !item_life(I_CROWN), "you wear it");
-    /* too narrow for it */
-    foe_yard(&g, B_GRASS, 0);
-    for (int dx = -12; dx <= 12; dx++)
-        for (int dz = -12; dz <= 12; dz++)
-            world_set(w, FLOOR(px) + dx, FLOOR(py) + 3, FLOOR(pz) + dz, B_STONE);
-    hold(&g, I_HORN, 1);
-    calm(&g, use, 1), calm(&g, none, 1);
-    CHECK(foes_king(z) < 0 && g.inv[0].count, "under a low roof it can't come: %s", g.note);
-    w->realm = REALM_SURFACE;
-    render_set_realm(REALM_SURFACE);
 
     /* ---- runes ---- */
     foe_yard(&g, B_GRASS, 0);
@@ -5839,6 +5770,135 @@ static void test_texture_pack(void)
     memcpy(TEX_PIXELS, tex, sizeof tex), memcpy(SPRITE_PIXELS, spr, sizeof spr), memcpy(ICON_PIXELS, icon, sizeof icon);
 }
 
+static uint32_t pack_sum(const uint8_t *p, long n)
+{
+    uint32_t h = 2166136261u;
+    for (long i = 0; i < n; i++)
+        h = (h ^ p[i]) * 16777619u;
+    return h;
+}
+static void pack32(uint8_t *p, uint32_t v) { p[0] = (uint8_t)v, p[1] = (uint8_t)(v >> 8), p[2] = (uint8_t)(v >> 16), p[3] = (uint8_t)(v >> 24); }
+
+/* A pack's creatures (textures.h): their boxes, pictures and holes; a file that is wrong anywhere
+ * is left alone, and one that only looks right never reaches past its own bytes. */
+static void test_pack_creatures(void)
+{
+    enum { FACES = 3, MODELS = 5, PARTS = 3, DOTS = 3 * (2 * 4 + 4), LEN = PICS_HEAD + 16 + FACES * FACE_BYTES + MODELS * MODEL_BYTES + PARTS * PART_BYTES + DOTS };
+    static uint8_t file[LEN], bent[LEN];
+    memcpy(file, "TERRANE PICS 2\n", 16);
+    uint8_t *p = file + PICS_HEAD;
+    pack32(p, FACES), pack32(p + 4, MODELS), pack32(p + 8, PARTS), pack32(p + 12, DOTS), p += 16;
+    for (int i = 0; i < FACES; i++, p += FACE_BYTES) {          /* red with green on its right; blue; with a hole */
+        p[0] = 2, p[1] = 1 + (i == 2), p[2] = 1, p[3] = 1, p[4] = 4, p[5] = i == 2, p[6] = 0x1F;
+        pack32(p + 8, (uint32_t)i * 12);
+    }
+    static const char *const NAME[MODELS] = {"COW", "ZOMBIE", "WOLF/1", "NOBODY", "COW/99"};
+    for (int i = 0; i < MODELS; i++, p += MODEL_BYTES)
+        strcpy((char *)p, NAME[i]), p[32] = i == 1 ? 2 : 1, p[33] = 12, p[34] = 22, p[35] = (uint8_t)-3, pack32(p + 36, i == 1 ? 1 : 0);
+    for (int i = 0; i < PARTS; i++, p += PART_BYTES) {
+        p[2] = 0, p[3] = 1;                                         /* 256 up: a block over the feet */
+        p[6] = p[8] = p[10] = 128, p[14] = 0, p[15] = i == 2 ? 2 : 0;
+        for (int k = 0; k < 6; k++)
+            p[16 + 2 * k] = (uint8_t)(i == 2 ? 2 : k == 5 ? 0 : 1);
+        if (i == 2)
+            p[16] = p[17] = 0xFF;
+    }
+    for (int i = 0; i < FACES; i++, p += 12) {
+        static const uint16_t C[3][4] = {{0xF800, 0x07E0, 0, 0}, {0x001F, 0x001F, 0, 0}, {0, 0xFFE0, 0, 0}};
+        for (int k = 0; k < 4; k++)
+            p[2 * k] = (uint8_t)C[i][k], p[2 * k + 1] = (uint8_t)(C[i][k] >> 8);
+        p[8] = 0, p[9] = 1, p[10] = i == 2 ? 1 : 0, p[11] = i == 2 ? 0 : 1;
+    }
+    pack32(file + 20, pack_sum(file + PICS_HEAD, LEN - PICS_HEAD));
+
+    /* the game's own: everybody has a shape, joined up and within the room there is */
+    for (int k = 0; k < A_KINDS + F_KINDS; k++)
+        for (int look = 0; look < PIC_LOOKS; look++) {
+            const PicModel *o = k < A_KINDS ? pic_animal(k, look) : pic_foe(k - A_KINDS, look);
+            int odd = !o || o->n < 1 || o->n > PIC_BOXES, shown = 0;
+            for (int i = 0; !odd && i < o->n; i++)
+                for (int s = 0; s < 6; s++) {
+                    const int q = o->p[i].face[s];
+                    odd |= q != PIC_NONE && (q >= OWN_FACE_COUNT || OWN_FACES[q].n > PIC_COLOURS), shown += q != PIC_NONE;
+                }
+            CHECK(!odd && shown >= 5, "%s has a shape of its own (look %d)", k < A_KINDS ? animal_name(k) : foe_name(k - A_KINDS), look);
+        }
+    const PicModel *const cow = pic_animal(A_COW, 0), *const wolf = pic_animal(A_WOLF, 0), *const pig = pic_animal(A_PIG, 0);
+    int bad = 0;
+    for (long at = 0; at < LEN; at++) {
+        file[at] ^= 4;
+        bad += textures_load(file, LEN) >= 0;
+        file[at] ^= 4;
+        bad += textures_load(file, at) >= 0;
+    }
+    CHECK(!bad && pic_animal(A_COW, 0) == cow, "a spoilt one is left alone (%d taken)", bad);
+    CHECK(textures_load(file, LEN) == 3, "three of the five names are somebody's");
+    const PicModel *m = pic_animal(A_COW, 0), *f = pic_foe(F_ZOMBIE, 0);
+    CHECK(m != cow && m->n == 1 && m->hip == 12 && m->shoulder == 22 && m->neck == -3 && f->n == 2, "their boxes and joints");
+    CHECK(pic_animal(A_COW, 7) == m && pic_animal(A_WOLF, 1) != pic_animal(A_WOLF, 0) && pic_animal(A_WOLF, 0) == wolf && pic_animal(A_PIG, 0) == pig,
+          "looks, and the game's own for the others");
+
+    /* on the screen: the front with its two colours, the back in blue; through holes to what is behind */
+    static Game g;
+    static uint16_t fb[SCREEN_W * SCREEN_H];
+    CHECK(!game_init(&g, 5, MODE_CREATIVE), "world");
+    g.hud_off = 1;
+    const fix x = FIX(8) + FIX_ONE / 2, y = FIX(50), z = FIX(8) + FIX_ONE / 2;
+    for (int i = -8; i <= 8; i++)
+        for (int k = -8; k <= 8; k++)
+            for (int h = 0; h < 8; h++)
+                world_set(&g.world, 8 + i, 49 + h, 8 + k, h ? B_AIR : B_STONE);
+    static RBox bx[FOES_BOXES + ANIMALS_MAX * ANIMAL_BOXES];
+    int seen[3][4];
+    for (int turn = 0; turn < 3; turn++) {
+        animals_reset(&g.animals, 1), foes_reset(&g.foes, 1);
+        int n;
+        if (turn < 2)
+            animals_put(&g.animals, A_COW, x, y, z, turn ? 0 : DEG(180)), n = animals_boxes(&g.animals, bx, ANIMALS_MAX * ANIMAL_BOXES);
+        else
+            foes_put(&g.foes, F_ZOMBIE, x, y, z, DEG(180)), n = foes_boxes(&g.foes, 1, bx, FOES_BOXES), bx[0].y -= FIX(20);
+        CHECK(n == (turn < 2 ? 1 : 2) && bx[n - 1].pic && bx[n - 1].y == y + FIX_ONE && bx[n - 1].hx == FIX_ONE / 2, "boxes from the pack (%d)", n);
+        const Camera c = {.x = x, .y = y + FIX_ONE, .z = z - FIX(3), .yaw = 0};
+        render_set_boxes(bx, n), render_world(fb, &g.world, &c, 1, -1), render_set_boxes(0, 0);
+        memset(seen[turn], 0, sizeof seen[turn]);
+        for (int row = 80; row < 160; row++)
+            for (int col = 120; col < 200; col++) {
+                const uint16_t v = fb[row * SCREEN_W + col];
+                const int r = v >> 11, gr = v >> 6 & 31, b = v & 31;
+                seen[turn][0] += r > 8 && gr < 4 && b < 4, seen[turn][1] += gr > 8 && r < 4 && b < 4, seen[turn][2] += b > 8 && r < 4 && gr < 4,
+                seen[turn][3] += r > 8 && gr > 8 && b < 4;
+            }
+    }
+    CHECK(seen[0][0] > 1500 && seen[0][1] > 1500 && !seen[0][2], "its face, half and half (%d %d %d)", seen[0][0], seen[0][1], seen[0][2]);
+    CHECK(!seen[1][0] && !seen[1][1] && seen[1][2] > 3000, "its back (%d %d %d)", seen[1][0], seen[1][1], seen[1][2]);
+    CHECK(seen[2][3] > 2500 && seen[2][3] < 6200, "holes, and the far side's inside through them (%d)", seen[2][3]);
+
+    /* any bytes at all, with a right check number: refused, or drawn within bounds */
+    uint32_t rnd = 12345;
+    int took = 0;
+    for (int go = 0; go < 4000; go++) {
+        memcpy(bent, file, LEN);
+        for (int k = 0; k < 1 + go % 3; k++)
+            rnd = rnd * 1664525u + 1013904223u, bent[PICS_HEAD + (rnd >> 8) % (LEN - PICS_HEAD)] = (uint8_t)(rnd >> 24);
+        pack32(bent + 20, pack_sum(bent + PICS_HEAD, LEN - PICS_HEAD));
+        if (textures_load(bent, LEN) < 0)
+            continue;
+        took++;
+        animals_reset(&g.animals, 1), foes_reset(&g.foes, 1);
+        animals_put(&g.animals, A_COW, x, y, z, DEG(go)), foes_put(&g.foes, F_ZOMBIE, x, y, z + FIX(2), DEG(go));
+        int n = animals_boxes(&g.animals, bx, ANIMALS_MAX * ANIMAL_BOXES);
+        n += foes_boxes(&g.foes, 99, bx + n, FOES_BOXES);
+        if (go % 16 == 0) {
+            const Camera c = {.x = x, .y = y + FIX_ONE, .z = z - FIX(2), .yaw = 0};
+            render_set_boxes(bx, n), render_world(fb, &g.world, &c, 2, -1), render_set_boxes(0, 0);
+        }
+    }
+    CHECK(took > 500, "some of them were taken (%d)", took);
+    textures_drop_models();
+    CHECK(pic_animal(A_COW, 0) == cow, "and gone again");
+    game_free(&g);
+}
+
 /* The rich land (2.0): its biomes' own ground, trees and plants, ore and lava; and none of it in
  * the lands from before. */
 static void test_rich_land(void)
@@ -6064,17 +6124,6 @@ static void test_new_beasts(void)
     Animals *const z = &g.animals;
     const Input none = {0};
     foe_yard(&g, B_GRASS, 0);
-    /* nobody's face is on it more than once: a map covers a sixteenth of a block a texel, 16 of
-     * them, unless it is made to cover the whole side */
-    for (int k = 0; k < A_KINDS + F_KINDS; k++) {
-        static RBox bx[FOES_BOXES + ANIMALS_MAX * ANIMAL_BOXES];
-        animals_reset(z, 1), foes_reset(&g.foes, 1);
-        k < A_KINDS ? animals_put(z, k, g.player.x, g.player.y, g.player.z, 0) : foes_put(&g.foes, k - A_KINDS, g.player.x, g.player.y, g.player.z, 0);
-        const int n = k < A_KINDS ? animals_boxes(z, bx, ANIMALS_MAX * ANIMAL_BOXES) : foes_boxes(&g.foes, 1, bx, FOES_BOXES);
-        for (int i = 0; i < n; i++)
-            CHECK(!bx[i].front || skin_of(bx[i].front)->w || (bx[i].hx <= FIX_ONE / 2 && bx[i].hy <= FIX_ONE / 2),
-                  "%s has one face", k < A_KINDS ? animal_name(k) : foe_name(k - A_KINDS));
-    }
     animals_reset(z, 1), foes_reset(&g.foes, 1);
     /* a wolf: a few bones, then it is yours, sits and comes along */
     int bones = 0, got = 0, i = animals_put(z, A_WOLF, g.player.x, g.player.y, g.player.z + FIX(2), 0);
@@ -6091,6 +6140,29 @@ static void test_new_beasts(void)
     CHECK(len <= (long)sizeof buf && game_load(&b, buf, len) == 0 && animals_kept(&b.animals) == 1 && b.animals.a[0].sits == 1 &&
           b.animals.a[0].kind == A_WOLF, "saved, sitting");
     game_free(&b);
+    /* the kinds' numbers in the file are those of before 2026-12-24 (a wolf 8); the one that is no
+     * more, 2, is left out, and the rest of the save is as it was */
+    long at = -1;
+    for (long k = 24; k + 20 <= len; k++) {
+        const uint32_t v[2] = {(uint32_t)z->a[i].x, (uint32_t)z->a[i].z};
+        int same = 1;
+        for (int q = 0; q < 4; q++)
+            same &= buf[k + q] == (uint8_t)(v[0] >> 8 * q) && buf[k + 8 + q] == (uint8_t)(v[1] >> 8 * q);
+        at = same && buf[k + 15] == 1 ? k : at;
+    }
+    CHECK(at > 0 && buf[at + 12] == 8, "a wolf is number 8 in the file (%d)", at > 0 ? buf[at + 12] : -1);
+    for (int kind = 0; at > 0 && kind <= A_KINDS + 1; kind++) {
+        buf[at + 12] = (uint8_t)kind;
+        uint32_t h = 2166136261u;
+        for (long k = 0; k < len; k++)
+            h = k < 16 || k >= 24 ? (h ^ buf[k]) * 16777619u : h;
+        pack32(buf + 20, h);
+        const int bad = game_load(&b, buf, len);
+        CHECK(kind > A_KINDS ? bad : !bad && b.world.seed == g.world.seed && animals_kept(&b.animals) == (kind != 2) &&
+              (kind == 2 || b.animals.a[0].kind == kind - (kind > 2)), "an old save with number %d in it", kind);
+        if (!bad)
+            game_free(&b);
+    }
     CHECK(animals_tell(z, i) == 0, "up again");
     calm(&g, none, 120);
     CHECK(abs(FLOOR(z->a[i].x - g.player.x)) <= 4 && abs(FLOOR(z->a[i].z - g.player.z)) <= 4, "it comes to you (%d %d)",
@@ -6286,7 +6358,7 @@ static void (*const GROUPS[])(void) = {group_shared, group_places, test_animals,
                                        test_standing_still, test_save, test_motion, test_outside,
                                        test_sharp_table, test_chests, test_villages, test_dusk, test_foes, test_foes_come,
                                        test_foes_a, test_foes_b, test_kept_animals, test_survival_more,
-                                       test_weather, test_bow_and_king, test_steps_and_flying, test_sparks, test_texture_pack, test_rich_land, test_ember, test_foes_c, test_new_beasts, test_trading};
+                                       test_weather, test_bow_and_runes, test_steps_and_flying, test_sparks, test_texture_pack, test_pack_creatures, test_rich_land, test_ember, test_foes_c, test_new_beasts, test_trading};
 #define NGROUPS ((int)(sizeof GROUPS / sizeof *GROUPS))
 
 /* test_engine: everything; test_engine <n>: group n alone ("groups": how many there are) */

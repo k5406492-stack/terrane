@@ -153,7 +153,7 @@ int chips_boxes(const Chips *z, RBox *out, int max)
             b->hx = b->hy = b->hz = b->hx * c->ms / c->shrink;
             b->yaw = (gone * (i & 1 ? 5 : -5)) & ANGLE_MASK, b->tilt = (gone * (i & 4 ? 6 : -6)) & ANGLE_MASK;
         }
-        b->r = c->r, b->g = c->g, b->b = c->b, b->glow = 0, b->group = 0, b->skin = b->front = 0, b->tint = 0;
+        b->r = c->r, b->g = c->g, b->b = c->b, b->glow = 0, b->group = 0, b->skin = b->front = 0, b->tint = 0, b->pic = 0;
     }
     return n;
 }

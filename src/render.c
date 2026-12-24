@@ -2,6 +2,7 @@
 
 #include "render.h"
 #include "skins.h"
+#include "textures.h"
 #include "sprites.h"
 #include "assets.h"
 #include "draw.h"
@@ -2923,9 +2924,10 @@ static void fill_quad(uint16_t *fb, const int *x, const int *y, uint16_t c)
 
 /* The same with a skin's map on it: (u[i], v[i]) in its texels (16.16) at the corners, straight
  * across between them (these are small and never far from flat on the screen). */
-static void fill_skin(uint16_t *fb, const int *x, const int *y, const int *u, const int *v,
-                      const uint8_t *px, const uint16_t col[8])
+static inline __attribute__((always_inline)) void fill_map(uint16_t *fb, const int *x, const int *y, const int *u, const int *v,
+                                                           const uint8_t *px, const uint16_t *col, int su, int sv, int holes)
 {
+    const uint32_t um = (1u << su) - 1, vm = ((1u << sv) - 1) << su;
     int y0 = y[0], y1 = y[0];
     for (int i = 1; i < 4; i++)
         y0 = y[i] < y0 ? y[i] : y0, y1 = y[i] > y1 ? y[i] : y1;
@@ -2967,9 +2969,26 @@ static void fill_skin(uint16_t *fb, const int *x, const int *y, const int *u, co
             uf += (int32_t)((int64_t)du * -from), vf += (int32_t)((int64_t)dv * -from), from = 0;
         const int to = hi[r].x >= SCREEN_W ? SCREEN_W - 1 : hi[r].x;
         uint16_t *p = fb + r * SCREEN_W + from, *const e = fb + r * SCREEN_W + to;
-        for (; p <= e; p++, uf += du, vf += dv)
-            *p = col[px[((vf >> 12) & 0xF0) | ((uf >> 16) & 15)]];
+        for (; p <= e; p++, uf += du, vf += dv) {
+            const int i = px[((uint32_t)(vf >> (16 - su)) & vm) | ((uint32_t)(uf >> 16) & um)];
+            if (!holes || i)
+                *p = col[i];
+        }
     }
+}
+static __attribute__((noinline)) void fill_skin(uint16_t *fb, const int *x, const int *y, const int *u, const int *v,
+                                                const uint8_t *px, const uint16_t col[8])
+{
+    fill_map(fb, x, y, u, v, px, col, 4, 4, 0);
+}
+/* a texture pack's: of any size, and it may have holes */
+static __attribute__((noinline)) void fill_pic(uint16_t *fb, const int *x, const int *y, const int *u, const int *v,
+                                               const PicFace *f, const uint16_t *col)
+{
+    if (f->holes)
+        fill_map(fb, x, y, u, v, f->px, col, f->su, f->sv, 1);
+    else
+        fill_map(fb, x, y, u, v, f->px, col, f->su, f->sv, 0);
 }
 
 /* x / d for d of at least 1/10 (16.16), by one 32-bit reciprocal rather than a 64-bit
@@ -3021,6 +3040,49 @@ static uint16_t box_colour(const BoxScene *s, const int c[3], int shade, int f, 
     return RGB(o[0], o[1], o[2]);
 }
 
+/* A side of a box with a texture pack's picture on it (textures.h): its own few colours, lit; far
+ * off they close in on their mean, as a skin's do. */
+#define PIC_FAR 12
+__attribute__((noinline)) static void draw_pic(uint16_t *fb, const BoxScene *s, const RBox *b, const PicFace *pf, int k,
+                                               const int *qx, const int *qy, int shade, int f, fix dist)
+{
+    const int to[3] = {b->tr, b->tg, b->tb};
+    const int near = 256 - (int)((dist - FIX(PIC_FAR)) >> 8) / (PIC_FAR * 3 / 4);
+#define PARTS(c) {((c) >> 11) * 263 >> 5, ((c) >> 5 & 63) * 259 >> 6, ((c) & 31) * 263 >> 5}
+    int mean[3] = PARTS(pf->mean);
+    for (int q = 0; q < 3; q++)
+        mean[q] += (to[q] - mean[q]) * b->tint >> 8;
+    uint16_t pal[PIC_COLOURS];
+    if (near <= 0) {
+        const uint16_t one = box_colour(s, mean, shade, f, b->glow);
+        if (!pf->holes) {
+            fill_quad(fb, qx, qy, one);
+            return;
+        }
+        for (int i = 0; i < pf->n; i++)
+            pal[i] = one;
+    } else
+        for (int i = pf->holes; i < pf->n; i++) {
+            int c[3] = PARTS(pf->pal[i]);
+            if (b->tint)
+                for (int q = 0; q < 3; q++)
+                    c[q] += (to[q] - c[q]) * b->tint >> 8;
+            if (near < 256)
+                for (int q = 0; q < 3; q++)
+                    c[q] = mean[q] + (c[q] - mean[q]) * near / 256;
+            pal[i] = box_colour(s, c, shade, f, b->glow);
+        }
+#undef PARTS
+    static const uint8_t FACE[6][4] = {{0, 2, 6, 4}, {1, 5, 7, 3}, {0, 4, 5, 1}, {2, 3, 7, 6}, {0, 1, 3, 2}, {4, 6, 7, 5}};
+    int u[4], v[4];
+    for (int i = 0; i < 4; i++) {
+        const int at = FACE[k][i];
+        u[i] = at & (k < 2 ? 4 : 1) ? FIX(pf->w) - 1 : 0;
+        v[i] = k >> 1 == 1 ? (at & 4 ? FIX(pf->h) - 1 : 0) : at & 2 ? 0 : FIX(pf->h) - 1;
+    }
+    fill_pic(fb, qx, qy, u, v, pf, pal);
+}
+
 /* draw a box; look: whether to look along its own line first (else it is known clear) */
 static void draw_box(uint16_t *fb, const World *w, const BoxScene *s, const RBox *b, int look)
 {
@@ -3062,13 +3124,16 @@ static void draw_box(uint16_t *fb, const World *w, const BoxScene *s, const RBox
     /* faces: 0 -x 1 +x 2 -y 3 +y 4 -z 5 +z; corners by bits (x, y, z) */
     static const uint8_t FACE[6][4] = {{0, 2, 6, 4}, {1, 5, 7, 3}, {0, 4, 5, 1},
                                        {2, 3, 7, 6}, {0, 1, 3, 2}, {4, 6, 7, 5}};
-    for (int k = 0; k < 6; k++) {
+    /* one with holes shows its far sides' insides through them: those first */
+    const int through = b->pic && b->pic->flags & 2;
+    for (int turn = through ? -6 : 0; turn < 6; turn++) {
+        const int k = turn < 0 ? turn + 6 : turn;
         const int axis = k >> 1, sign = k & 1 ? 1 : -1;
         /* outward normal . (eye - face middle) > 0: facing the eye */
         const fix *n = ax[axis == 0 ? 0 : axis == 1 ? 1 : 2];
         const fix mx = b->x + sign * n[0] - s->ex, my = b->y + sign * n[1] - s->ey,
                   mz = b->z + sign * n[2] - s->ez;
-        if ((int64_t)sign * ((int64_t)n[0] * -mx + (int64_t)n[1] * -my + (int64_t)n[2] * -mz) <= 0)
+        if (((int64_t)sign * ((int64_t)n[0] * -mx + (int64_t)n[1] * -my + (int64_t)n[2] * -mz) <= 0) != (turn < 0))
             continue;
         int shade;
         if (axis == 1 && !b->tilt)
@@ -3084,6 +3149,11 @@ static void draw_box(uint16_t *fb, const World *w, const BoxScene *s, const RBox
         int qx[4], qy[4];
         for (int i = 0; i < 4; i++)
             qx[i] = px[FACE[k][i]], qy[i] = py[FACE[k][i]];
+        if (b->pic) {
+            if (b->pic->face[k] != PIC_NONE)
+                draw_pic(fb, s, b, &pic_faces[b->pic->face[k]], k, qx, qy, shade, f, dist);
+            continue;
+        }
         const Skin *sk = skin_of(k == 5 && b->front ? b->front : b->skin);
         int col[3] = {b->r, b->g, b->b};
         const int to[3] = {b->tr, b->tg, b->tb};
@@ -3757,9 +3827,16 @@ static int draw_side(uint16_t *fb, const Sight *g, const Side *o)
     /* Nearly the same distance all over (a quarter more at most, less where its texels are
      * big): then the picture lies on it evenly, wrong by half a texel at most, and its slopes
      * are worked out once. */
-    int xl = SCREEN_W, xr = 0, even = 0;
-    for (int y = y0; y < y1; y++)
-        xl = from[y] < xl ? from[y] : xl, xr = to[y] > xr ? to[y] : xr;
+    /* (over all of it on the screen, whatever part is drawn now: drawn again in part, it is the
+     * same picture to the dot) */
+    int even = 0;
+    fix least_x = p[0].x, most_x = p[0].x, least_y = p[0].y, most_y = p[0].y;
+    for (int i = 1; i < n; i++) {
+        least_x = p[i].x < least_x ? p[i].x : least_x, most_x = p[i].x > most_x ? p[i].x : most_x;
+        least_y = p[i].y < least_y ? p[i].y : least_y, most_y = p[i].y > most_y ? p[i].y : most_y;
+    }
+    const int xl = clampi(FLOOR(least_x + FIX_ONE / 2 - 1), 0, SCREEN_W), xr = clampi(FLOOR(most_x + FIX_ONE / 2 - 1), 0, SCREEN_W);
+    const int yt = clampi(FLOOR(least_y + FIX_ONE / 2 - 1), 0, SCREEN_H), yb = clampi(FLOOR(most_y + FIX_ONE / 2 - 1), 0, SCREEN_H);
     if (xl >= xr)
         return 0;
     int32_t ax = 0, ay = 0, bx = 0, by = 0, a0 = 0, b0 = 0, along_r = 0, along_c = 0;
@@ -3767,15 +3844,15 @@ static int draw_side(uint16_t *fb, const Sight *g, const Side *o)
         fix least = FIX(1000), most = 0;
         for (int i = 0; i < 4; i++) {
             if (!(i & 1))
-                TO_ROW(i ? y1 : y0 - 1);
+                TO_ROW(i ? yb : yt - 1);
             fix d = DEN(i & 1 ? xr : xl - 1);
             d = (d ^ o->c) < 0 ? 0 : d < 0 ? -d : d;
             least = d < least ? d : least, most = d > most ? d : most;
         }
-        even = least > 16 && most - least < least >> (xr - xl > 64 || y1 - y0 > 64 ? 5 : 2);
+        even = least > 16 && most - least < least >> (xr - xl > 64 || yb - yt > 64 ? 5 : 2);
     }
     if (even) {
-        const int xm = (xl + xr) / 2, ym = (y0 + y1) / 2, w = (xr - xl) / 2 + 1, h = (y1 - y0) / 2 + 1;
+        const int xm = (xl + xr) / 2, ym = (yt + yb) / 2, w = (xr - xl) / 2 + 1, h = (yb - yt) / 2 + 1;
         fix p0, q0, p1, q1;
         TO_ROW(ym);
         MEET(xm, (uint32_t)((uint64_t)c * inverse(DEN(xm)) >> 16), a0, b0);

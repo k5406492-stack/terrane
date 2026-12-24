@@ -531,7 +531,7 @@ static const char *what_for(const Slot *a)
     else if (item_burns(a->item))
         append(line, &i, "BURNS IN A FURNACE");
     else if (a->item == I_HORN)
-        append(line, &i, "BLOW IT IN THE HOLLOW, IF YOU DARE");
+        append(line, &i, "IT CALLS NOBODY ANY MORE");
     else if (a->item == I_BOW)
         append(line, &i, "HOLD ENTER, LET GO TO SHOOT");
     else if (a->item == I_SHEARS)

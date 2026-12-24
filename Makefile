@@ -9,7 +9,7 @@
 ENGINE = src/assets.c src/draw.c src/world.c src/worldgen.c src/render.c src/player.c src/game.c \
          src/gamelog.c src/ticker.c src/save.c src/savefile.c src/title.c src/title_art.c src/items.c src/bag.c src/ui.c src/icons.c \
          src/daytime.c src/water.c src/animals.c src/foes.c src/pause.c src/far.c src/still.c \
-         src/hand.c src/chips.c src/you.c src/chests.c src/village.c src/turn.c src/skins.c src/shapes.c src/sprites.c src/furnace.c src/drops.c src/growth.c src/weather.c src/arrows.c src/spark.c src/textures.c
+         src/hand.c src/chips.c src/you.c src/chests.c src/village.c src/turn.c src/skins.c src/shapes.c src/sprites.c src/furnace.c src/drops.c src/growth.c src/weather.c src/arrows.c src/spark.c src/textures.c src/creatures.c
 HELLO  = src/assets.c src/draw.c src/hello_draw.c
 HDRS   = $(wildcard src/*.h)
 # (the checkout is shared with Windows git: match its line-ending and file-mode view)

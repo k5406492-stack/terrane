@@ -5,8 +5,7 @@
  * young one; struck often enough an animal dies, and leaves meat; a sheep can be shorn.
  *
  * On the grasslands: cows, pigs, sheep, chickens and tumblers (long-eared hoppers); on
- * shores and marshes the shellback, a slow, flat turtle; in the Hollow the glowmite, a violet
- * crawler in rings with glowing plates on its back. They are built of a few plain boxes each,
+ * shores and marshes the shellback, a slow, flat turtle. They are built of a few plain boxes each,
  * a sixteenth of a block to a texel, in the way block games build theirs; the skins on them (skins.h) are drawn here.
  *
  * 2.0: wolves in the cold lands (a bone or a few, and one is yours: it follows, fights what
@@ -31,7 +30,7 @@
 #define ANIMAL_FED_MS 60000      /* fed: follows you this long */
 #define ANIMAL_BOXES 18          /* boxes in the biggest animal, with its heart */
 
-enum { A_TUMBLER, A_SHELLBACK, A_GLOWMITE, A_FOLK, A_COW, A_PIG, A_SHEEP, A_CHICKEN,
+enum { A_TUMBLER, A_SHELLBACK, A_FOLK, A_COW, A_PIG, A_SHEEP, A_CHICKEN,
        A_WOLF, A_CAT, A_GOAT, A_SQUID, A_BAT, A_GUARD, A_KINDS };       /* (2.0) */
 
 typedef struct {

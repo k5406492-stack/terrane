@@ -114,7 +114,7 @@ int main(int argc, char **argv)
                 while (y > 1 && !block_solid(world_get(&g.world, FLOOR(x), y - 1, FLOOR(z))))
                     y--;
                 static const uint8_t KIND[] = {A_COW, A_PIG, A_SHEEP, A_CHICKEN, A_TUMBLER, A_SHELLBACK};
-                animals_put(&g.animals, g.world.realm == REALM_HOLLOW ? A_GLOWMITE : KIND[k % 6],
+                animals_put(&g.animals, KIND[k % 6],
                             x, FIX(y), z, g.player.yaw + DEG(60 * k));
             }
         }

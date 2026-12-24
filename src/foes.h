@@ -19,12 +19,7 @@
  *   in the Hollow (and very deep down):
  *     bone knight     a dark skeleton with a sword
  *     magma slime     a slime with fire in it
- *     glareling       a floating eye; its violet bolts fly straight
  *     stonegrim       slow, tall, plated with umbrite; one blow sends you flying
- *   in the Hollow, when you call it with the deep horn, and only one:
- *     gloam king      three blocks and more tall; slams the ground (jump!), throws three fires at
- *                     a time, calls others, and comes to where you hide; angry at half its health
- *
  *   in the Ember (2.0):
  *     cinder wisp     a burning lantern adrift; throws three sparks at a time (the fortresses)
  *     drifter         huge, pale and slow, high over the lava; what it spits bursts
@@ -52,7 +47,7 @@
 #define LAMP_NEAR 13             /* a lantern keeps them from coming in this near it */
 
 enum { F_ZOMBIE, F_SKELETON, F_SPIDER, F_SLIME, F_WITCH, F_MUMMY, F_FROST, F_GLOOMWING, F_WRAITH, F_PUFFCAP,
-       F_CAVE_SPIDER, F_SEA_ZOMBIE, F_KNIGHT, F_MAGMA, F_GLARELING, F_STONEGRIM, F_KING,
+       F_CAVE_SPIDER, F_SEA_ZOMBIE, F_KNIGHT, F_MAGMA, F_STONEGRIM,
        F_CINDER, F_DRIFTER, F_TUSKER, F_RAIDER, F_KINDS };
 
 /* what one is about: wandering, after you, drawing back for a blow (WIND), in it, getting
@@ -76,7 +71,7 @@ typedef struct {
     int stride, beat;            /* legs; wings, or how it floats */
     int arm;                     /* raised: angle steps */
     fix puff;                    /* the puffcap: how swollen, 0 .. 1 */
-    int cast_ms, call_ms, act;   /* the king: until the next fires, the next helpers; what it winds up for */
+    int call_ms;                 /* the tusker: until it takes gold again */
 } Foe;
 
 typedef struct {
@@ -89,7 +84,6 @@ typedef struct {
 typedef struct {
     fix x, y, z, eye;            /* feet; the eyes this much higher */
     int yaw, in_water;
-    int aloft;                   /* off the ground */
     int prey;                    /* 0: nobody to hunt (creative, peaceful): they all go */
     int night;
 } Prey;
@@ -112,10 +106,6 @@ void foes_update(Foes *z, const World *w, const Prey *you, Chips *chips, int dt_
 /* Put one down (tests, pictures, the small slimes); its index, -1 if there is no room. */
 int foes_put(Foes *z, int kind, fix x, fix y, fix zz, int yaw);
 int foes_count(const Foes *z);
-/* The gloam king: which one it is (-1: not here); call it (its index, -1 if it has no room, by
- * here or in the list). */
-int foes_king(const Foes *z);
-int foes_call(Foes *z, const World *w, const Prey *you, Chips *chips);
 /* A rune of force: thrown back so much more, after foes_strike. */
 void foes_shove(Foes *z, int i, int level);
 /* Does one stand (or fly) in block (x, y, z)? Nothing can be placed there. */

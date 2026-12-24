@@ -106,20 +106,25 @@ def bed_side(head):
 
 
 def wheat(stage):
+    """Blades in clumps; ripe, a bearded ear on each."""
     px, rnd = blank(), random.Random(40 + stage)
-    greens = [(58, 128, 30), (78, 152, 40), (104, 176, 52), (140, 190, 64)]
+    greens = [(38, 104, 20), (54, 134, 28), (76, 164, 40), (112, 190, 60)]
     if stage == 2:
-        greens = [(96, 138, 36), (128, 160, 48), (160, 172, 60), (190, 178, 72)]
-    tall = [5, 9, 13][stage]
-    for x in range(1, 15):
-        if x % 3 == 2 or rnd.random() < .22:
+        greens = [(118, 112, 34), (160, 136, 46), (196, 162, 62), (226, 196, 98)]
+    tall = [5, 10, 13][stage]
+    for n, x in enumerate((1, 3, 4, 6, 8, 9, 11, 13, 14)):
+        if stage == 0 and n % 4 == 2:
             continue
-        h = tall - rnd.randrange(0, 2 + stage)
+        h = tall - rnd.randrange(0, 3 + stage)
         for k in range(h):
             px[15 - k][x] = greens[min(3, k * 4 // tall)]
-        if h > 3 and rnd.random() < .5:
-            side = x + rnd.choice((-1, 1))
-            px[15 - h + 1][side] = px[15 - h + 2][side] = greens[3]
+        for side, at in ((-1, h - 2), (1, h - 3 - rnd.randrange(2))):
+            if 0 <= x + side < 16 and at > 0 and rnd.random() < .7:
+                px[15 - at][x + side] = greens[2 if side > 0 else 3]
+        if stage == 2:
+            for k in range(3, 7):
+                if x + (k & 1) < 16:
+                    px[15 - h + k][x + (k & 1)] = greens[1 + k % 3]
     return px
 
 
@@ -145,6 +150,8 @@ def sapling(kind):
         for x in range(8 - wide - 1, 8 + wide):
             if abs(x - 7) == wide and wide > 1 and rnd.random() < .35:
                 continue
+            if wide > 2 and rnd.random() < .17:
+                continue                            # the sky shows through
             light = 2 - (k * 2 // len(rows)) + (x < 7) + rnd.choice((-1, 0, 0, 1))
             px[2 + k][x] = leaf[min(3, max(0, light))]
     return px
@@ -152,33 +159,34 @@ def sapling(kind):
 
 def flower(petal, heart, seed):
     px, rnd = blank(), random.Random(seed)
-    for y in range(8, 16):
-        px[y][7] = (66, 124, 40) if y % 3 else (84, 146, 52)
-    for x, y in ((6, 13), (5, 12), (8, 12), (9, 11)):
-        px[y][x] = (84, 146, 52)
-    for y, r in enumerate([".pp.", "phhp", "phhp", ".pp."]):
+    for y in range(9, 16):
+        px[y][8 if y == 12 else 7] = (52, 108, 34) if y % 3 else (74, 138, 46)
+    for x, y in ((5, 12), (6, 13), (9, 11), (10, 10), (6, 14)):
+        px[y][x] = (74, 138, 46)
+    for y, r in enumerate([".ppp..", "pppppp", "pphhpp", ".phhp.", "..pp.."]):
         for x, c in enumerate(r):
             if c != ".":
-                px[4 + y][6 + x] = heart if c == "h" and y == 1 else petal[(x + y + rnd.randrange(2)) % 2]
+                px[4 + y][5 + x] = heart if c == "h" else petal[(y > 1) ^ (rnd.random() < .25)]
     return px
 
 
 def tuft(dry):
     px, rnd = blank(), random.Random(77 + dry)
-    pal = [(110, 82, 44), (138, 104, 58), (164, 128, 76)] if dry else [(58, 104, 32), (82, 134, 44), (108, 164, 60)]
-    if dry:
-        for x0, dx in ((7, -1), (8, 1), (7, 0), (8, -1), (7, 1)):
-            x = x0 + rnd.random()
-            for k in range(rnd.randrange(8, 12)):
-                px[15 - k][max(0, min(15, int(x)))] = pal[k // 4 % 3]
-                x += dx * rnd.random()
+    pal = [(92, 64, 30), (124, 88, 44), (156, 116, 62)] if dry else [(52, 88, 32), (74, 116, 44), (100, 146, 62)]
+    if dry:                                         # twigs: from where, which way, how long
+        for x, y, dx, n, c in ((7, 15, 0, 5, 0), (8, 15, 0, 3, 1), (7, 11, -1, 4, 0), (7, 11, 1, 6, 1), (8, 12, 1, 4, 0), (4, 8, 0, 4, 1), (4, 9, -1, 3, 2),
+                               (7, 10, 0, 6, 1), (7, 7, -1, 3, 2), (11, 9, 1, 3, 2), (12, 6, 0, 3, 2), (10, 8, 0, 3, 1), (6, 13, -1, 4, 1)):
+            for k in range(n):
+                if 0 <= x < 16:
+                    px[y - k][x] = pal[min(2, c + (k * 2 > n))]
+                x += dx
         return px
     for x in range(1, 15):
-        if rnd.random() < .2:
+        if rnd.random() < .16:
             continue
-        h, lean = rnd.randrange(5, 12), rnd.choice((-1, 0, 0, 1))
+        h, lean = rnd.randrange(6, 15), rnd.choice((-1, 0, 0, 1))
         for k in range(h):
-            px[15 - k][max(0, min(15, x + lean * (k // 4)))] = pal[min(2, k * 3 // h)]
+            px[15 - k][max(0, min(15, x + lean * (k // 5)))] = pal[min(2, k * 3 // h)]
     return px
 
 

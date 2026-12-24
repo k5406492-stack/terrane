@@ -27,10 +27,9 @@ picture; shown at twice the calculator's 320 x 240.)
 - Farming: till, sow and reap wheat, plant saplings, breed animals and shear sheep.
 - Doors that open, ladders, fences, slabs and stairs; broken blocks drop small items; rain and snow.
 - Tools that wear out, a bow and arrows, experience points and a rune table that spends them.
-- The gloam king, who comes when you blow a deep horn in the Hollow.
 - Wiring: spark dust, levers, buttons, plates, repeaters, lamps, pistons and kegs that blow up.
 - Villagers who trade for amber, wolves and cats to win over, and iron guards who keep the village safe.
-- Twenty monsters in survival: zombies, skeletons, spiders, slimes, witches and more, at night, in
+- Nineteen monsters in survival: zombies, skeletons, spiders, slimes, witches and more, at night, in
   caves, in deep water and in the two worlds below. Lanterns, villages and closed houses keep them
   away, and MONSTERS: OFF in the options stops them. A puffcap's burst breaks blocks. Make a sword
   before the first night: bare hands hardly hold them off.
@@ -40,7 +39,7 @@ picture; shown at twice the calculator's 320 x 240.)
 - A third one, the Ember: build a frame of obsidian (4 wide, 5 high), light it with a lighter and
   stand in it. Lava, fortresses, and folk who barter for gold.
 - Texture packs: `tools/make_textures.py` turns a pack you have (or your own PNGs) into
-  `terrane_textures.tns`; put it beside the game. None comes with it.
+  `terrane_textures.tns`; put it beside the game. Creatures wear the pack's pictures too. None comes with it, and one made from somebody's pack is for yourself.
 - A first-person view, or your character seen from behind or in front.
 - Your world is saved when you quit, and every five minutes while you're building.
 
@@ -91,7 +90,7 @@ On Linux, or Ubuntu under WSL:
   builds `build/terrane.tns`.
 - `tools/build.sh` builds everything and runs the groups of tests side by side.
 
-All the art is made by scripts: `art/` draws the textures, items and skins (Python with PySide6),
+All the art is made by scripts: `art/` draws the textures, items and creatures (Python with PySide6),
 and `tools/gen_assets.py` and `tools/gen_title.py` (Pillow) turn pictures into C. The results are
 in `src/`, so you only need them to change the art.
 
@@ -104,5 +103,6 @@ no floating-point unit. `src/render.c` tells the rest.
 Terrane is under the [MIT licence](LICENSE). The ready-made program also contains parts of the
 Ndless SDK and the C library, under their own licences: see [THIRD_PARTY.md](THIRD_PARTY.md).
 
-Terrane is an original game with its own code and art. It is not an official Minecraft product, and
-it is not approved by or associated with Mojang, Microsoft or Texas Instruments.
+Terrane is an original game with its own code and art: the look follows the block games it is
+inspired by, but none of their files or pictures are in it. It is not an official Minecraft product,
+and it is not approved by or associated with Mojang, Microsoft or Texas Instruments.
