@@ -148,7 +148,7 @@ static const uint8_t *band_now = band_open;
 static int ready;
 static int day_level = RENDER_LIGHTS - 1, day_sun_at, day_things;
 static int16_t band_level[2 * NBANDS];   /* the light each half band of lit_open was built for */
-static uint32_t flat_built[4][NBANDS]; /* how often each table's band of tops was built (0 open, 1 cave, 2 sharp) */
+static uint32_t built[3][NBANDS][NFACES / 2]; /* how often each table's band was built (0 open, 1 cave, 2 sharp), the flat faces and the sides */
 static int day_rebuilt;             /* half bands rebuilt since render_day_work last asked */
 static int idle_level = -1, light_shown = RENDER_LIGHTS - 1;    /* render_day_idle */
 /* recip[i]: 2^16 / (1 + i / 256) less 1, and in the low half 16 times the fall to the next */
@@ -453,8 +453,8 @@ static void build_faces(int set, int band, int level, int f0, int f1)
             }
         }
     }
-    if (f0 == 0 && set < 3)
-        flat_built[set][band]++;
+    for (int h = f0 / 2; set < 3 && h < f1 / 2; h++)
+        built[set][band][h]++;
     if (set == 0 || set == 2)
         for (int h = f0 / (NFACES / 2); h < f1 / (NFACES / 2); h++)
             (set == 0 ? band_level : sharp_level)[2 * band + h] = (int16_t)level;
@@ -734,6 +734,7 @@ typedef struct {
     uint16_t refl;            /* ... and the sky it mirrors */
     const uint8_t *lamp, *lamp_any;  /* lamplight in each cell and slot (lamps.h), or 0 */
     const uint8_t *shade;     /* how high the shade reaches in each column (light.h), or 0 */
+    int split;                /* split_ray draws what it hits near by: no colour wanted of that */
 } Ray;
 
 /* 2^32 / |d| without dividing (the ARM926 has no divide instruction): count the leading
@@ -874,7 +875,20 @@ ao_at(const uint8_t *blocks, const uint8_t *cols, uint32_t i)
     return (i & (WORLD_H - 1)) >= cols[i >> WORLD_H_LOG] ? 0u : ao_blocks[blocks[i]];
 }
 
-static __attribute__((noinline)) void ao_refresh(const Ray *r, uint32_t n, int face, uint32_t key)
+/* The functions that draw the moving picture lie side by side in memory: together they just
+ * about fill the calculator's 16 KB instruction cache, and spread out they pushed each other
+ * out of it. */
+#ifdef NO_LAYOUT
+#define DRAW_CODE __attribute__((noinline))
+#else
+#define DRAW_CODE __attribute__((noinline, section(".text.draw")))
+#endif
+#ifdef RAYS_IN
+#define RAY_CODE DRAW_CODE
+#else
+#define RAY_CODE __attribute__((noinline, section(".text.rays")))
+#endif
+static DRAW_CODE void ao_refresh(const Ray *r, uint32_t n, int face, uint32_t key)
 {
     const uint8_t *const blocks = r->blocks, *const cols = r->cols;
     ao_key = key;
@@ -923,85 +937,6 @@ static inline uint16_t sheen_mix(uint16_t c, uint16_t s, int l)
     return (uint16_t)blend2(s, c, (uint32_t)l);
 }
 
-/* Clear shallows: the bed shows through water less than CLEAR_DEEP blocks deep, less the
- * deeper it is and the further off (none past CLEAR_FAR: there the sky's sheen takes over).
- * The texture for the water's top block idx seen from t off, or 0: only water shows. */
-#define CLEAR_DEEP 7
-#define CLEAR_NEAR 14
-#define CLEAR_FAR 34
-int render_clear = 1;
-/* the bed's colour through the water, two pixels: the water takes out half the red */
-#define BED2(p) ((p) - ((p) >> 1 & 0x78007800u))
-/* Water with its bed showing, blended once and kept as a texture: a row of them for each
- * kind of bed, how much of it shows (in 16ths) and band of distance. */
-#define CLEAR_BEDS 12
-#define CLEAR_KEPT 256
-static uint16_t clear_pix[CLEAR_KEPT][TEX_SIZE * TEX_SIZE] __attribute__((aligned(4)));
-static uint32_t clear_from[CLEAR_KEPT];                     /* what it was made of: flat_built and the table */
-static uint16_t clear_no[CLEAR_BEDS][11][NBANDS];           /* its place + 1, 0 none yet */
-static uint8_t clear_bed[TEX_COUNT];                        /* the kinds of bed met, + 1 */
-static int clear_n, clear_beds;
-
-static void clear_start(void)                               /* a new picture: room for its own */
-{
-    if (clear_n > CLEAR_KEPT * 5 / 8 || clear_beds == CLEAR_BEDS)
-        clear_n = clear_beds = 0, memset(clear_no, 0, sizeof clear_no), memset(clear_bed, 0, sizeof clear_bed);
-}
-
-static __attribute__((noinline)) const uint16_t *clear_make(int bed, int k, int band, uint32_t from)
-{
-    if (!clear_bed[bed]) {
-        if (clear_beds == CLEAR_BEDS)
-            return 0;
-        clear_bed[bed] = (uint8_t)++clear_beds;
-    }
-    uint16_t *const no = &clear_no[clear_bed[bed] - 1][k][band];
-    if (!*no) {
-        if (clear_n == CLEAR_KEPT)
-            return 0;
-        *no = (uint16_t)++clear_n;
-    }
-    const uint32_t *const w = (const uint32_t *)(const void *)lit_now[band][F_TOP][BLOCK_TEX[B_WATER][0]];
-    const uint32_t *const b = (const uint32_t *)(const void *)lit_now[band][F_TOP][bed];
-    uint32_t *const out = (uint32_t *)(void *)clear_pix[*no - 1];
-    for (int i = 0; i < TEX_SIZE * TEX_SIZE / 2; i++)
-        out[i] = blend2(BED2(b[i]), w[i], (uint32_t)k * 2);
-    clear_from[*no - 1] = from;
-    return clear_pix[*no - 1];
-}
-
-static __attribute__((noinline)) const uint16_t *clear_find(const uint8_t *blocks, uint32_t idx, int far)
-{
-    static const uint8_t SHOWS[CLEAR_DEEP] = {0, 19, 15, 12, 9, 6, 3};
-    int deep = 1;
-    while (deep < CLEAR_DEEP && (idx & (WORLD_H - 1)) && blocks[idx - 1] == B_WATER)
-        idx--, deep++;
-    if (deep >= CLEAR_DEEP || !(idx & (WORLD_H - 1)))
-        return 0;
-    const int under = blocks[idx - 1], bed = BLOCK_TEX[under ? under : B_GRAVEL][0];
-    const int k = ((far <= CLEAR_NEAR ? SHOWS[deep] : SHOWS[deep] * (CLEAR_FAR - far) / (CLEAR_FAR - CLEAR_NEAR)) + 1) / 2;
-    if (!k)
-        return 0;
-    const int band = band_now[far], set = lit_now == lit_open ? 0 : lit_now == lit_sharp ? 2 : 1;
-    const uint32_t from = (uint32_t)set << 30 | (flat_built[set][band] & 0x3FFFFFFFu);
-    const int no = clear_bed[bed] ? clear_no[clear_bed[bed] - 1][k][band] : 0;
-    return no && clear_from[no - 1] == from ? clear_pix[no - 1] : clear_make(bed, k, band, from);
-}
-
-/* (the last found, by block and distance: rays next to each other look at the same) */
-#define CLEAR_MEMO 64
-static uint32_t clear_key[CLEAR_MEMO];
-static const uint16_t *clear_was[CLEAR_MEMO];
-static inline const uint16_t *clear_water(const uint8_t *blocks, uint32_t idx, uint32_t t)
-{
-    const uint32_t far = t >> 16, key = idx << 6 | far, h = (idx ^ idx >> 11 ^ far) & (CLEAR_MEMO - 1);
-    if (far >= CLEAR_FAR || !render_clear)
-        return 0;
-    if (clear_key[h] != key)
-        clear_key[h] = key, clear_was[h] = clear_find(blocks, idx, (int)far);
-    return clear_was[h];
-}
-
 /* The sheen for rays climbing dy (looking down: dy < 0): 0.6 (1 - |dy| / 0.3)^2, in
  * 32nds, rounded */
 static int sheen_of(fix dy)
@@ -1021,33 +956,14 @@ static inline uint16_t ao_dark(uint16_t c, int l)
     return (uint16_t)(l == 1 ? c - e : l == 2 ? c - q : c - q - e);
 }
 
-/* How much of its colour by lamplight a face t off shows (32nds), n the open cell before it */
-static inline int lamp_at(const Ray *r, uint32_t n, uint32_t t)
-{
-    if (__builtin_expect(!r->lamp, 1))
-        return 0;
-    const uint32_t i = LAMP_AT(n);
-    if (!r->lamp_any[LAMP_SLOT(i)] || !r->lamp[i])
-        return 0;
-    return lamp_gain[r->lamp[i]] * lamp_far[t >> 16] >> 5;
-}
-#define LAMP_TEX(b, face) BLOCK_TEX[b][(face) == F_TOP ? 0 : (face) == F_BOTTOM ? 2 : 1]
-
 /* Out of the sun's light (light.h): sun_dark 32nds darker, and a little bluer. Two pixels at
  * once: each channel has room above it for five bits more. */
-#define SHADED 4                           /* (At's l: this, and the corner shading below it) */
 static uint32_t sun_keep = 32, sun_blue;
-/* the same for most of the day, 12 32nds darker: a quarter and an eighth taken off, without
- * multiplying */
-#define SUN_FULL 20
-static inline uint32_t shade_full(uint32_t p, uint32_t blue)
-{
-    return p - ((p >> 2) & 0x39E739E7u) - ((p >> 3) & 0x18E318E3u) + blue;
-}
+#define SUN_FULL 20                         /* (most of the day: a quarter and an eighth taken off) */
 static inline uint32_t shade2(uint32_t p)
 {
-    if (__builtin_expect(sun_keep == SUN_FULL, 1))
-        return shade_full(p, sun_blue);
+    if (sun_keep == SUN_FULL)
+        return p - ((p >> 2) & 0x39E739E7u) - ((p >> 3) & 0x18E318E3u) + sun_blue;
     /* (rounded, or dark leaves lose half a step of each channel and turn black) */
     return (((((p & 0x07E0F81Fu) * sun_keep + 0x02008010u) >> 5) & 0x07E0F81Fu) |
             (((p >> 5 & 0x07C0F83Fu) * sun_keep + 0x04008010u) & 0xF81F07E0u)) + sun_blue;
@@ -1061,10 +977,146 @@ void render_set_light(const struct Light *l, int dark)
     sun_blue = dark >= 8 ? 0x10001u : 0;
 }
 
+/* Textures in another light, mixed once and kept: out of the sun's light, by lamplight, and
+ * water with its bed showing (clear shallows). A face looks up which one it needs, and its
+ * pixels are then drawn from it like from any other. What makes one is its key: the texture
+ * and the face (or, for MIX_BED, the bed's texture and how much of it shows, in 16ths), the
+ * band of distance and the table, and what is done to it. */
+#define MIX_BAND 12                        /* (where the band is in a key; the table's at 16) */
+#define MIX_SHADE (1u << 18)
+#define MIX_LAMP 19                        /* (how much of its colour by lamplight: 32nds, even) */
+#define MIX_BED (1u << 25)
+#define MIX_FAR (1u << 26)                 /* (lit_lamp's further band) */
+#define MIX_KEPT 768
+#define MIX_HASH 2048
+static uint16_t mix_pix[MIX_KEPT][TEX_SIZE * TEX_SIZE] __attribute__((aligned(4)));
+static uint32_t mix_from[MIX_KEPT];        /* how often its table had been built, and sun_keep */
+static uint32_t mix_key[MIX_HASH];         /* 0: free */
+static uint16_t mix_no[MIX_HASH];
+static int mix_n = MIX_KEPT;
+static uint32_t mix_last;                  /* the last one asked for (without its table) */
+static const uint16_t *mix_was;
+
+/* the bed's colour through the water, two pixels: the water takes out half the red */
+#define BED2(p) ((p) - ((p) >> 1 & 0x78007800u))
+
+static __attribute__((noinline)) void mix_make(uint32_t key, uint32_t *out)
+{
+    const int band = (int)(key >> MIX_BAND & 15), tex = (int)(key & 0xFF);
+    const int face = key & MIX_BED ? F_TOP : (int)(key >> 8 & 3);
+    const int own = key & MIX_BED ? BLOCK_TEX[B_WATER][0] : tex;
+    memcpy(out, lit_now[band][face][own], sizeof mix_pix[0]);
+    if (key & MIX_BED) {
+        const uint32_t *const bed = (const uint32_t *)(const void *)lit_now[band][F_TOP][tex];
+        for (int i = 0; i < TEX_SIZE * TEX_SIZE / 2; i++)
+            out[i] = blend2(BED2(bed[i]), out[i], (key >> 8 & 15) * 2);
+    }
+    if (key & MIX_SHADE)
+        for (int i = 0; i < TEX_SIZE * TEX_SIZE / 2; i++)
+            out[i] = shade2(out[i]);
+    if (key >> MIX_LAMP & 63) {
+        const uint32_t *const glow = (const uint32_t *)(const void *)lit_lamp[key & MIX_FAR ? 1 : 0][face][own];
+        for (int i = 0; i < TEX_SIZE * TEX_SIZE / 2; i++)
+            out[i] = blend2(glow[i], out[i], key >> MIX_LAMP & 63);
+    }
+}
+
+static DRAW_CODE const uint16_t *mix_find(uint32_t key)
+{
+    const uint32_t set = lit_now == lit_open ? 0 : lit_now == lit_sharp ? 2 : 1, full = key | set << 16;
+    const int band = (int)(key >> MIX_BAND & 15), tex = (int)(key & 0xFF);
+    const int face = key & MIX_BED ? F_TOP : (int)(key >> 8 & 3);
+    const uint32_t from = built[set][band][face / 2] << 6 | (key & MIX_SHADE ? sun_keep : 0);
+    uint32_t h = (full * 2654435761u) >> 21;
+    mix_last = key;
+    while (mix_key[h] && mix_key[h] != full)
+        h = (h + 1) & (MIX_HASH - 1);
+    if (!mix_key[h]) {
+        if (mix_n == MIX_KEPT)             /* (never seen: a picture needs far fewer) */
+            return mix_was = lit_now[band][face][key & MIX_BED ? BLOCK_TEX[B_WATER][0] : tex];
+        mix_key[h] = full, mix_no[h] = (uint16_t)mix_n, mix_from[mix_n++] = ~from;
+    }
+    mix_was = mix_pix[mix_no[h]];
+    if (mix_from[mix_no[h]] == from)
+        return mix_was;
+    mix_from[mix_no[h]] = from;
+    mix_make(key, (uint32_t *)(void *)mix_pix[mix_no[h]]);
+    return mix_was;
+}
+
+static uint32_t near_far;
+static uint32_t bed_for, bed_was;          /* the last block of water asked about, and the answer */
+
+static void mix_start(void)                /* a new picture: room for its own */
+{
+    mix_last = 0, bed_for = near_far = 0xFFFFFFFFu;
+    if (mix_n > MIX_KEPT * 5 / 8)
+        mix_n = 0, memset(mix_key, 0, sizeof mix_key);
+}
+
+/* the texture tex of a face in this band, with done done to it */
+static inline const uint16_t *mix_tex(uint32_t done, int face, int tex, int band)
+{
+    if (!done)
+        return lit_now[band][face][tex];
+    const uint32_t key = done | (uint32_t)band << MIX_BAND | (done & MIX_BED ? 0 : (uint32_t)(face << 8 | tex));
+    return key == mix_last ? mix_was : mix_find(key);
+}
+
+/* (for where it isn't asked often) */
+static DRAW_CODE const uint16_t *mix_tex_of(uint32_t done, int face, int tex, int band)
+{
+    return mix_tex(done, face, tex, band);
+}
+
+/* Clear shallows: the bed shows through water less than CLEAR_DEEP blocks deep, less the
+ * deeper it is and the further off (none past CLEAR_FAR: there the sky's sheen takes over).
+ * What that does to the water's top block idx, far blocks off. */
+#define CLEAR_DEEP 7
+#define CLEAR_NEAR 14
+#define CLEAR_FAR 34
+int render_clear = 1;
+static DRAW_CODE uint32_t bed_done(const uint8_t *blocks, uint32_t idx, int far)
+{
+    static const uint8_t SHOWS[CLEAR_DEEP] = {0, 19, 15, 12, 9, 6, 3};
+    int deep = 1;
+    while (deep < CLEAR_DEEP && (idx & (WORLD_H - 1)) && blocks[idx - 1] == B_WATER)
+        idx--, deep++;
+    if (deep >= CLEAR_DEEP || !(idx & (WORLD_H - 1)))
+        return 0;
+    const int under = blocks[idx - 1], bed = BLOCK_TEX[under ? under : B_GRAVEL][0];
+    const int k = ((far <= CLEAR_NEAR ? SHOWS[deep] : SHOWS[deep] * (CLEAR_FAR - far) / (CLEAR_FAR - CLEAR_NEAR)) + 1) / 2;
+    return k ? MIX_BED | (uint32_t)k << 8 | (uint32_t)bed : 0;
+}
+
+/* ... and what the lamplight in the open cell n before a face does to it */
+static DRAW_CODE uint32_t lamp_done(const Ray *r, uint32_t n, int far)
+{
+    const uint32_t i = LAMP_AT(n);
+    if (!r->lamp_any[LAMP_SLOT(i)] || !r->lamp[i])
+        return 0;
+    const uint32_t k = ((uint32_t)(lamp_gain[r->lamp[i]] * lamp_far[far] >> 5) + 1) & ~1u;
+    return k ? k << MIX_LAMP | (lamp_band[far] ? MIX_FAR : 0) : 0;
+}
+
+/* what the light does to a face of block b at idx, far blocks off, n the open cell before it */
+static inline __attribute__((always_inline)) uint32_t
+light_done(const Ray *r, uint32_t n, uint32_t idx, int face, uint8_t b, uint32_t far)
+{
+    uint32_t done = IN_SHADE(r, n, b) ? MIX_SHADE : 0;
+    if (__builtin_expect(r->lamp != 0, 0))
+        done |= lamp_done(r, n, (int)far);
+    if (face == F_TOP && __builtin_expect(b == B_WATER, 0) && far < CLEAR_FAR && render_clear) {
+        if (bed_for != (idx << 6 | far))   /* (neighbours look at the same block) */
+            bed_for = idx << 6 | far, bed_was = bed_done(r->blocks, idx, (int)far);
+        done |= bed_was;
+    }
+    return done;
+}
+
 #ifdef SPLIT
 /* Where a ray hit, for the pixels round it: how far off (0: nothing to split), where on the
- * face (across and down, whole blocks too), its texture and its corner shading (and SHADED,
- * and from bit 3 its lamplight). */
+ * face (across and down, whole blocks too), its texture and its corner shading. */
 typedef struct {
     uint32_t t;
     fix u, v;
@@ -1073,7 +1125,7 @@ typedef struct {
 } At;
 static At at;                              /* the last ray cast */
 #define NOTE_AT(A, T, U, V, TEX) ((A).t = (T), (A).u = (U), (A).v = (V), (A).tex = (TEX), (A).l = 0)
-#define NOTE_AO(A, L) ((A).l |= (L))
+#define NOTE_AO(A, L) ((A).l = (L))
 #else
 #define NOTE_AT(A, T, U, V, TEX) ((void)0)
 #define NOTE_AO(A, L) ((void)0)
@@ -1083,10 +1135,10 @@ static At at;                              /* the last ray cast */
  * all fit in the ARM's registers. */
 /* Built into each ray loop: 2.4% quicker on the calculator than calling it.
  * SHADE_CALL keeps it a function, for comparing. */
-#ifdef SHADE_CALL
-#define SHADE_ATTR __attribute__((noinline))
-#else
+#ifndef SHADE_CALL
 #define SHADE_ATTR inline __attribute__((always_inline))
+#else
+#define SHADE_ATTR DRAW_CODE
 #endif
 static SHADE_ATTR uint16_t shade_hit(const Ray *r, fix dx, fix dy, fix dz,
                                      uint32_t t, int face, uint8_t b, uint32_t idx)
@@ -1104,24 +1156,13 @@ static SHADE_ATTR uint16_t shade_hit(const Ray *r, fix dx, fix dy, fix dz,
         tex = BLOCK_TEX[b][face == F_TOP ? 0 : 2];
     }
     const int u = (hu >> 12) & 15, v = (hv >> 12) & 15;
-    const uint16_t *lit = lit_now[band_now[t >> 16]][face][tex];
-    if (face == F_TOP && __builtin_expect(b == B_WATER, 0)) {
-        const uint16_t *const clear = clear_water(r->blocks, idx, t);
-        lit = clear ? clear : lit;
-    }
-    uint16_t c = lit[v * 16 + u];
-    NOTE_AT(at, t, hu, hv, lit);
     /* the open cell in front of the face */
     const uint32_t n = face == F_X ? ao_x(idx, dx > 0 ? -1 : 1)
                      : face == F_Z ? ao_z(idx, dz > 0 ? -1 : 1)
                      : face == F_TOP ? idx + 1 : idx - 1;
-    if (IN_SHADE(r, n, b))
-        c = (uint16_t)shade2(c), NOTE_AO(at, SHADED);
-    const int lamp = lamp_at(r, n, t);
-    if (__builtin_expect(lamp, 0)) {
-        c = (uint16_t)blend2(lit_lamp[lamp_band[t >> 16]][face][LAMP_TEX(b, face)][v * 16 + u], c, (uint32_t)lamp);
-        NOTE_AO(at, lamp << 3);
-    }
+    const uint16_t *const lit = mix_tex(light_done(r, n, idx, face, b, t >> 16), face, tex, band_now[t >> 16]);
+    int l = 0;
+    NOTE_AT(at, t, hu, hv, lit);
     if (t < r->ao_t) {
         /* its mask as kept, or worked out again */
         const uint32_t key = n << 2 | (uint32_t)face;
@@ -1131,11 +1172,15 @@ static SHADE_ATTR uint16_t shade_hit(const Ray *r, fix dx, fix dy, fix dz,
         if (key != ao_key)
             ao_refresh(r, n, face, key);
         if (ao_mask) {
-            const int l = (ao_bits[ao_mask][v >> 1] >> ((u >> 1) * 2)) & 3;
-            if (l)
-                c = ao_dark(c, l), NOTE_AO(at, l);
+            l = (ao_bits[ao_mask][v >> 1] >> ((u >> 1) * 2)) & 3;
+            NOTE_AO(at, l);
         }
     }
+    if (r->split && t <= (uint32_t)(face & 2 ? SPLIT_SIDE : SPLIT_FLAT) << 16)
+        return 0;                          /* (SPLIT_TO: split_ray draws it) */
+    uint16_t c = lit[v * 16 + u];
+    if (l)
+        c = ao_dark(c, l);
     if (__builtin_expect(r->sheen, 0) && face == F_TOP && b == B_WATER)
         c = sheen_mix(c, r->refl, r->sheen);
     if (__builtin_expect((int32_t)idx == r->target, 0))
@@ -1779,7 +1824,6 @@ cave_dir(const Ray *r, fix dx, fix dy, fix dz, uint32_t tdy, uint16_t sky,
 /* The row's last top or bottom face filled: all of a row's rays climb alike, so the plane
  * is as far for each of them. Its hit without x and z, distance and texture. */
 static uint32_t flat_key, flat_t;
-static const uint16_t *flat_tex;
 
 /* The colour of the ray (dx, r->dy, dz) between two rays that hit the same face of the same
  * kind of block (ha, hb: SAME_KIND), as 0x10000 | colour with its own hit in `hit`; or 0 if
@@ -1792,6 +1836,8 @@ static const uint16_t *flat_tex;
 #ifndef SPLIT
 typedef int At;
 #endif
+static uint32_t near_hit;        /* the block near_look last found, how far off, and its texture */
+static const uint16_t *near_tex;
 /* (colour 0: only where it hits: hit and *o, and for a side *turn = inverse(dx or dz)) */
 static inline __attribute__((always_inline)) uint32_t
 near_look(const Ray *r, fix dx, fix dz, uint32_t ha, uint32_t hb, uint32_t lim, const int colour,
@@ -1814,8 +1860,6 @@ near_look(const Ray *r, fix dx, fix dz, uint32_t ha, uint32_t hb, uint32_t lim, 
             flat_key = key;
             flat_t = j < 1 || r->tdy >= (T_INF >> 6) ? T_INF
                                                      : mul16(frac, r->tdy) + (uint32_t)(j - 1) * r->tdy;
-            if (flat_t <= r->tmax)
-                flat_tex = lit_now[band_now[flat_t >> 16]][face][BLOCK_TEX[b][face == F_TOP ? 0 : 2]];
         }
         t = flat_t;
         if (t > lim)
@@ -1823,11 +1867,10 @@ near_look(const Ray *r, fix dx, fix dz, uint32_t ha, uint32_t hb, uint32_t lim, 
         const fix hx = r->ox + fmul(dx, (fix)t), hz = r->oz + fmul(dz, (fix)t);
         u = (hx >> 12) & 15;
         v = (hz >> 12) & 15;
-        NOTE_AT(*o, t, hx, hz, flat_tex);
+        NOTE_AT(*o, t, hx, hz, 0);
         if (ca != cb)
             cell = WIDX(hx >> 16, ca & (WORLD_H - 1), hz >> 16);
         n = face == F_TOP ? cell + 1 : cell - 1;
-        tex = flat_tex;
     } else {
         uint32_t td, frac;
         int j;
@@ -1862,33 +1905,22 @@ near_look(const Ray *r, fix dx, fix dz, uint32_t ha, uint32_t hb, uint32_t lim, 
                                : WIDX(hs >> 16, hy >> 16, ca >> WORLD_H_LOG);
         }
         n = face == F_X ? ao_x(cell, dx > 0 ? -1 : 1) : ao_z(cell, dz > 0 ? -1 : 1);
-        tex = lit_now[band_now[t >> 16]][face][BLOCK_TEX[b][1]];
-        NOTE_AT(*o, t, hs, ~hy, tex);
+        NOTE_AT(*o, t, hs, ~hy, 0);
         *turn = td;
     }
     if (cell != ca && cell != cb && (r->blocks[cell] != b || r->blocks[n] != B_AIR))
         return 0;
     hit = cell << 10 | (ha & 0x3FFu);
-    if (face == F_TOP && __builtin_expect(b == B_WATER, 0)) {
-        const uint16_t *const clear = clear_water(r->blocks, cell, t);
-        if (clear) {
-            tex = clear;
+    if (hit != near_hit || t >> 16 != near_far) {         /* (the last ray's block, mostly) */
+        near_hit = hit, near_far = t >> 16;
+        near_tex = mix_tex(light_done(r, n, cell, face, b, t >> 16), face,
+                           BLOCK_TEX[b][face == F_TOP ? 0 : face == F_BOTTOM ? 2 : 1], band_now[t >> 16]);
+    }
+    tex = near_tex;
 #ifdef SPLIT
-            o->tex = clear;
+    o->tex = tex;
 #endif
-        }
-    }
     uint16_t c = colour ? tex[v * 16 + u] : 0;
-    if (IN_SHADE(r, n, b)) {
-        NOTE_AO(*o, SHADED);
-        if (colour)
-            c = (uint16_t)shade2(c);
-    }
-    const int lamp = lamp_at(r, n, t);
-    if (__builtin_expect(lamp, 0)) {
-        c = (uint16_t)blend2(lit_lamp[lamp_band[t >> 16]][face][LAMP_TEX(b, face)][v * 16 + u], c, (uint32_t)lamp);
-        NOTE_AO(*o, lamp << 3);
-    }
     if (t < r->ao_t) {
         const uint32_t key = n << 2 | (uint32_t)face;
         if (key != ao_key)
@@ -1958,22 +1990,19 @@ split_at(const Ray *r, fix dx, fix dz, const At *o, uint32_t turn, uint32_t *out
     const int face = (hit >> 8) & 3;
     fix ru, rv, du, dv;                    /* a pixel to the right, and down, by half each */
     uint32_t p, q;                         /* the upper two pixels, and the lower two */
-    uint32_t ia, ib, ic, id;               /* which texels they are */
-    const int water = (hit & 0x3FFu) == ((unsigned)F_TOP << 8 | B_WATER);
     if (t > SPLIT_TO(hit)) {
-        ia = ib = ic = id = ((o->v >> 8) & 0xF0) | ((o->u >> 12) & 15);
-        p = q = o->tex[ia] * 0x10001u;
+        p = q = o->tex[((o->v >> 8) & 0xF0) | ((o->u >> 12) & 15)] * 0x10001u;
         goto shade;
     }
     if (face & 2 && t > (uint32_t)SPLIT_NEAR(0) << 16) {
         /* far off only the upper and the lower two differ: along the face's height, and as if
          * it were square on (sideways, a pixel's step would have to be divided for) */
-        const uint32_t iu = (o->u >> 12) & 15;
+        const uint16_t *const tex = o->tex + ((o->u >> 12) & 15);
         const fix v = o->v & 0xFFFF;
         dv = fmul((fix)t, sp_ey) >> 8;
         const fix va = v + dv, vb = v - dv;
-        ia = ib = iu + (((va >> 16 ? v : va) >> 8) & 0xF0), ic = id = iu + (((vb >> 16 ? v : vb) >> 8) & 0xF0);
-        p = o->tex[ia] * 0x10001u, q = o->tex[ic] * 0x10001u;
+        p = tex[((va >> 16 ? v : va) >> 8) & 0xF0] * 0x10001u;
+        q = tex[((vb >> 16 ? v : vb) >> 8) & 0xF0] * 0x10001u;
         goto shade;
     }
     if (face == F_TOP || face == F_BOTTOM) {
@@ -2010,36 +2039,23 @@ split_at(const Ray *r, fix dx, fix dz, const At *o, uint32_t turn, uint32_t *out
         const fix u0 = u - du, v0 = v - dv, u1 = u + du, v1 = v + dv;
         const fix ua = u0 - ru, va = v0 - rv, ub = u0 + ru, vb = v0 + rv;
         const fix uc = u1 - ru, vc = v1 - rv, ud = u1 + ru, vd = v1 + rv;
-#define TEXEL(u, v) (uint32_t)(((v) >> 8 & 0xF0) | (u) >> 12)
+#define TEXEL(u, v) tex[((v) >> 8 & 0xF0) | (u) >> 12]
         if (!((ua | va | ub | vb | uc | vc | ud | vd) >> 16)) {
-            ia = TEXEL(ua, va), ib = TEXEL(ub, vb), ic = TEXEL(uc, vc), id = TEXEL(ud, vd);
+            p = TEXEL(ua, va) | (uint32_t)TEXEL(ub, vb) << 16;
+            q = TEXEL(uc, vc) | (uint32_t)TEXEL(ud, vd) << 16;
         } else {
             const uint32_t m = TEXEL(u, v);
 #define EDGE(u, v) (((u) | (v)) >> 16 ? m : TEXEL(u, v))
-            ia = EDGE(ua, va), ib = EDGE(ub, vb), ic = EDGE(uc, vc), id = EDGE(ud, vd);
+            p = EDGE(ua, va) | EDGE(ub, vb) << 16;
+            q = EDGE(uc, vc) | EDGE(ud, vd) << 16;
 #undef EDGE
         }
 #undef TEXEL
-        p = tex[ia] | (uint32_t)tex[ib] << 16;
-        q = tex[ic] | (uint32_t)tex[id] << 16;
     }
 shade:
-#define THEIR(T, a, b) ((T)[a] | (uint32_t)(T)[b] << 16)
-    if (o->l & SHADED) {
-        const uint32_t blue = sun_blue;
-        if (__builtin_expect(sun_keep == SUN_FULL, 1))
-            p = shade_full(p, blue), q = shade_full(q, blue);
-        else
-            p = shade2(p), q = shade2(q);
-    }
-    if (__builtin_expect(o->l >> 3, 0)) {
-        const uint16_t *const lamp = lit_lamp[lamp_band[t >> 16]][face][LAMP_TEX(hit & 255, face)];
-        p = blend2(THEIR(lamp, ia, ib), p, (uint32_t)o->l >> 3), q = blend2(THEIR(lamp, ic, id), q, (uint32_t)o->l >> 3);
-    }
-#undef THEIR
-    if (o->l & 3)
-        p = dark2(p, o->l & 3), q = dark2(q, o->l & 3);
-    if (__builtin_expect(r->sheen, 0) && water) {
+    if (o->l)
+        p = dark2(p, o->l), q = dark2(q, o->l);
+    if (__builtin_expect(r->sheen, 0) && (hit & 0x3FFu) == ((unsigned)F_TOP << 8 | B_WATER)) {
         const uint32_t s = r->refl | (uint32_t)r->refl << 16;
         p = blend2(s, p, (uint32_t)r->sheen), q = blend2(s, q, (uint32_t)r->sheen);
     }
@@ -2049,22 +2065,22 @@ shade:
     out[0] = p, out[SCREEN_W / 2] = q;
 }
 
-/* ... of a ray cast */
-static __attribute__((noinline)) void split_ray(const Ray *r, fix dx, fix dz, uint32_t *out)
+/* ... of the ray that hit at `at`. 1, so that near_draw can end in it */
+static uint32_t at_turn;           /* inverse(dx or dz) of the ray that hit at `at`, where known, or 0 */
+static DRAW_CODE int split_ray(const Ray *r, fix dx, fix dz, uint32_t *out)
 {
-    split_at(r, dx, dz, &at, 0, out);
+    split_at(r, dx, dz, &at, at_turn, out);
+    return 1;
 }
 
 /* ... of a ray filled in between two (as near_fill does it): 0 if it must be cast */
-static __attribute__((noinline)) int near_draw(const Ray *r, fix dx, fix dz, uint32_t ha,
+static DRAW_CODE int near_draw(const Ray *r, fix dx, fix dz, uint32_t ha,
                                                uint32_t hb, uint32_t lim, uint32_t *out)
 {
-    At o;
-    uint32_t turn = 0;
-    if (!near_look(r, dx, dz, ha, hb, lim, 0, &o, &turn))
+    at_turn = 0;
+    if (!near_look(r, dx, dz, ha, hb, lim, 0, &at, &at_turn))
         return 0;
-    split_at(r, dx, dz, &o, turn, out);
-    return 1;
+    return split_ray(r, dx, dz, out);         /* (a copy of it here was too much code) */
 }
 #endif
 
@@ -2072,16 +2088,17 @@ typedef uint16_t RayFn(const Ray *r, fix dx, fix dy, fix dz, uint32_t tdy, uint1
 /* One ray, a function per sign set: the pair loop's state stays out of the step loop's
  * registers. */
 #define RAY_FN(NAME, SX, SY, SZ, AB)                                                        \
-    static __attribute__((noinline)) uint16_t NAME(const Ray *r, fix dx, fix dy, fix dz,    \
+    static RAY_CODE uint16_t NAME(const Ray *r, fix dx, fix dy, fix dz,                     \
                                                    uint32_t tdy, uint16_t sky)              \
     {                                                                                       \
         hit = AB == 2 ? NO_HIT : SKY_HIT;          /* caves, water: no shortcuts */         \
         return AB == 2 && CAVE_LOOP ? cave_dir(r, dx, dy, dz, tdy, sky, SX, SY, SZ)         \
                                     : cast_dir(r, dx, dy, dz, tdy, sky, SX, SY, SZ, AB & 1, AB == 4);\
     }
-RAY_FN(ray0, 1, 1, 1, 0) RAY_FN(ray1, 1, 1, -1, 0) RAY_FN(ray2, 1, -1, 1, 0)
-RAY_FN(ray3, 1, -1, -1, 0) RAY_FN(ray4, -1, 1, 1, 0) RAY_FN(ray5, -1, 1, -1, 0)
-RAY_FN(ray6, -1, -1, 1, 0) RAY_FN(ray7, -1, -1, -1, 0)
+/* (up and down of one direction next to each other: a view needs both) */
+RAY_FN(ray0, 1, 1, 1, 0) RAY_FN(ray2, 1, -1, 1, 0) RAY_FN(ray1, 1, 1, -1, 0)
+RAY_FN(ray3, 1, -1, -1, 0) RAY_FN(ray4, -1, 1, 1, 0) RAY_FN(ray6, -1, -1, 1, 0)
+RAY_FN(ray5, -1, 1, -1, 0) RAY_FN(ray7, -1, -1, -1, 0)
 RAY_FN(ray10, 1, -1, 1, 1) RAY_FN(ray11, 1, -1, -1, 1) RAY_FN(ray14, -1, -1, 1, 1)
 RAY_FN(ray15, -1, -1, -1, 1)
 RAY_FN(ray16, 1, 1, 1, 2) RAY_FN(ray17, 1, 1, -1, 2) RAY_FN(ray18, 1, -1, 1, 2)
@@ -2272,7 +2289,7 @@ static inline uint16_t cast_one(const Squares *q, const RowRays *w, int i)
         q->r, x, w->dy, z, w->tdy, w->sky);
 }
 
-static __attribute__((noinline)) void cast_posts(const Squares *q, int row, Post *p)
+static DRAW_CODE void cast_posts(const Squares *q, int row, Post *p)
 {
     const RowRays *const w = &q->rows[row];
     row_of(q, row);
@@ -2297,9 +2314,28 @@ static inline fix into(fix a, fix lo, fix size)       /* a, or the nearest insid
     return (uint32_t)(a - lo) < (uint32_t)size ? a : a < lo ? lo : lo + size - 1;
 }
 
+/* l 32nds of the sky s over eight pixels of water */
+static __attribute__((noinline)) void sheen_four(uint32_t *out, uint32_t s, uint32_t l)
+{
+    const uint32_t rest = 32 - l, sa = (s & 0x07E0F81Fu) * l, sb = (s >> 5 & 0x07C0F83Fu) * l;
+    for (int k = 0; k < 4; k++) {
+        const uint32_t p = out[k];
+        out[k] = ((((p & 0x07E0F81Fu) * rest + sa) >> 5) & 0x07E0F81Fu) | (((p >> 5 & 0x07C0F83Fu) * rest + sb) & 0xF81F07E0u);
+    }
+}
+
+/* each block's own texture, for a square whose blocks aren't all in the same light */
+static __attribute__((noinline)) void mix_each(const uint16_t *out[2][9], const uint32_t *done, int n, int face, int tex, int hi, int lo)
+{
+    for (int k = 0; k < n; k++) {
+        out[0][k] = mix_tex(done[k], face, tex, hi);
+        out[1][k] = hi == lo ? out[0][k] : mix_tex(done[k], face, tex, lo);
+    }
+}
+
 /* Draw the square between four posts (a b above, c d below), its first ray i of row: 1, or
  * 0 if it isn't one flat face */
-static __attribute__((noinline)) int square(const Squares *q, const Post *a, const Post *c,
+static DRAW_CODE int square(const Squares *q, const Post *a, const Post *c,
                                             int row, int i)
 {
     const Post *const b = a + 1, *const d = c + 1;
@@ -2333,11 +2369,8 @@ static __attribute__((noinline)) int square(const Squares *q, const Post *a, con
     const int side = (face == F_X ? q->rows[row].dx + i * q->stx : q->rows[row].dz + i * q->stz) > 0 ? -1 : 1;
     int nm = 0;
     const int water = face == F_TOP && blk == B_WATER;
-    const uint16_t *clear[9];        /* ... where its bed shows: its textures */
-    int mixed = 0;                   /* more than one of them */
-    int lit = 0;                     /* and the lamplight on each */
-    uint8_t lamp[9];
-    unsigned dark = 0;               /* the blocks out of the sun's light, a bit each */
+    uint32_t done[9];                /* what the light does to each of them */
+    int mixed = 0;                   /* not the same to all */
     for (fix v = v0; v <= v1; v++)
         for (fix u = u0; u <= u1; u++, nm++) {
             uint32_t at, n;
@@ -2353,11 +2386,8 @@ static __attribute__((noinline)) int square(const Squares *q, const Post *a, con
             }
             if (!one && (r->blocks[at] != blk || r->blocks[n] != B_AIR || (int32_t)at == r->target))
                 return 0;
-            if (IN_SHADE(r, n, blk))
-                dark |= 1u << nm;
-            lit |= lamp[nm] = (uint8_t)lamp_at(r, n, a->at.t);
-            if (__builtin_expect(water, 0))
-                clear[nm] = clear_water(r->blocks, at, a->at.t), mixed |= clear[nm] != clear[0];
+            done[nm] = light_done(r, n, at, face, blk, a->at.t >> 16);
+            mixed |= done[nm] != done[0];
             if (shade) {
                 const uint32_t key = n << 2 | (uint32_t)face;
                 if (key != ao_key)
@@ -2365,17 +2395,16 @@ static __attribute__((noinline)) int square(const Squares *q, const Post *a, con
                 mask |= ao_mask, masks[nm] = (uint8_t)ao_mask;
             }
         }
-    const int all_dark = dark == (1u << nm) - 1 && !lit, some = dark && !all_dark, more = some | mixed | lit;
-    if (more && !mask)
+    if (!shade)
         memset(masks, 0, sizeof masks);
     const fix lu = u0 * 65536, lv = v0 * 65536, nu = (u1 - u0 + 1) << 16, nv = (v1 - v0 + 1) << 16;
     uint32_t *out = (uint32_t *)(void *)(q->fb + row * 2 * SCREEN_W + i * 2);
     const int across = u1 - u0 + 1;
     const uint16_t *tex = a->at.tex, *lower = tex;     /* (the lower four rows' texture) */
     const int flat = face == F_TOP || face == F_BOTTOM;
-    const int kind = BLOCK_TEX[blk][face == F_TOP ? 0 : 2];
+    const int kind = BLOCK_TEX[blk][face == F_TOP ? 0 : flat ? 2 : 1];
+    const uint16_t *each[2][9];                        /* ... each block's own, if mixed */
     const int fy = (int)(cell & (WORLD_H - 1));
-    uint32_t near = 0, low = 0;                        /* how far off its upper and lower rows are */
     const uint32_t high = (uint32_t)(face == F_TOP ? r->oy - FIX(fy + 1) : FIX(fy) - r->oy);
     /* a side's left and right edges, from the posts */
     fix au = 0, av = 0, bu = 0, bv = 0, du = 0, dv = 0, eu = 0, ev = 0;
@@ -2386,6 +2415,8 @@ static __attribute__((noinline)) int square(const Squares *q, const Post *a, con
         du = c->at.u - a->at.u, dv = c->at.v - a->at.v, eu = d->at.u - b->at.u, ev = d->at.v - b->at.v;
         au = a->at.u - du / 16, av = a->at.v - dv / 16, bu = b->at.u - eu / 16, bv = b->at.v - ev / 16;
         du >>= 3, dv >>= 3, eu >>= 3, ev >>= 3;
+        if (mixed)
+            mix_each(each, done, nm, face, kind, band_now[a->at.t >> 16], band_now[a->at.t >> 16]);
     }
 #define GROUND(y, U, V, SU, SV)                                                             \
     const RowRays *const w##y = &q->half[row * 2 + (y)];                                    \
@@ -2401,11 +2432,13 @@ static __attribute__((noinline)) int square(const Squares *q, const Post *a, con
         GROUND(4, mu, mv, msu, msv)
         GROUND(7, end_u, end_v, lsu, lsv)
         gdu = (mu - gu) >> 2, gdv = (mv - gv) >> 2, gdsu = (msu - gsu) >> 2, gdsv = (msv - gsv) >> 2;
-        tex = lit_now[band_now[t0 >> 16]][face][kind];
-        lower = lit_now[band_now[t4 >> 16]][face][kind];
-        near = t0, low = t4;
-        if (__builtin_expect(water, 0) && !mixed && clear[0])
-            tex = lower = clear[0];
+        const int hi = band_now[t0 >> 16], lo = band_now[t4 >> 16];
+        if (mixed) {
+            mix_each(each, done, nm, face, kind, hi, lo);
+        } else {
+            tex = mix_tex_of(done[0], face, kind, hi);
+            lower = hi == lo ? tex : mix_tex_of(done[0], face, kind, lo);
+        }
     }
 #undef GROUND
     for (int y = 0; y < 8; y++, out += SCREEN_W / 2) {
@@ -2427,19 +2460,30 @@ static __attribute__((noinline)) int square(const Squares *q, const Post *a, con
         u = into(u, lu, nu), v = into(v, lv, nv);
         uint32_t w = (uint32_t)u << 16 | (v & 0xFFFF);
         const uint32_t dw = ((uint32_t)su << 16) + (uint32_t)sv;
-        if (mask || more) {
-            const uint16_t *const glow = lit ? lit_lamp[lamp_band[(flat ? y < 4 ? near : low : a->at.t) >> 16]][face][LAMP_TEX(blk, face)] : 0;
-            const uint16_t *bits = ao_bits[masks[0]];
+        int m = masks[0];
+        if (mask | mixed && !one) {
+            /* which block: the same for most rows from end to end */
             fix pu = u - lu, pv = v - lv;
-            for (int k = 0; k < 4; k++, w += dw * 2, pu += su * 2, pv += sv * 2) {
-                const int at = one ? 0 : (into(pu, 0, nu) >> 16) + (into(pv, 0, nv) >> 16) * across;
-                uint32_t p = two_texels(mixed && clear[at] ? clear[at] : tex, w, dw);
-                if (!one)
-                    bits = ao_bits[masks[at]];
-                if (some && dark >> at & 1)
-                    p = shade2(p);
-                if (lit && lamp[at])
-                    p = blend2(two_texels(glow, w, dw), p, lamp[at]);
+            const int at = (into(pu, 0, nu) >> 16) + (into(pv, 0, nv) >> 16) * across;
+            if (at != (into(pu + su * 6, 0, nu) >> 16) + (into(pv + sv * 6, 0, nv) >> 16) * across) {
+                for (int k = 0; k < 4; k++, w += dw * 2, pu += su * 2, pv += sv * 2) {
+                    const int in = (into(pu, 0, nu) >> 16) + (into(pv, 0, nv) >> 16) * across;
+                    uint32_t p = two_texels(mixed ? each[y >> 2][in] : tex, w, dw);
+                    const int l = ao_bits[masks[in]][(w >> 13) & 7] >> ((w >> 29) * 2) & 3;
+                    if (l)
+                        p = dark2(p, l);
+                    out[k] = p;
+                }
+                goto drawn;
+            }
+            m = masks[at];
+            if (mixed)
+                tex = each[y >> 2][at];
+        }
+        if (mask && m) {
+            const uint16_t *const bits = ao_bits[m];
+            for (int k = 0; k < 4; k++, w += dw * 2) {
+                uint32_t p = two_texels(tex, w, dw);
                 const int l = bits[(w >> 13) & 7] >> ((w >> 29) * 2) & 3;
                 if (l)
                     p = dark2(p, l);
@@ -2451,32 +2495,20 @@ static __attribute__((noinline)) int square(const Squares *q, const Post *a, con
             out[2] = two_texels(tex, w, dw), w += dw * 2;
             out[3] = two_texels(tex, w, dw);
         }
-        if (all_dark) {
-            const uint32_t blue = sun_blue;
-            uint32_t p0 = out[0], p1 = out[1], p2 = out[2], p3 = out[3];
-            if (__builtin_expect(sun_keep == SUN_FULL, 1))
-                p0 = shade_full(p0, blue), p1 = shade_full(p1, blue), p2 = shade_full(p2, blue), p3 = shade_full(p3, blue);
-            else
-                p0 = shade2(p0), p1 = shade2(p1), p2 = shade2(p2), p3 = shade2(p3);
-            out[0] = p0, out[1] = p1, out[2] = p2, out[3] = p3;
-        }
+drawn:;
         const int l = q->rows[row + (y >> 1)].sheen;
         if (water && l) {
-            const uint32_t s = q->rows[row + (y >> 1)].refl * 0x10001u;
-            const uint32_t rest = 32 - (uint32_t)l, sa = (s & 0x07E0F81Fu) * (uint32_t)l, sb = (s >> 5 & 0x07C0F83Fu) * (uint32_t)l;
-            for (int k = 0; k < 4; k++) {
-                const uint32_t p = out[k];
-                out[k] = ((((p & 0x07E0F81Fu) * rest + sa) >> 5) & 0x07E0F81Fu) | (((p >> 5 & 0x07C0F83Fu) * rest + sb) & 0xF81F07E0u);
-            }
+            sheen_four(out, q->rows[row + (y >> 1)].refl * 0x10001u, (uint32_t)l);
         }
     }
     return 1;
 }
 
 /* a ray's pixels: a texel each, or all the sky (noted for the far land) */
-static __attribute__((noinline)) void ray_pixels(const Squares *q, const RowRays *w, int row, int i, uint32_t *out, uint16_t c)
+static DRAW_CODE void ray_pixels(const Squares *q, const RowRays *w, int row, int i, uint32_t *out, uint16_t c)
 {
     if (at.t && at.t <= SPLIT_TO(hit)) {
+        at_turn = 0;
         split_ray(q->r, w->dx + i * q->stx, w->dz + i * q->stz, out);
         return;
     }
@@ -2497,7 +2529,7 @@ static inline void sky_ray(const RowRays *w, int row, int i, uint32_t *out)
 }
 
 /* cast ray i and draw it: hit */
-static __attribute__((noinline)) void cast_draw(const Squares *q, const RowRays *w, int row, int i, uint32_t *out)
+static DRAW_CODE void cast_draw(const Squares *q, const RowRays *w, int row, int i, uint32_t *out)
 {
     const uint16_t c = cast_one(q, w, i);
     ray_pixels(q, w, row, i, out, c);
@@ -2544,7 +2576,7 @@ static HotRows hot_rows_own;
 static HotRows *hot_rows = &hot_rows_own;
 
 /* A row with posts: the rest of its rays; those of squares (done) are drawn */
-static __attribute__((noinline)) void post_row(const Squares *q, int row, const Post *p, const uint8_t *done, RowNote *note)
+static DRAW_CODE void post_row(const Squares *q, int row, const Post *p, const uint8_t *done, RowNote *note)
 {
     SQ_ROW(row)
     const uint32_t lim = (uint32_t)WIDE_T2 << 16 < q->r->tmax ? (uint32_t)WIDE_T2 << 16 : q->r->tmax;
@@ -2588,7 +2620,7 @@ static __attribute__((noinline)) void post_row(const Squares *q, int row, const 
 }
 
 /* The rows between two with posts (notes a and b): row + 2, then row + 1 and row + 3 */
-static __attribute__((noinline)) void rows_between(const Squares *q, int row, const uint8_t *done, const RowNote *a,
+static DRAW_CODE void rows_between(const Squares *q, int row, const uint8_t *done, const RowNote *a,
                          const RowNote *b, const Post *p)
 {
     RowNote *const mid = &hot_rows->mid;
@@ -3072,7 +3104,7 @@ static void draw_clouds(uint16_t *fb, const Camera *cam, const View *v, const Da
             continue;
         int amount = thick;
         if (off > FIX(CLOUD_FAR / 3))
-            amount = (int)((int64_t)amount * (FIX(CLOUD_FAR) - off) / (FIX(CLOUD_FAR) - FIX(CLOUD_FAR / 3)));
+            amount = (int)((uint32_t)((uint64_t)(uint32_t)amount * (uint32_t)(FIX(CLOUD_FAR) - off) >> 16) / (uint32_t)(CLOUD_FAR - CLOUD_FAR / 3));
         int s[3];                        /* (from the sky's true colour: it changes with the
                                           * light in even steps, 565's would jump) */
         sky_rgb(by, dc, s);
@@ -5248,7 +5280,7 @@ void render_world_part(uint16_t *fb, const World *w, const Camera *cam, int scal
     r.top = w->top;
     r.cols = render_skip_empty ? w->cols : no_cols;
     r.target = target;
-    r.shade = 0;
+    r.shade = 0, r.split = 0;
     /* the window wraps round in memory, and its slots not yet made hold old blocks: rays
      * never reach either (render_view) */
     int inside = world_loaded(w, r.x, r.z) && r.y >= 0;
@@ -5287,8 +5319,7 @@ void render_world_part(uint16_t *fb, const World *w, const Camera *cam, int scal
     r.like = LIGHT_OF(day_level) * 2 > RENDER_LIGHTS ? 0xE71C : 0xF79E;
     r.sheen = 0;
     ao_key = 0xFFFFFFFFu;                   /* (blocks may have changed) */
-    clear_start();
-    memset(clear_key, 0xFF, sizeof clear_key);
+    mix_start();
     memset(ao_memo, 0xFF, sizeof ao_memo);
 #ifdef SPLIT
     sp_sx = (fix)((int64_t)rx * k >> 10), sp_sz = (fix)((int64_t)rz * k >> 10);
@@ -5372,7 +5403,7 @@ void render_world_part(uint16_t *fb, const World *w, const Camera *cam, int scal
         memset(far_mask, 0, (size_t)(rw / 8 * rh));
 #endif
         const Squares q = {&r, fb, fmul(rx, k), fmul(rz, k), rays, half, r.y >= WORLD_H};
-        r.far_t = 0xFFFFFFFFu;
+        r.far_t = 0xFFFFFFFFu, r.split = 1;
         draw_squares(&q);
     } else
 #endif

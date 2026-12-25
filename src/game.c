@@ -2181,6 +2181,40 @@ void game_draw_wear(uint16_t *fb, const Slot *s, int x, int y)
     draw_fill(fb, x + 2, y + 14, left ? left : 1, 1, RGB(255 - green, green, 40));
 }
 
+/* The picture of a thing, 16 x 16: its icon, or its block drawn as in a slot (the last few kept). */
+static const uint16_t *picture_of(int item)
+{
+    enum { KEPT = 16 };
+    static struct { int item; uint16_t px[256]; } kept[KEPT];
+    static uint16_t room[SCREEN_W * 16];
+    const uint16_t *icon = item_icon(item);
+    if (icon)
+        return icon;
+    int at = item % KEPT;
+    for (int k = 0; k < KEPT && kept[at].item && kept[at].item != item; k++)
+        at = (at + 1) % KEPT;
+    if (kept[at].item != item) {
+        for (int y = 0; y < 16; y++)
+            for (int x = 0; x < 16; x++)
+                room[y * SCREEN_W + x] = ICON_KEY;
+        draw_item(room, item, 0, 0);
+        for (int i = 0; i < 256; i++)
+            kept[at].px[i] = room[i / 16 * SCREEN_W + i % 16];
+        kept[at].item = item;
+    }
+    return kept[at].px;
+}
+
+static void draw_kept(uint16_t *fb, const uint16_t *t, int x, int y)
+{
+    for (int ty = 0; ty < 16; ty++) {
+        uint16_t *const row = fb + (y + ty) * SCREEN_W + x;
+        for (int tx = 0; tx < 16; tx++, t++)
+            if (*t != ICON_KEY)
+                row[tx] = *t;
+    }
+}
+
 static void draw_hud(Game *g, uint16_t *fb)
 {
     if (g->hud_off)
@@ -2234,7 +2268,7 @@ static void draw_hud(Game *g, uint16_t *fb)
     for (int i = 0; i < n; i++) {
         const int x = x0 + 1 + i * UI_CELL;
         if (g->inv[i].count) {
-            draw_item(fb, g->inv[i].item, x + 1, y0 + 2);
+            draw_kept(fb, picture_of(g->inv[i].item), x + 1, y0 + 2);
             if (g->mode == MODE_SURVIVAL && g->inv[i].count > 1)
                 game_draw_count(fb, g->inv[i].count, x, y0 + 1);
             game_draw_wear(fb, &g->inv[i], x, y0 + 1);
@@ -2362,30 +2396,6 @@ static int game_boxes(const Game *g, const Camera *eye, int out_of_you, RBox *ou
         n += you_boxes(&g->you, &g->player, &g->hand, g->hurt_ms > 0, &g->world, outside,
                        out + n, YOU_BOXES);
     return n;
-}
-
-/* The picture of a thing, 16 x 16: its icon, or its block drawn as in a slot (the last few kept). */
-static const uint16_t *picture_of(int item)
-{
-    enum { KEPT = 16 };
-    static struct { int item; uint16_t px[256]; } kept[KEPT];
-    static uint16_t room[SCREEN_W * 16];
-    const uint16_t *icon = item_icon(item);
-    if (icon)
-        return icon;
-    int at = item % KEPT;
-    for (int k = 0; k < KEPT && kept[at].item && kept[at].item != item; k++)
-        at = (at + 1) % KEPT;
-    if (kept[at].item != item) {
-        for (int y = 0; y < 16; y++)
-            for (int x = 0; x < 16; x++)
-                room[y * SCREEN_W + x] = ICON_KEY;
-        draw_item(room, item, 0, 0);
-        for (int i = 0; i < 256; i++)
-            kept[at].px[i] = room[i / 16 * SCREEN_W + i % 16];
-        kept[at].item = item;
-    }
-    return kept[at].px;
 }
 
 /* What lies on the ground, bobbing. */

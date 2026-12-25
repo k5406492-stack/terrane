@@ -368,6 +368,43 @@ static void finish(const char *why)
     wait_release();
 }
 
+/* Where the hot tables lie decides what they push out of the data cache, and what pushes them
+ * out: the same frames with the tables slid along by up to 4 KB (a way of the cache). */
+static void slide_trial(void)
+{
+    enum { STEPS = 8, STEP = 512 };
+    static const struct { int yaw, pitch, up; } LOOK[] = {{45, -9, 0}, {277, 0, 0}, {135, -12, 0}, {225, -12, 0}, {45, -25, 18}, {225, -25, 18}};
+    enum { N = (int)(sizeof LOOK / sizeof *LOOK) };
+    uint8_t *const chip = (uint8_t *)(void *)fb;
+    if (fb == fb_own || sizeof fb_own + render_hot_size() + (STEPS - 1) * STEP > ONCHIP_BYTES)
+        return;
+    const fix x = game.player.x, y = game.player.y, z = game.player.z;
+    uint32_t us[STEPS] = {0};
+    char line[160];
+    int n = 0;
+    for (int round = 0; round < 2; round++)
+        for (int k = 0; k < STEPS; k++) {
+            render_hot(0);                 /* (they would overlap themselves) */
+            render_hot(chip + sizeof fb_own + k * STEP);
+            for (int v = 0; v < N; v++) {
+                const Camera c = look(x, y + FIX(LOOK[v].up), z, LOOK[v].yaw, LOOK[v].pitch);
+                render_world(fb, &game.world, &c, 2, -1);
+                const uint32_t a = clock_us();
+                render_world(fb, &game.world, &c, 2, -1);
+                render_world(fb, &game.world, &c, 2, -1);
+                us[k] += clock_us() - a;
+            }
+        }
+    for (int k = 0; k < STEPS; k++)
+        n += snprintf(line + n, sizeof line - (size_t)n, " %u", (unsigned)(us[k] / (4 * N)));
+    glog_line(&glog, clock_ms(), "hot tables slid along by 0, 512 .. 3584 bytes, us a frame:%s", line);
+    glog_line(&glog, clock_ms(), "where things lie: code %08x, game %08x, blocks %08x, stack %08x", (unsigned)(uintptr_t)render_world,
+              (unsigned)(uintptr_t)&game, (unsigned)(uintptr_t)game.world.blocks, (unsigned)(uintptr_t)line);
+    game.player.x = x, game.player.y = y, game.player.z = z;
+    render_hot(0);
+    render_hot(chip + sizeof fb_own);
+}
+
 int main(int argc, char **argv)
 {
     clock_start();
@@ -436,6 +473,9 @@ int main(int argc, char **argv)
         const Camera c1 = game_camera(&game);
         screen_trial(&c1);
         onchip_trial(&c1);
+#ifndef BENCH_QUICK
+        slide_trial();
+#endif
     }
 
     const Player start = game.player;
@@ -496,6 +536,11 @@ int main(int argc, char **argv)
                   (unsigned)(worst_us[r] / 1000), (unsigned)(worst_us[r] % 1000 / 100));
     }
     glog_line(&glog, clock_ms(), "pictures: %s", mismatches ? "SOME DIFFER" : "all the same");
+
+#ifdef BENCH_QUICK                     /* (only the views round the spawn: about 20 s) */
+    finish("done");
+    return 0;
+#endif
 
     /* the biome tour */
     uint32_t tour_worst = 0, tour_total = 0, var_total = 0, var_worst = 0;
