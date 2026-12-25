@@ -13,6 +13,8 @@
 #include "water.h"
 #include "animals.h"
 #include "far.h"
+#include "light.h"
+#include "lamps.h"
 #include "hand.h"
 #include "chips.h"
 #include "you.h"
@@ -139,6 +141,8 @@ typedef struct {
     int has_ring, ring_x, ring_y, ring_z;
     Animals animals;          /* part G: the few friendly animals near you (not saved) */
     FarMap far;               /* the far land past the rays' 48 blocks (far.h; not saved) */
+    Lamps lamps;                        /* (first: tests give a game 0 or its own) */
+    Light light;              /* where the sun's light falls (light.h; not saved) */
     int animal_at;            /* the one under the crosshair, nearer than any block; -1 */
     Foes foes;                /* the hostile creatures near you (foes.h; not saved) */
     int peaceful;             /* MONSTERS: OFF in the options: none come (saved) */

@@ -858,6 +858,10 @@ void world_set(World *w, int x, int y, int z, uint8_t b)
 {
     if (!world_loaded(w, x, z) || (unsigned)y >= WORLD_H)
         return;
+    if (w->lit_n < LIT_CHANGES)
+        w->lit_at[w->lit_n++] = WIDX(x, y, z);
+    else
+        w->lit_n = LIT_CHANGES + 1;
     put_shape(w, x, y, z, block_shaped(b) ? b : B_AIR);
     if (block_shaped(b))
         b = B_AIR;
@@ -865,6 +869,8 @@ void world_set(World *w, int x, int y, int z, uint8_t b)
     if (w->realm != REALM_SURFACE)
         find_gap(w, x, z);
     uint8_t *const col = &w->cols[COL_IDX(x, z)];
+    if (b != B_AIR ? y + 1 > *col : y + 1 == *col)
+        w->line_changed[(z & (WORLD_XZ - 1)) >> 5] |= 1u << (z & 31), w->cols_changed = 1;
     if (b != B_AIR) {
         if (y + 1 > *col)
             *col = (uint8_t)(y + 1);

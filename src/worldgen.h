@@ -79,6 +79,8 @@ int worldgen_land(uint32_t seed, int x, int z, int *region);
  * changed blocks. Row z of the tile goes to cell + z * stride; returns the highest surface
  * (y + 1). */
 int worldgen_far_tile(uint32_t seed, int tx, int tz, int log, uint32_t *cell, int stride);
+/* Only its rows j0 to j1 - 1 (the same cells in the same places), and the highest in them. */
+int worldgen_far_rows(uint32_t seed, int tx, int tz, int log, uint32_t *cell, int stride, int j0, int j1);
 int worldgen_region(uint32_t seed, int x, int z);      /* the biome: REGION_* */
 const char *worldgen_region_name(int region);
 /* The building in 64 x 64 area (rx, rz), if it has one: its kind, first corner and floor. */

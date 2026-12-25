@@ -34,6 +34,7 @@
 #include "sprites.h"
 #include "assets.h"
 #include "worldgen.h"
+#include "village.h"
 #include "daytime.h"
 #include "animals.h"
 #include "shapes.h"
@@ -336,6 +337,18 @@ static uint32_t time_view(const Camera *cam, int scale, const RBox *boxes, int n
     return us;
 }
 
+/* The most memory there is still to be had, in pieces of 64 KB, all given back */
+static unsigned memory_left(void)
+{
+    static void *piece[1024];
+    unsigned n = 0;
+    while (n < 1024 && (piece[n] = malloc(65536)) != 0)
+        n++;
+    for (unsigned i = n; i-- > 0;)
+        free(piece[i]);
+    return n * 64;
+}
+
 static Camera look(fix x, fix y, fix z, int yaw, int pitch)
 {
     game.player.x = x, game.player.y = y, game.player.z = z;
@@ -374,6 +387,7 @@ int main(int argc, char **argv)
     }
     message("BENCHMARK", "MAKING THE WORLD");
     uint32_t t_world = clock_us();
+    glog_line(&glog, clock_ms(), "memory: %u KB to be had before the world", memory_left());
     if (game_init(&game, SEED, MODE_CREATIVE)) {
         finish("not enough memory");
         return 1;
@@ -382,6 +396,7 @@ int main(int argc, char **argv)
     speed_check("at the start");
     onchip_check("at the start");
     memory_check();
+    glog_line(&glog, clock_ms(), "memory: %u KB left with the world made", memory_left());
     {   /* start-up, as Continue or New world: the world, the tables, the first frame */
         uint32_t t_tables = clock_us();
         render_init();
@@ -397,11 +412,17 @@ int main(int argc, char **argv)
     {   /* the far land (far.h), all of it at once here (the game makes it over its first
          * few seconds); every view from here on draws it */
         const uint32_t a = clock_us();
-        far_update(&game.far, &game.world, FLOOR(game.player.x), FLOOR(game.player.z),
-                   FAR_ALL);
+        /* (a piece at a time: the clock must be read before its timer goes round, 2 s) */
+        while (far_update(&game.far, &game.world, FLOOR(game.player.x), FLOOR(game.player.z), 500))
+            clock_us();
         glog_line(&glog, clock_ms(), "far land: %u cells made in %u ms", game.far.made,
                   (unsigned)((clock_us() - a) / 1000));
         render_set_far(&game.far);
+        /* and the shadows, mid morning */
+        const uint32_t b = clock_us();
+        light_update(&game.light, &game.world, FLOOR(game.player.x), FLOOR(game.player.z), DEG(45), 16);
+        glog_line(&glog, clock_ms(), "shadows: 16 strips made in %u us", (unsigned)(clock_us() - b));
+        render_set_light(&game.light, 12);
     }
     glog_line(&glog, clock_ms(), "view %d blocks, half detail, rays fly over %d x %d patches, "
               "%d frames per view and renderer, %d rounds", VIEW_MOVE, 1 << FINEST_LOG,
@@ -487,6 +508,7 @@ int main(int argc, char **argv)
         world_stream(&game.world, x, z, SLOTS * SLOTS);
         const uint32_t gen_us = clock_us() - a, made = game.world.chunks_made - made0;
         far_update(&game.far, &game.world, x, z, FAR_ALL);     /* (not timed) */
+        light_update(&game.light, &game.world, x, z, DEG(45), 16);
         int g = world_ground(&game.world, x, z);
         if (g < SEA_LEVEL)
             g = SEA_LEVEL;
@@ -590,6 +612,102 @@ int main(int argc, char **argv)
         glog_line(&glog, clock_ms(), "far land a frame's share (budget %d) at a time, back at "
                   "the spawn: %u frames, average %u.%u ms, worst %u.%u ms", FAR_BUDGET, frames,
                   MS(frames ? (uint32_t)(all / frames) : 0), MS(worst));
+    }
+    message("BENCHMARK", "WALKING");
+    {   /* the land past FAR_KEPT kept from picture to picture (render.c), and walked out to in
+         * each: walking 0.15 blocks a frame and looking about, north and south too */
+        world_stream(&game.world, sx, sz, SLOTS * SLOTS);
+        while (far_update(&game.far, &game.world, sx, sz, 500))
+            clock_us();
+        light_update(&game.light, &game.world, sx, sz, DEG(45), 16);
+        static const struct { int yaw, pitch, up, turn; } WALK[] = {
+            {0, -8, 0, 0}, {180, -8, 0, 0}, {45, -8, 0, 1}, {0, -15, 18, 0}, {135, -15, 18, 1}, {225, -15, 18, 4}};
+        uint32_t all[2] = {0};
+        for (unsigned n = 0; n < sizeof WALK / sizeof WALK[0] && !esc(); n++) {
+            uint32_t avg[2], most[2] = {0};
+            for (int keep = 0; keep < 2; keep++) {
+                render_far_keep = keep;
+                uint32_t sum = 0;
+                for (int fr = -2; fr < 40; fr++) {
+                    Camera c = look(start.x, start.y + FIX(WALK[n].up), start.z,
+                                    WALK[n].yaw + (WALK[n].turn * fr & 63), WALK[n].pitch);
+                    c.x += fmul(fsin(c.yaw), fr * FIX_ONE * 3 / 20), c.z += fmul(fcos(c.yaw), fr * FIX_ONE * 3 / 20);
+                    const uint32_t a = clock_us();
+                    render_world(fb, &game.world, &c, 2, -1);
+                    const uint32_t us = clock_us() - a;
+                    if (fr >= 0)
+                        sum += us, most[keep] = us > most[keep] ? us : most[keep];
+                }
+                avg[keep] = sum / 40, all[keep] += avg[keep];
+            }
+            glog_line(&glog, clock_ms(), "walking, facing %d, %d, %d up, turning %d: walked out %u.%u ms (worst %u.%u), "
+                      "kept %u.%u (worst %u.%u)", WALK[n].yaw, WALK[n].pitch, WALK[n].up, WALK[n].turn, MS(avg[0]),
+                      MS(most[0]), MS(avg[1]), MS(most[1]));
+        }
+        render_far_keep = 1;
+        glog_line(&glog, clock_ms(), "walking: average walked out %u.%u ms, kept %u.%u ms", MS(all[0] / 6), MS(all[1] / 6));
+    }
+    {   /* the spawn views with the shadows and without, in this same build */
+        uint32_t t[2] = {0};
+        for (int v = 0; v < NVIEWS && !esc(); v++) {
+            const Camera c = look(start.x, start.y + FIX(VIEWS[v].up), start.z, VIEWS[v].yaw, VIEWS[v].pitch);
+            for (int on = 0; on < 2; on++) {
+                render_set_light(&game.light, on ? 12 : 0);
+                render_world(fb, &game.world, &c, 2, -1);
+                const uint32_t a = clock_us();
+                for (int f = 0; f < 4; f++)
+                    render_world(fb, &game.world, &c, 2, -1);
+                t[on] += (clock_us() - a) / 4;
+            }
+        }
+        glog_line(&glog, clock_ms(), "shadows at the spawn: without %u.%u, with %u.%u ms", MS(t[0] / NVIEWS), MS(t[1] / NVIEWS));
+    }
+    message("BENCHMARK", "LAMPLIGHT");
+    {   /* a village by night: its light made, then drawn with it and without */
+        const Village *const v = village_near(game.world.seed, 0, 0, 0);
+        const int x = v ? v->x0 + 24 : sx, z = v ? v->z0 + 24 : sz;
+        world_stream(&game.world, x, z, SLOTS * SLOTS);
+        render_set_far(0);
+        uint32_t frames = 0, worst = 0, t[2] = {0};
+        uint64_t all = 0;
+        lamps_reset(&game.lamps);
+        for (int more = 1; more && frames < 3000 && !esc(); frames++) {
+            const uint32_t a = clock_us();
+            more = lamps_update(&game.lamps, &game.world, x, z, LAMP_BUDGET);
+            const uint32_t us = clock_us() - a;
+            all += us, worst = us > worst ? us : worst;
+        }
+        glog_line(&glog, clock_ms(), "lamplight round a village: %u frames, %u us in all, worst %u.%u ms; memory %s",
+                  (unsigned)frames, (unsigned)all, MS(worst), game.lamps.cell ? "had" : "NOT had");
+        uint32_t put = 0;
+        for (int k = 0; k < 8; k++) {
+            world_set(&game.world, x + 3, world_ground(&game.world, x + 3, z) + (k & 1 ? 0 : 1), z, k & 1 ? B_AIR : B_LANTERN);
+            const uint32_t a = clock_us();
+            lamps_update(&game.lamps, &game.world, x, z, LAMP_BUDGET);
+            const uint32_t us = clock_us() - a;
+            put = us > put ? us : put;
+        }
+        render_set_day(0, DEG(270), 1);
+        render_day_now();
+        render_set_light(0, 0);
+        for (int y = 0; y < 4 && !esc(); y++) {
+            const Camera c = look(FIX(x), FIX(world_ground(&game.world, x, z) + 1) + P_EYE, FIX(z), 45 + 90 * y, -8);
+            for (int on = 0; on < 2; on++) {
+                render_set_lamps(on ? &game.lamps : 0);
+                render_world(fb, &game.world, &c, 2, -1);
+                const uint32_t a = clock_us();
+                for (int f = 0; f < 4; f++)
+                    render_world(fb, &game.world, &c, 2, -1);
+                t[on] += (clock_us() - a) / 4;
+            }
+        }
+        glog_line(&glog, clock_ms(), "a lantern put up or taken down: at most %u.%u ms; the village by night: without lamplight %u.%u, "
+                  "with %u.%u ms", MS(put), MS(t[0] / 4), MS(t[1] / 4));
+        render_set_lamps(0);
+        render_set_day(RENDER_LIGHTS - 1, DEG(90), 0);
+        render_day_now();
+        render_set_far(&game.far);
+        world_stream(&game.world, x + 400, z, SLOTS * SLOTS);
     }
     message("BENCHMARK", "CHUNKS ONE AT A TIME");
     {

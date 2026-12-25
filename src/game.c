@@ -106,6 +106,7 @@ int game_load(Game *g, const uint8_t *buf, long len)
     SaveInfo s;
     if (save_check(buf, len, &s))
         return -1;
+    g->lamps.cell = 0;
     if (world_alloc(&g->world))
         return -2;
     memset(&g->chests, 0, sizeof g->chests), memset(&g->furnaces, 0, sizeof g->furnaces);
@@ -119,6 +120,8 @@ int game_load(Game *g, const uint8_t *buf, long len)
     }
     worldgen_at(&g->world, s.seed, FLOOR(s.x), FLOOR(s.z));
     far_reset(&g->far, s.seed);
+    light_reset(&g->light);
+    lamps_reset(&g->lamps);
     game_reset(g, s.mode);
     for (int i = 0; i < BAG_SLOTS; i++)
         g->inv[i] = s.inv[i];
@@ -148,6 +151,16 @@ int game_load(Game *g, const uint8_t *buf, long len)
     return 0;
 }
 
+/* The sun's angle as the shadows see it (-1: the clock is off: a fixed one), and how dark they
+ * are now: less in bad weather, none by night. */
+static int sun_now(const Game *g) { return g->clock_off ? -1 : day_sun(g->day_ms); }
+static int shade_now(const Game *g)
+{
+    if (g->world.realm != REALM_SURFACE || g->light.off)
+        return 0;
+    return (g->clock_off ? 12 : light_shade(sun_now(g))) * (256 - clampi(g->weather.level, 0, 256)) / 256;
+}
+
 /* Where to face at the start: the way with the most open land before you, looked along five
  * lines across the view (a world could start with your nose against a cliff). */
 static int open_yaw(const Game *g)
@@ -173,12 +186,15 @@ static int open_yaw(const Game *g)
 
 int game_init(Game *g, uint32_t seed, int mode)
 {
+    g->lamps.cell = 0;
     if (world_alloc(&g->world))
         return -1;
     memset(&g->chests, 0, sizeof g->chests), memset(&g->furnaces, 0, sizeof g->furnaces);
     worldgen_free_land();
     worldgen_set_land(LAND_NEW);
     worldgen(&g->world, seed);
+    light_reset(&g->light);
+    lamps_reset(&g->lamps);
     far_reset(&g->far, seed);          /* (the last game may have built in the same land) */
     render_set_realm(REALM_SURFACE);
     fix x, y, z;
@@ -196,6 +212,7 @@ int game_init(Game *g, uint32_t seed, int mode)
 void game_free(Game *g)
 {
     world_free(&g->world);
+    lamps_free(&g->lamps);
     chests_free(&g->chests);
     furnaces_free(&g->furnaces);
 }
@@ -1980,7 +1997,11 @@ void game_update(Game *g, const Input *in, int dt_ms)
     /* keep the window centred on the player: one new chunk a frame, out of sight */
     world_stream(&g->world, FLOOR(g->player.x), FLOOR(g->player.z), 1);
     if (g->world.realm == REALM_SURFACE)      /* the far land: a few cells a frame */
-        far_update(&g->far, &g->world, FLOOR(g->player.x), FLOOR(g->player.z), FAR_BUDGET);
+        far_update(&g->far, &g->world, FLOOR(g->player.x), FLOOR(g->player.z), FAR_BUDGET),
+        light_update(&g->light, &g->world, FLOOR(g->player.x), FLOOR(g->player.z), sun_now(g), 1),
+        lamps_update(&g->lamps, &g->world, FLOOR(g->player.x), FLOOR(g->player.z), LAMP_BUDGET);
+    else if (g->light.step >= 0)              /* (made anew on the way back) */
+        light_reset(&g->light), lamps_reset(&g->lamps);
     g->changes += (unsigned)water_update(&g->water, &g->world, dt_ms);
     g->animals.night = !g->clock_off && day_light(g->day_ms, RENDER_LIGHTS) < RENDER_LIGHTS / 3;
     if (g->animals.night && !g->night_was && g->mode == MODE_SURVIVAL && !g->peaceful &&
@@ -2114,6 +2135,8 @@ void game_update(Game *g, const Input *in, int dt_ms)
     const int ex = FLOOR(g->player.x), ey = FLOOR(g->player.y + P_EYE), ez = FLOOR(g->player.z);
     render_light_at(g->clock_off ? RENDER_LIGHTS - 1 : day_light(g->day_ms, RENDER_LIGHTS), g->world.realm,
                     world_underground(&g->world, ex, ey, ez), light);
+    if (g->world.realm == REALM_SURFACE && !g->light.off)
+        render_lamp_light(lamps_at(&g->lamps, &g->world, ex, ey, ez), world_underground(&g->world, ex, ey, ez), light);
     if (g->player.head_in_water)
         light[0] = light[0] * 5 / 8, light[1] = light[1] * 3 / 4;
     hand_update(&g->hand, &g->player, game_held(g), light, dt_ms);
@@ -2440,7 +2463,8 @@ void game_picture_keys(const Game *g, int scale, uint32_t key[GAME_KEYS])
      * one: it steps every 0.17 s), chunks and far land being made */
     h = 2166136261u;
     MIX(render_sky_shown ? day_sun(g->day_ms) : -1), MIX(g->weather.level < 128);
-    MIX(g->world.chunks_made), MIX(g->far.made);
+    MIX(g->world.chunks_made), MIX(g->far.made), MIX(render_far_behind);
+    MIX(g->light.changed), MIX(shade_now(g)), MIX(g->lamps.changed);
     key[KEY_SLOW] = h;
     /* the HUD (not the frame rate: a picture standing still keeps the number it was drawn
      * with, or it would be drawn again every second) */
@@ -2505,6 +2529,8 @@ static int32_t view_setup(Game *g, Camera *c)
     static RSprite sprites[DROPS_MAX];
     render_set_sprites(sprites, game_sprites(g, sprites));
     render_set_crack(g->target.x, g->target.y, g->target.z, crack_stage(g));
+    render_set_light(&g->light, shade_now(g));
+    render_set_lamps(g->world.realm == REALM_SURFACE && !g->light.off ? &g->lamps : 0);
     render_set_far(g->world.realm == REALM_SURFACE && g->far.on && g->far.seed == g->world.seed ? &g->far : 0);
     return g->target.hit && !g->knocked_out
          ? (int32_t)WIDX(g->target.x, g->target.y, g->target.z) : -1;

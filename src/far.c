@@ -14,7 +14,7 @@ void far_reset(FarMap *m, uint32_t seed)
         FarLevel *v = &m->lv[l];
         memset(v->top, 0, sizeof v->top);
         v->cx = v->cz = 0;
-        v->ring = FAR_FIRST[l], v->at = 0;
+        v->ring = FAR_FIRST[l], v->at = 0, v->half = 0;
     }
 }
 
@@ -73,10 +73,10 @@ static int scan_tile(uint32_t *cell, const World *w, int tx, int tz)
 {
     int high = 1;
     for (int z = 0; z < CHUNK; z++) {
-        uint32_t *o = cell + far_slot(tx * CHUNK, tz * CHUNK + z);
         for (int x = 0; x < CHUNK; x++) {
             int top;
-            o[x] = scan_column(w->blocks + WIDX(tx * CHUNK + x, 0, tz * CHUNK + z), &top);
+            cell[far_slot(tx * CHUNK + x, tz * CHUNK + z)] =
+                scan_column(w->blocks + WIDX(tx * CHUNK + x, 0, tz * CHUNK + z), &top);
             high = top > high ? top : high;
         }
     }
@@ -87,14 +87,17 @@ int far_update(FarMap *m, const World *w, int x, int z, int budget)
 {
     if (!m->on || m->seed != w->seed)
         far_reset(m, w->seed);
-    int made = 0;
-    /* the widest map first: with it alone there is land all the way out */
-    for (int l = FAR_LEVELS - 1; l >= 0; l--) {
+    int made = 0, did = 0;
+    /* the 4 x 4 map first: with it alone there is land a good way out; the widest last, as it
+     * takes the longest and shows the least */
+    static const int8_t ORDER[FAR_LEVELS] = {2, 1, 0, 3};
+    for (int o = 0; o < FAR_LEVELS; o++) {
+        const int l = ORDER[o];
         FarLevel *v = &m->lv[l];
         const int tl = FAR_TLOG[l] + l;                     /* blocks across a tile, log 2 */
         if (x >> tl != v->cx || z >> tl != v->cz) {
             v->cx = x >> tl, v->cz = z >> tl;
-            v->ring = FAR_FIRST[l], v->at = 0;
+            v->ring = FAR_FIRST[l], v->at = 0, v->half = 0;
             /* the tiles all round the player may be built in: read afresh when they are
              * far off again */
             if (l == 0)
@@ -115,20 +118,32 @@ int far_update(FarMap *m, const World *w, int x, int z, int budget)
                         break;                              /* later, when its chunk is made */
                     top = scan_tile(v->cell, w, tx, tz);
                 } else {
-                    top = worldgen_far_tile(m->seed, tx, tz, l,
-                                            v->cell + far_slot(tx * 8, tz * 8), FAR_N);
+                    /* (level 3's take the longest: a half at a time) */
+                    static uint32_t t[8 * 8];
+                    const int whole = l < 3, j0 = v->half ? 4 : 0, j1 = whole || v->half ? 8 : 4;
+                    top = worldgen_far_rows(m->seed, tx, tz, l, t, 8, j0, j1);
+                    for (int i = j0 * 8; i < j1 * 8; i++)
+                        v->cell[far_slot(tx * 8 + (i & 7), tz * 8 + (i >> 3))] = t[i];
+                    budget -= FAR_COST[l], did = 1;
+                    if (!whole && !v->half) {
+                        v->half = 1, v->half_top = top;
+                        v->top[s] = 0;                      /* (the slot's old tile is gone) */
+                        continue;
+                    }
+                    if (v->half)
+                        top = v->half_top > top ? v->half_top : top, v->half = 0;
                 }
                 v->tx[s] = tx, v->tz[s] = tz, v->top[s] = (uint8_t)top;
                 m->max_top = top > m->max_top ? top : m->max_top;
-                budget -= FAR_COST[l];
-                made++;
+                budget -= l ? 0 : FAR_COST[0];
+                made++, did = 1;
             }
             if (++v->at >= 8 * v->ring)
                 v->at = 0, v->ring++;
         }
     }
     m->made += (unsigned)made;
-    return made;
+    return did;
 }
 
 int far_ready(const FarMap *m, int l, int32_t x, int32_t z)

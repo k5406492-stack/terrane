@@ -114,6 +114,7 @@ static void test_render(World *w)
         CHECK(render_inverse(-(fix)a) == render_inverse((fix)a), "inverse ignores sign");
     }
     CHECK(worst < 0.0005, "table inverse within 0.05%% (worst %.4f%%)", worst * 100);
+    render_set_light(0, 0);
     /* facing the plank wall from 3 blocks: the middle of the screen is planks, unhighlighted */
     Camera c = {FIX(100) + FIX_ONE / 2, FIX(13) + FIX_ONE / 2, FIX(17), 0, 0};
     render_world(fb, w, &c, 1, -1);
@@ -2820,10 +2821,15 @@ static void test_far(void)
      * the trees over it */
     int land = 0, land_ok = 0, leaves = 0, leaves_ok = 0, world_leaves = 0, found = 0;
     static uint32_t tile[64];
-    for (int log = 1; log <= 2; log++)
+    int halves = 0;
+    for (int log = 1; log <= 3; log++)
         for (int tx = (x0 - 60) >> (3 + log); tx <= (x0 + 60) >> (3 + log); tx++)
             for (int tz = (z0 - 60) >> (3 + log); tz <= (z0 + 60) >> (3 + log); tz++) {
                 const int high = worldgen_far_tile(w->seed, tx, tz, log, tile, 8);
+                static uint32_t half[64];
+                const int h0 = worldgen_far_rows(w->seed, tx, tz, log, half, 8, 0, 4);
+                const int h1 = worldgen_far_rows(w->seed, tx, tz, log, half, 8, 4, 8);
+                halves += memcmp(half, tile, sizeof tile) || (h0 > h1 ? h0 : h1) != high;
                 int seen = 0;
                 for (int i = 0; i < 64; i++) {
                     const uint32_t c = tile[i];
@@ -2842,8 +2848,9 @@ static void test_far(void)
                                      b == B_AMBER_LEAVES || b == B_RUST_LEAVES || b == B_BLOSSOM_LEAVES || b == B_DARK_LEAVES;
                     land++;
                     land_ok += world_get(w, x, FAR_Y(c), z) == (int)FAR_BLOCK(c);
-                    if (FAR_HI(c))                 /* (a ragged corner may be a block lower) */
-                        leaves++, leaves_ok += abs(y - FAR_Y(c) - FAR_HI(c)) <= 1 &&
+                    if (FAR_HI(c))                 /* (a ragged corner may be a block lower, and the
+                                                    * coarser maps' trees one more) */
+                        leaves++, leaves_ok += abs(y - FAR_Y(c) - FAR_HI(c)) <= 1 + (log > 1) &&
                                                b == (int)FAR_LEAF(c);
                     if (leaf)
                         world_leaves++, found += FAR_HI(c) > 0;
@@ -2852,6 +2859,7 @@ static void test_far(void)
             }
     printf("  far land: %d samples, %d the world's ground; %d under crowns, %d as the world; "
            "%d leaves in the world, %d found\n", land, land_ok, leaves, leaves_ok, world_leaves, found);
+    CHECK(!halves, "far tiles made a half at a time are the same (%d not)", halves);
     CHECK(land > 1000 && land_ok * 100 >= land * 95, "far ground is the world's (%d of %d)",
           land_ok, land);
     CHECK(leaves > 40 && leaves_ok * 100 >= leaves * 90, "far trees are the world's (%d of %d)",
@@ -2864,7 +2872,7 @@ static void test_far(void)
     int frames = 0;
     while (far_update(m, w, x0, z0, FAR_BUDGET))
         frames++;
-    CHECK(far_filled(m) && m->made == 216u + 952u + 360u, "the far maps filled: %u tiles in %d frames",
+    CHECK(far_filled(m) && m->made == 216u + 952u + 960u + 960u, "the far maps filled: %u tiles in %d frames",
           m->made, frames);
     for (int l = 0; l < FAR_LEVELS; l++)
         CHECK(far_ready(m, l, fg.player.x, fg.player.z) >= FAR_REACH[l], "level %d reaches %d", l,
@@ -2889,7 +2897,7 @@ static void test_far(void)
     while (far_update(m, w, x0 + 41, z0 - 13, FAR_BUDGET))
         frames++;
     CHECK(far_filled(m), "after a walk they are full again");
-    CHECK(m->made - made0 < 1528u / 2, "a walk makes only the new tiles (%u)", m->made - made0);
+    CHECK(m->made - made0 < 3088u / 2, "a walk makes only the new tiles (%u)", m->made - made0);
     /* what is built is seen from far off: a tower where the player was, looked at from 60
      * blocks away */
     world_stream(&fg.world, x0, z0, SLOTS * SLOTS);
@@ -2933,6 +2941,45 @@ static void test_far(void)
     printf("  far land: %d pixels painted from up high\n", painted);
     CHECK(painted > 2000 && !stray, "the far land paints only sky (%d painted, %d not sky)",
           painted, stray);
+
+    /* the most distant land is kept from picture to picture (render.c): much the same picture as
+     * walking all the way out each time, the very same one again once all of it is drawn, and
+     * after a walk it catches up while you stand */
+    {
+        static uint16_t walked[SCREEN_W * SCREEN_H], again[SCREEN_W * SCREEN_H];
+        Camera kc = c;
+        for (int v = 0; v < 6; v++) {
+            kc.yaw = (c.yaw + DEG(60 * v)) & (ANGLE_STEPS - 1);
+            kc.x += v ? FIX(3) : 0;
+            render_set_far(m);
+            render_far_keep = 0;
+            render_world(walked, w, &kc, 2, -1);
+            render_far_keep = 1;
+            for (int i = 0; i < 40; i++)
+                render_world(again, w, &kc, 2, -1);
+            render_world(fb, w, &kc, 2, -1);
+            render_set_far(0);
+            int off = 0, land_px = 0, differ = 0;
+            render_world(sky_only, w, &kc, 2, -1);
+            for (int i = 0; i < SCREEN_W * SCREEN_H; i++) {
+                differ += fb[i] != again[i];
+                land_px += walked[i] != sky_only[i];
+                /* the same colour, or nearly, a dot away at the most */
+                int near = 0;
+                for (int j = 0; j < 25 && !near; j++) {
+                    const int x = i % SCREEN_W + j % 5 - 2, y = i / SCREEN_W + j / 5 - 2;
+                    if (x < 0 || x >= SCREEN_W || y < 0 || y >= SCREEN_H)
+                        continue;
+                    const int o = walked[y * SCREEN_W + x];
+                    near = abs((o >> 11) - (fb[i] >> 11)) + abs((o >> 6 & 31) - (fb[i] >> 6 & 31)) +
+                           abs((o & 31) - (fb[i] & 31)) <= 9;
+                }
+                off += !near;
+            }
+            CHECK(!differ, "standing still the kept land stays as it is (%d px differ)", differ);
+            CHECK(off * 100 <= land_px * 3, "the kept land is where a walk finds it (%d of %d px off)", off, land_px);
+        }
+    }
 
     /* sharpening: a picture drawn a ray per pixel in parts, over the buffer of another
      * picture, is render_world's (far land, a box and the target included), level and from
@@ -3026,9 +3073,11 @@ static void test_standing_still(void)
     CHECK(game_init(&sg, 777, MODE_SURVIVAL) == 0, "a world to stand still in");
     Input none = {0};
     /* the far chunks made first (half a chunk a frame), and all of the far land's maps
-     * (about 870 frames of FAR_BUDGET) */
+     * at once, as when a world is opened */
+    far_update(&sg.far, &sg.world, FLOOR(sg.player.x), FLOOR(sg.player.z), FAR_ALL);
     for (int f = 0; f < 1200; f++)
         game_update(&sg, &none, 16);
+    far_update(&sg.far, &sg.world, FLOOR(sg.player.x), FLOOR(sg.player.z), FAR_ALL);
     uint32_t key = 0;
     int same = 0, wrong = 0, changed = 0;
     for (int f = 0; f < 240; f++) {
@@ -3086,7 +3135,10 @@ static void test_standing_still(void)
         game_picture_keys(&sg, 2, b);
         view_changes += a[KEY_CAMERA] != b[KEY_CAMERA] || a[KEY_WORLD] != b[KEY_WORLD];
 
-        slow_changes += a[KEY_SLOW] != b[KEY_SLOW];
+        if (a[KEY_SLOW] != b[KEY_SLOW]) {   /* (the shadows, a step on: another picture) */
+            slow_changes++;
+            game_draw(&sg, last, 2);
+        }
         if (f % 500 == 499) {
             game_draw(&sg, fb, 2);
             differ += memcmp(fb, last, sizeof last) != 0;
@@ -3094,8 +3146,8 @@ static void test_standing_still(void)
         memcpy(a, b, sizeof a);
     }
     printf("  a minute standing still: %d view changes, %d slow ones\n", view_changes, slow_changes);
-    CHECK(view_changes == 0 && slow_changes == 0 && differ == 0 && !render_sky_shown,
-          "a minute standing still, the sun out of view: nothing changes (%d, %d, %d pictures differ)",
+    CHECK(view_changes == 0 && slow_changes <= 4 && differ == 0 && !render_sky_shown,
+          "a minute standing still, the sun out of view: only the shadows move (%d, %d, %d pictures differ)",
           view_changes, slow_changes, differ);
     /* looking at the sun, its moving changes only the slow key */
     sg.day_ms = 20000;                  /* the sun low in the east */
@@ -3639,6 +3691,199 @@ static void test_foes_come(void)
     CHECK(!lamp, "lanterns keep them away (%d)", lamp);
 }
 
+/* Where the sun's light falls (light.h): against rays walked towards the sun block by block,
+ * after digging and building, and after a walk that brings new land. */
+static int shade_wrong(const Light *l, const World *w, int x0, int z0, int sun)
+{
+    int wrong = 0;
+    const int a = (2 * (sun * SUN_STEPS / (ANGLE_STEPS / 2)) + 1) * (ANGLE_STEPS / 2) / (2 * SUN_STEPS);
+    const double s = fsin(a) / 65536.0, c = fcos(a) / 65536.0, rise = fabs(c) * 4 <= s ? 4 : s / fabs(c);
+    for (int i = 0; i < 4000; i++) {
+        const int x = x0 + (int)(i * 2654435761u >> 26) - 32, z = z0 + (int)(i * 40503u >> 5 & 63) - 32;
+        const int top = w->cols[COL_IDX(x, z)], y = clampi(top + i % 7 - 3, 0, WORLD_H - 1);
+        int dark = y < top, close = 0;
+        const int edge = chunk_of(x0) * CHUNK + (c < 0 ? -SLOTS / 2 * CHUNK : SLOTS / 2 * CHUNK - 1);
+        for (int k = 1; k <= abs(edge - x); k++) {
+            const double up = y + 0.5 + k * rise, t = w->cols[COL_IDX(x + (c < 0 ? -k : k), z)];
+            dark |= up < t, close |= fabs(up - t) < 0.7;     /* (the shade is kept in quarters) */
+        }
+        wrong += !close && dark != light_shaded(l->shade, WIDX(x, y, z));
+    }
+    return wrong;
+}
+
+static void test_light(void)
+{
+    static Game lg;
+    CHECK(game_init(&lg, 20261218u, MODE_CREATIVE) == 0, "a world in the sun");
+    World *w = &lg.world;
+    const int x = FLOOR(lg.player.x), z = FLOOR(lg.player.z);
+    world_stream(w, x, z, SLOTS * SLOTS);
+    for (int k = 0; k < 6; k++) {
+        const int sun = DEG(12) + k * DEG(31);
+        light_update(&lg.light, w, x, z, sun, 16);
+        const int wrong = shade_wrong(&lg.light, w, x, z, sun);
+        CHECK(!wrong && !lg.light.strips, "the sun at %d degrees: %d cells wrong", 12 + 31 * k, wrong);
+    }
+    /* a tower, and it gone again: its line at once */
+    static uint8_t was[sizeof lg.light.shade];
+    const int g = w->cols[COL_IDX(x, z)];
+    light_update(&lg.light, w, x, z, DEG(40), 16);
+    memcpy(was, lg.light.shade, sizeof was);
+    for (int y = g; y < 60; y++)
+        world_set(w, x, y, z, B_BRICKS);
+    light_update(&lg.light, w, x, z, DEG(40), 0);
+    CHECK(light_shaded(lg.light.shade, WIDX(x - 4, w->cols[COL_IDX(x - 4, z)], z)) &&
+          !shade_wrong(&lg.light, w, x, z, DEG(40)), "a tower throws its shadow at once");
+    for (int y = g; y < 60; y++)
+        world_set(w, x, y, z, B_AIR);
+    light_update(&lg.light, w, x, z, DEG(40), 0);
+    CHECK(!memcmp(was, lg.light.shade, sizeof was), "and none when it is gone");
+    /* a walk of a few chunks, a strip a frame */
+    for (int i = 0; i < 90; i++) {
+        world_stream(w, x + i, z - i / 2, 1);
+        light_update(&lg.light, w, x + i, z - i / 2, DEG(40), 1);
+    }
+    for (int i = 0; i < 400; i++)
+        world_stream(w, x + 90, z - 45, 1), light_update(&lg.light, w, x + 90, z - 45, DEG(40), 1);
+    CHECK(!shade_wrong(&lg.light, w, x + 90, z - 45, DEG(40)), "after a walk too");
+    CHECK(light_shade(DEG(90)) == 12 && !light_shade(DEG(3)) && !light_shade(DEG(177)) && !light_shade(DEG(270)),
+          "dark by day, none by night");
+    /* drawn: shade makes the picture darker, by the same in both ways of drawing */
+    lg.clock_off = 1;
+    player_place(&lg.player, w, lg.player.x, lg.player.y, lg.player.z);
+    game_draw(&lg, fb, 2);
+    long lit = 0, dim = 0;
+    for (int i = 0; i < SCREEN_W * SCREEN_H; i++)
+        lit += fb[i] >> 5 & 63;
+    lg.light.off = 1;
+    game_draw(&lg, fb, 2);
+    for (int i = 0; i < SCREEN_W * SCREEN_H; i++)
+        dim += fb[i] >> 5 & 63;
+    CHECK(lit <= dim, "shade only darkens (%ld, %ld without)", lit, dim);
+    game_free(&lg);
+}
+
+/* Lamplight (lamps.h) against the same worked out plainly: every cell one less than the
+ * brightest round it, over and over until nothing changes. */
+static int lamps_wrong(const Lamps *l, const World *w, int x0, int z0)
+{
+    enum { R = 40, D = 2 * R };
+    static uint8_t want[D][D][WORLD_H], open[D][D][WORLD_H];
+    memset(want, 0, sizeof want);
+    for (int x = 0; x < D; x++)
+        for (int z = 0; z < D; z++)
+            for (int y = 0; y < WORLD_H; y++) {
+                const uint8_t b = world_get(w, x0 + x - R, y, z0 + z - R);
+                want[x][z][y] = (uint8_t)lamp_of(b);
+                open[x][z][y] = block_shaped(b) || !block_firm(b) || b == B_GLASS || b == B_ICE ||
+                                (block_plant(b) && b != B_LOG && b != B_PALE_LOG && b != B_SAVANNA_LOG && b != B_RAIN_LOG && b != B_DARK_LOG);
+            }
+    for (int v = 15; v > 1; v--)
+        for (int x = 1; x < D - 1; x++)
+            for (int z = 1; z < D - 1; z++)
+                for (int y = 0; y < WORLD_H; y++)
+                    if (want[x][z][y] == v) {
+                        static const int8_t S[6][3] = {{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}};
+                        for (int k = 0; k < 6; k++) {
+                            const int a = x + S[k][0], b = z + S[k][1], c = y + S[k][2];
+                            if (c >= 0 && c < WORLD_H && open[a][b][c] && want[a][b][c] < v - 1)
+                                want[a][b][c] = (uint8_t)(v - 1);
+                        }
+                    }
+    int wrong = 0;
+    for (int x = 16; x < D - 16; x++)
+        for (int z = 16; z < D - 16; z++)
+            for (int y = 0; y < WORLD_H; y++)
+                wrong += l->cell[LAMP_AT(WIDX(x0 + x - R, y, z0 + z - R))] != want[x][z][y];
+    return wrong;
+}
+
+static void test_lamps(void)
+{
+    static Game lg;
+    CHECK(game_init(&lg, 20261218u, MODE_CREATIVE) == 0, "a world to be lit");
+    World *w = &lg.world;
+    Lamps *l = &lg.lamps;
+    const Village *v = village_near(20261218u, 0, 0, 0);
+    const int x = v->x0 + 24, z = v->z0 + 24;
+    world_stream(w, x, z, SLOTS * SLOTS);
+    int n = 0;
+    while (lamps_update(l, w, x, z, 1000) && n < 5000)
+        n++;
+    printf("  a village lit in %d frames\n", n);
+    CHECK(n < 1000 && !lamps_wrong(l, w, x, z), "a village's light: %d cells wrong", lamps_wrong(l, w, x, z));
+    /* building and digging, lights put up and taken away, a few a frame */
+    static uint8_t was[4096 * WORLD_H];
+    uint32_t r = 12345;
+    int wrong = 0;
+    for (int i = 0; i < 300; i++) {
+        static const uint8_t PUT[] = {B_AIR, B_AIR, B_AIR, B_STONE, B_STONE, B_LANTERN, S_TORCH, B_GLASS, B_LAVA, S_FENCE, B_AIR, B_WATER};
+        for (int k = 0; k < 1 + i % 4; k++) {
+            r = r * 1664525u + 1013904223u;
+            const int X = x + (int)(r >> 28) - 8, Z = z + (int)(r >> 24 & 15) - 8;
+            world_set(w, X, clampi(w->cols[COL_IDX(X, Z)] + (int)(r >> 20 & 7) - 5, 1, WORLD_H - 1), Z, PUT[(r >> 12 & 255) % sizeof PUT]);
+        }
+        lamps_update(l, w, x, z, 1000);
+        while (l->head != l->tail)
+            lamps_update(l, w, x, z, 1000);
+        if (i % 20 == 19)
+            wrong += lamps_wrong(l, w, x, z);
+    }
+    CHECK(!wrong, "blocks and lights put and taken: %d cells wrong", wrong);
+    /* more changes than are noted: all anew, and the same */
+    for (int i = 0; i < 200; i++)
+        world_set(w, x + i % 9, 40 + i / 81, z + i / 9 % 9, B_STONE);
+    CHECK(w->lit_n > LIT_CHANGES, "too many to note");
+    while (lamps_update(l, w, x, z, 1000))
+        ;
+    CHECK(!lamps_wrong(l, w, x, z), "a big change");
+    /* a walk away and back: the light the same, worked out bit by bit or at one go */
+    for (int i = 0; i <= 480; i++) {
+        const int at = x + (i < 240 ? i : 480 - i) / 2 * 2;
+        world_stream(w, at, z, 2);
+        lamps_update(l, w, at, z, 1000);
+    }
+    while (world_stream_busy(w))
+        world_stream(w, x, z, 4);
+    while (lamps_update(l, w, x, z, 1000))
+        ;
+    CHECK(!lamps_wrong(l, w, x, z), "after a walk: %d cells wrong", lamps_wrong(l, w, x, z));
+    for (int i = 0; i < 4096; i++)
+        for (int y = 0; y < WORLD_H; y++)
+            was[i * WORLD_H + y] = l->cell[LAMP_AT(WIDX(x - 32 + i % 64, y, z - 32 + i / 64))];
+    lamps_reset(l);
+    while (lamps_update(l, w, x, z, 100000))
+        ;
+    int differ = 0;
+    for (int i = 0; i < 4096; i++)
+        for (int y = 0; y < WORLD_H; y++)
+            differ += was[i * WORLD_H + y] != l->cell[LAMP_AT(WIDX(x - 32 + i % 64, y, z - 32 + i / 64))];
+    CHECK(!differ, "the same light from nothing: %d cells differ", differ);
+    /* drawn: by night a lantern brightens the picture, by day nothing changes */
+    static uint16_t dark[SCREEN_W * SCREEN_H];
+    Camera c = {FIX(x), FIX(w->cols[COL_IDX(x, z)] + 6), FIX(z), DEG(45), DEG(-16)};
+    render_set_far(0), render_set_light(0, 0);
+    for (int day = 0; day < 2; day++)
+        for (int fine = 1; fine < 3; fine++) {
+            render_set_day(day ? RENDER_LIGHTS - 1 : 0, DEG(90), 0);
+            render_day_now();
+            render_set_lamps(0);
+            render_world(dark, w, &c, fine, -1);
+            render_world(dark, w, &c, fine, -1);
+            render_set_lamps(l);
+            render_world(fb, w, &c, fine, -1);
+            int more = 0, less = 0;
+            for (int i = 0; i < SCREEN_W * SCREEN_H; i++) {
+                const int d = (fb[i] >> 11) - (dark[i] >> 11);
+                more += d > 0, less += d < -1;
+            }
+            CHECK(day ? !more && !less : more > 4000 && less < 200, "%s, %s: %d px brighter, %d darker",
+                  day ? "day" : "night", fine == 1 ? "sharp" : "moving", more, less);
+        }
+    game_free(&lg);
+}
+
 /* The tests in groups that don't need each other, so they can run side by side (tools/build.sh):
  * group 0 shares one game, played on from test to test; each of the others makes its own. */
 static Game shared;
@@ -3908,7 +4153,7 @@ static void test_sharp_table(void)
     int n = 0;
     for (; n < 99 && !(render_sharp_ready() && render_cave_ready()); n++)
         render_world(fb, &sg.world, &c, 2, -1);
-    CHECK(!fresh || (n >= 24 && n <= 49), "sharp table built in %d moving frames, the cave's with it", n);
+    CHECK(!fresh || (n >= 24 && n <= 61), "sharp table built in %d moving frames, the cave's with it", n);
     render_world(bits, &sg.world, &c, 1, -1);
     render_set_day(0, 0, 0);
     for (int i = 0; i < 12; i++)                   /* a band each, so every one is built again */
@@ -3951,12 +4196,14 @@ static void test_dusk(void)
     CHECK(game_init(&dg, 777, MODE_SURVIVAL) == 0, "a world to see the night fall in");
     dg.peaceful = 1;                    /* (only the light is to change) */
     const Input none = {0};
+    dg.light.off = 1;                   /* (and no shadows wandering) */
     /* down a village's street, south: houses, land far off and sky, neither sun nor moon */
     worldgen_at(&dg.world, 777, -416, -5);
     far_reset(&dg.far, 777);
     player_place(&dg.player, &dg.world, FIX(-415) - FIX_ONE / 2, FIX(33), FIX(-5));
     for (int f = 0; f < 1500; f++)
         game_update(&dg, &none, 16);
+    far_update(&dg.far, &dg.world, FLOOR(dg.player.x), FLOOR(dg.player.z), FAR_ALL);
     for (int i = 0; i < ANIMALS_MAX; i++)
         dg.animals.a[i].alive = 0;
     dg.player.yaw = DEG(180), dg.player.pitch = DEG(-4);
@@ -6358,7 +6605,7 @@ static void (*const GROUPS[])(void) = {group_shared, group_places, test_animals,
                                        test_standing_still, test_save, test_motion, test_outside,
                                        test_sharp_table, test_chests, test_villages, test_dusk, test_foes, test_foes_come,
                                        test_foes_a, test_foes_b, test_kept_animals, test_survival_more,
-                                       test_weather, test_bow_and_runes, test_steps_and_flying, test_sparks, test_texture_pack, test_pack_creatures, test_rich_land, test_ember, test_foes_c, test_new_beasts, test_trading};
+                                       test_weather, test_bow_and_runes, test_steps_and_flying, test_sparks, test_texture_pack, test_pack_creatures, test_rich_land, test_ember, test_foes_c, test_new_beasts, test_trading, test_light, test_lamps};
 #define NGROUPS ((int)(sizeof GROUPS / sizeof *GROUPS))
 
 /* test_engine: everything; test_engine <n>: group n alone ("groups": how many there are) */

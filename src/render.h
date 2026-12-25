@@ -115,6 +115,21 @@ void render_set_boxes(const RBox *boxes, int n);
  * drawn only out in the open on the surface (not underground or under water). */
 struct FarMap;
 void render_set_far(const struct FarMap *m);
+/* The sun's light on the land (light.h) from this picture on, shade `dark` 32nds darker; 0: none. */
+struct Light;
+void render_set_light(const struct Light *l, int dark);
+/* rgb (as render_light_at gives it) with lamplight of a level (lamps.h) on it */
+void render_lamp_light(int level, int underground, int rgb[3]);
+/* The light of torches and lamps (lamps.h), seen at night and underground; 0: none. */
+struct Lamps;
+void render_set_lamps(const struct Lamps *l);
+/* 1: the bed shows through shallow water */
+extern int render_clear;
+/* 1: the land past FAR_KEPT is drawn into a ring round the player that lasts from picture to
+ * picture (see KEPT_N); 0: walked out to for every picture (tests). */
+extern int render_far_keep;
+/* Counts the pictures that may have left some of that ring for the next one to draw. */
+extern unsigned render_far_behind;
 
 /* Where the small tables every ray looks at lie: in render_hot_size() bytes at `to` (faster
  * memory, say), or 0: back in their own. Between frames. */

@@ -101,6 +101,7 @@ typedef struct {
     uint8_t *block;
 } ChunkEdits;
 
+#define LIT_CHANGES 128
 typedef struct {
     uint8_t *blocks;   /* WORLD_VOLUME bytes */
     uint8_t *tops[TOP_LEVELS]; /* height maps, TOP_SIZE(i) bytes, kept up to date by world_set */
@@ -109,6 +110,12 @@ typedef struct {
      * gap_hi. Rays cross it in one go there, as they do over tops on the surface. */
     uint8_t *gap_lo, *gap_hi;
     uint8_t *cols;     /* each column's height, at COL_IDX: a WIDX without its y */
+    /* the lines along x (window z, a bit each) where world_set changed one, for light.h */
+    uint32_t line_changed[WORLD_XZ / 32];
+    int cols_changed;
+    /* the cells it changed, for lamps.h; lit_n over LIT_CHANGES: more than were noted */
+    uint32_t lit_at[LIT_CHANGES];
+    int lit_n;
     uint32_t seed;
     int top;           /* no block at or above this y: rays above it heading up see sky */
     /* which chunk each slot holds: slot (cx & 15, cz & 15); NO_CHUNK while it holds none */

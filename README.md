@@ -12,6 +12,7 @@ A first-person 3D block-building game for the TI-Nspire CX II calculator, writte
 | ![A portal in the Ember, and a tusker](docs/portal.png) | ![An Ember fortress, a drifter and a cinder wisp](docs/fortress.png) |
 | ![Trading with a smith](docs/trading.png) | ![Crafting at a workbench](docs/crafting.png) |
 | ![Wolves among the ice spires](docs/spires.png) | ![A bone knight in the Hollow](docs/hollow.png) |
+| ![Lanterns lighting a village by night](docs/lamplight.png) | ![The sand showing through shallow water](docs/shallows.png) |
 
 ![All the animals and monsters](docs/creatures.png)
 
@@ -22,6 +23,8 @@ picture; shown at twice the calculator's 320 x 240.)
 
 - An endless world from a seed: seas, rivers, mountain ranges, canyons, caves, sixteen kinds of
   land and villages.
+- Land drawn out to 960 blocks, the shadows of trees, houses and hills moving with the sun, water you
+  can see the bottom of near the shore, and torches and lanterns that light what is round them.
 - Survival (gather, craft, eat, mind the drops) or creative (any block, any time, and flying).
 - Hunger, food and cooking; a furnace that smelts ore; beds, torches and four sets of armour.
 - Farming: till, sow and reap wheat, plant saplings, breed animals and shear sheep.

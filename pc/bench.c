@@ -19,6 +19,7 @@
 #include <string.h>
 #include "../src/draw.h"
 #include "../src/game.h"
+#include "../src/village.h"
 #include "../src/worldgen.h"
 
 static uint16_t fb[SCREEN_W * SCREEN_H];
@@ -46,6 +47,18 @@ int main(int argc, char **argv)
         getenv("BENCH_EMBER") ? game_portal(&g) : game_travel(&g);
     if (place)
         world_stream(&g.world, (int)atof(argv[5]), (int)atof(argv[7]), SLOTS * SLOTS);
+    /* BENCH_VILLAGE: seen from the middle of the nearest village, its lamps lit (BENCH_NO_LAMPS: not) */
+    if (getenv("BENCH_VILLAGE")) {
+        const Village *const v = village_near(g.world.seed, 0, 0, 0);
+        const int x = v->x0 + 24, z = v->z0 + 24;
+        world_stream(&g.world, x, z, SLOTS * SLOTS);
+        g.player.x = FIX(x), g.player.z = FIX(z), g.player.y = FIX(world_ground(&g.world, x, z) + 1);
+        if (!getenv("BENCH_NO_LAMPS"))
+            while (lamps_update(&g.lamps, &g.world, x, z, LAMP_BUDGET))
+                ;
+        else
+            g.light.off = 1;
+    }
     /* BENCH_TIME: seconds into the day, with the clock, sun and stars on (part E) */
     const char *time_env = getenv("BENCH_TIME");
     if (time_env) {
@@ -56,6 +69,10 @@ int main(int argc, char **argv)
     render_init();
     /* the far land, all made (as after the game's first few seconds); counted in init too.
      * BENCH_NO_FAR: none drawn */
+    if (getenv("BENCH_NO_SHADE"))
+        g.light.off = 1;
+    if (getenv("BENCH_NO_CLEAR"))
+        render_clear = 0;
     if (getenv("BENCH_NO_AO"))
         render_ao = 0;
     if (getenv("BENCH_NO_SHEEN"))

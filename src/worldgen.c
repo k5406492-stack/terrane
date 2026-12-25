@@ -895,15 +895,29 @@ typedef struct {
     int x, z, g, kind, size;
 } Tree;
 
+static int tree_on(uint32_t seed, uint32_t h, int x, int z, Col c, Tree *t);
+
+/* The number a tree cell's tree comes from, and where in the cell it would stand; 0: none
+ * there even in a forest. */
+static int tree_spot(uint32_t seed, int ccx, int ccz, uint32_t *q, int *x, int *z)
+{
+    const uint32_t h = *q = hash3(seed + 10, ccx, 0, ccz);
+    *x = ccx * TREE_CELL + 1 + (int)(h % (TREE_CELL - 2));
+    *z = ccz * TREE_CELL + 1 + (int)((h >> 8) % (TREE_CELL - 2));
+    return (h >> 16) % 100 < 75;
+}
+
 static int tree_in_cell(uint32_t seed, int ccx, int ccz, Tree *t)
 {
-    uint32_t h = hash3(seed + 10, ccx, 0, ccz);
-    int x = ccx * TREE_CELL + 1 + (int)(h % (TREE_CELL - 2));
-    int z = ccz * TREE_CELL + 1 + (int)((h >> 8) % (TREE_CELL - 2));
-    int roll = (int)((h >> 16) % 100);
-    if (roll >= 75)
-        return 0;                                  /* no tree here even in a forest */
-    Col c = column(seed, x, z);
+    uint32_t h;
+    int x, z;
+    return tree_spot(seed, ccx, ccz, &h, &x, &z) && tree_on(seed, h, x, z, column(seed, x, z), t);
+}
+
+/* ... the tree there, on the column c. */
+static int tree_on(uint32_t seed, uint32_t h, int x, int z, Col c, Tree *t)
+{
+    const int roll = (int)((h >> 16) % 100);
     const int wet_ok = c.region == REGION_MARSH && c.h >= SEA_LEVEL - 1;  /* drowned trees */
     if ((c.h <= SEA_LEVEL + 1 && !wet_ok) || c.rock == BARE || c.h + 13 >= WORLD_H || c.h >= snow_line(c.region))
         return 0;
@@ -1137,11 +1151,11 @@ static void plant_trees(Gen *g)
 
 /* noise2 at the FAR_S x FAR_S samples of a tile: the first at x0, z0, then every step. Each
  * lattice row's blends along x are made once (as noise2_chunk). */
-static void noise2_far(uint32_t seed, int x0, int z0, int step, int cl, int out[FAR_S][FAR_S])
+static void noise2_far(uint32_t seed, int x0, int z0, int step, int cl, int out[FAR_S][FAR_S], int j0, int j1)
 {
-    const int mask = (1 << cl) - 1, cz0 = z0 >> cl;
-    const int n = ((z0 + (FAR_S - 1) * step) >> cl) - cz0 + 2;     /* 5 at the most: 28 / 8 + 2 */
-    int row[6][FAR_S];
+    const int mask = (1 << cl) - 1, cz0 = (z0 + j0 * step) >> cl;
+    const int n = ((z0 + (j1 - 1) * step) >> cl) - cz0 + 2;        /* 9 at the most: 56 / 8 + 2 */
+    int row[FAR_S + 2][FAR_S];
     for (int c = 0; c < n; c++) {
         int at = (x0 >> cl) - 1, l0 = 0, l1 = 0;
         for (int i = 0; i < FAR_S; i++) {
@@ -1152,7 +1166,7 @@ static void noise2_far(uint32_t seed, int x0, int z0, int step, int cl, int out[
             row[c][i] = lerp(l0, l1, smooth((x & mask) << (15 - cl)));
         }
     }
-    for (int j = 0; j < FAR_S; j++) {
+    for (int j = j0; j < j1; j++) {
         const int z = z0 + j * step, c = (z >> cl) - cz0, f = smooth((z & mask) << (15 - cl));
         for (int i = 0; i < FAR_S; i++)
             out[j][i] = lerp(row[c][i], row[c + 1][i], f);
@@ -1204,14 +1218,20 @@ static int far_crown(uint32_t seed, const Tree *t, int dx, int dz, int *hi, int 
 
 int worldgen_far_tile(uint32_t seed, int tx, int tz, int log, uint32_t *cell, int stride)
 {
+    return worldgen_far_rows(seed, tx, tz, log, cell, stride, 0, FAR_S);
+}
+
+int worldgen_far_rows(uint32_t seed, int tx, int tz, int log, uint32_t *cell, int stride, int j0, int j1)
+{
     const int step = 1 << log, x0 = tx * FAR_S * step, z0 = tz * FAR_S * step, mid = step / 2;
     const int n = grids();
     const Grid *const gr = grid();
     int f[GRIDS_MOST][FAR_S][FAR_S], high = 1;
+    Col col[FAR_S][FAR_S];
     for (int i = 0; i < n; i++)
-        noise2_far(seed + gr[i].add, x0 + mid, z0 + mid, step, gr[i].cl, f[i]);
+        noise2_far(seed + gr[i].add, x0 + mid, z0 + mid, step, gr[i].cl, f[i], j0, j1);
     const Village *const vil = village_at(seed, x0, z0);       /* (a tile is in one area) */
-    for (int j = 0; j < FAR_S; j++)
+    for (int j = j0; j < j1; j++)
         for (int i = 0; i < FAR_S; i++) {
             int v[GRIDS_MOST];
             for (int g = 0; g < n; g++)
@@ -1219,6 +1239,7 @@ int worldgen_far_tile(uint32_t seed, int tx, int tz, int log, uint32_t *cell, in
             Col c = land_mix(v);
             if (vil)
                 c.h = village_ground(vil, x0 + mid + i * step, z0 + mid + j * step, c.h);
+            col[j][i] = c;
             const int sea = c.h < SEA_LEVEL, y = sea ? SEA_LEVEL : c.h;
             int b = !sea ? land_top(c, f[G_FL4][j][i])
                          : ground_of(c.region) == REGION_COLD ? B_ICE : B_WATER;
@@ -1232,13 +1253,26 @@ int worldgen_far_tile(uint32_t seed, int tx, int tz, int log, uint32_t *cell, in
     /* the trees, each where the world has it: its crown over the samples under it */
     const int size = FAR_S * step;
     const int a0 = floordiv(x0 - TREE_REACH, TREE_CELL), a1 = floordiv(x0 + size - 1 + TREE_REACH, TREE_CELL);
-    const int b0 = floordiv(z0 - TREE_REACH, TREE_CELL), b1 = floordiv(z0 + size - 1 + TREE_REACH, TREE_CELL);
+    const int b0 = floordiv(z0 + j0 * step - TREE_REACH, TREE_CELL), b1 = floordiv(z0 + j1 * step - 1 + TREE_REACH, TREE_CELL);
     for (int a = a0; a <= a1; a++)
         for (int b = b0; b <= b1; b++) {
             Tree t;
-            if (!tree_in_cell(seed, a, b, &t))
+            if (step >= 4) {
+                /* far off: the ground of the nearest sample, two blocks away at the most, will
+                 * do, and a tree between samples doesn't show (working out the land under every
+                 * tree took ten times as long as all the rest) */
+                uint32_t h;
+                int x, z;
+                if (!tree_spot(seed, a, b, &h, &x, &z))
+                    continue;
+                const int i = clampi((x - x0) >> log, 0, FAR_S - 1), j = clampi((z - z0) >> log, j0, j1 - 1);
+                if (abs(x0 + mid + i * step - x) > 2 || abs(z0 + mid + j * step - z) > 2 ||
+                    !tree_on(seed, h, x, z, col[j][i], &t))
+                    continue;
+            } else if (!tree_in_cell(seed, a, b, &t)) {
                 continue;
-            for (int j = 0; j < FAR_S; j++) {
+            }
+            for (int j = j0; j < j1; j++) {
                 const int dz = z0 + mid + j * step - t.z;
                 if (dz < -2 || dz > 2)
                     continue;
