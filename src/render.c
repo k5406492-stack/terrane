@@ -29,7 +29,8 @@ static const uint16_t FACE_SHADE[NFACES_PLAIN] = {256, 140, 208, 172};
 /* Underground (rock over the camera) the view is shorter and fades into darkness: caves
  * have no sky for rays to skip through, so each ray steps through every block it passes. */
 #ifndef CAVE_BLOCKS
-#define CAVE_BLOCKS 16
+#define CAVE_BLOCKS 40             /* underground (16 until 2.5: its caverns are wider than that now) */
+#define WATER_BLOCKS 16            /* under water */
 #endif
 #ifndef CAVE_LOOP
 #define CAVE_LOOP 1      /* underground, rays use cave_dir */
@@ -554,6 +555,8 @@ void render_set_day(int light, int sun, int sky_things)
 
 void render_set_realm(int realm)
 {
+    if (realm == REALM_DEEPS)
+        realm = REALM_SURFACE;          /* (its caves look like the surface's) */
     if (realm == cave_realm)
         return;
     cave_realm = realm;
@@ -648,7 +651,7 @@ void render_init(void)
         band_sharp[d] = (uint8_t)b;
         band_cave[d] = (uint8_t)(d / cb < NBANDS ? d / cb : NBANDS - 1);
         band_ember[d] = (uint8_t)(d / EMBER_BAND < NBANDS ? d / EMBER_BAND : NBANDS - 1);
-        band_water[d] = (uint8_t)(d * NBANDS / CAVE_BLOCKS < NBANDS ? d * NBANDS / CAVE_BLOCKS
+        band_water[d] = (uint8_t)(d * NBANDS / WATER_BLOCKS < NBANDS ? d * NBANDS / WATER_BLOCKS
                                                                      : NBANDS - 1);
     }
     memset(sharp_level, -1, sizeof sharp_level);     /* built when first needed */
@@ -726,6 +729,7 @@ typedef struct {
     int skip_water;           /* the camera is under water: look through it */
     uint32_t tmax;            /* how far rays go, 16.16 */
     int cave;                 /* which of RAYS: 16 underground (cave_dir), 24 in the other realms' caverns, 0 */
+    int dark;                 /* underground: under the lowest layer it goes on, in the dark */
     uint16_t up_sky;          /* seen by rays that leave over the top of the world */
     uint32_t ao_t;            /* how far corner shading goes (ambient occlusion, below) */
     uint32_t far_t;           /* from here a texture is one flat colour */
@@ -832,7 +836,7 @@ static int ao_mask;
 static void make_ao(void)
 {
     for (int b = 0; b < 256; b++)
-        ao_blocks[b] = (uint8_t)(b < B_COUNT && block_firm((uint8_t)b));
+        ao_blocks[b] = (uint8_t)(b < B_COUNT && block_firm((Block)b));
     for (int m = 0; m < 256; m++)
         for (int i = 0; i < 64; i++) {
             /* where in the face, 0..1 across (u) and down (v); bits of m: u-, u+, v-, v+,
@@ -1101,7 +1105,7 @@ static DRAW_CODE uint32_t lamp_done(const Ray *r, uint32_t n, int far)
 
 /* what the light does to a face of block b at idx, far blocks off, n the open cell before it */
 static inline __attribute__((always_inline)) uint32_t
-light_done(const Ray *r, uint32_t n, uint32_t idx, int face, uint8_t b, uint32_t far)
+light_done(const Ray *r, uint32_t n, uint32_t idx, int face, Block b, uint32_t far)
 {
     uint32_t done = IN_SHADE(r, n, b) ? MIX_SHADE : 0;
     if (__builtin_expect(r->lamp != 0, 0))
@@ -1141,7 +1145,7 @@ static At at;                              /* the last ray cast */
 #define SHADE_ATTR DRAW_CODE
 #endif
 static SHADE_ATTR uint16_t shade_hit(const Ray *r, fix dx, fix dy, fix dz,
-                                     uint32_t t, int face, uint8_t b, uint32_t idx)
+                                     uint32_t t, int face, Block b, uint32_t idx)
 {
     fix hu, hv;
     int tex;
@@ -1685,6 +1689,8 @@ next:
             }
         } else {
             if (y < 0) {
+                if (r->dark)
+                    return sky;                        /* (out of the bottom: it goes on in the dark) */
                 b = B_STONE;
                 face = F_TOP;
                 goto hit;
@@ -1785,11 +1791,8 @@ cave_dir(const Ray *r, fix dx, fix dy, fix dz, uint32_t tdy, uint16_t sky,
                     break;
                 }
             } else {
-                if (y < 0) {
-                    b = B_STONE;
-                    face = F_TOP;
-                    break;
-                }
+                if (y < 0)
+                    return sky;                 /* (as r->dark: there is only rock and cave here) */
                 if (STOPS(base, y)) {
                     face = F_TOP;
                     break;
@@ -3552,7 +3555,7 @@ __attribute__((noinline)) static void draw_crack(uint16_t *fb, const World *w, c
     const int block = world_get(w, crack.x, crack.y, crack.z);
     const fix eye[3] = {s->ex - FIX(crack.x), s->ey - FIX(crack.y), s->ez - FIX(crack.z)};
     const char most = (char)('0' + crack.stage);
-    if (!block_firm((uint8_t)block) || block_shaped((uint8_t)block))
+    if (!block_firm((Block)block) || block_shaped((Block)block))
         return;
     /* turned one of four ways, by where the block is */
     const int flip = (crack.x * 7 + crack.y * 5 + crack.z * 3) & 3;
@@ -3560,7 +3563,7 @@ __attribute__((noinline)) static void draw_crack(uint16_t *fb, const World *w, c
         const int axis = k >> 1, on = k & 1 ? 1 : -1;
         if (k & 1 ? eye[axis] <= FIX_ONE : eye[axis] >= 0)
             continue;                              /* turned away */
-        const uint8_t by = world_get(w, crack.x + (axis == 0 ? on : 0), crack.y + (axis == 1 ? on : 0),
+        const Block by = world_get(w, crack.x + (axis == 0 ? on : 0), crack.y + (axis == 1 ? on : 0),
                                      crack.z + (axis == 2 ? on : 0));
         if (block_firm(by) && !block_shaped(by))
             continue;                              /* against another block */
@@ -3719,7 +3722,7 @@ typedef struct {
     const uint16_t *px;
 } Side;
 
-typedef struct { int x, y, z; fix far; uint8_t id; } ShapeAt;
+typedef struct { int x, y, z; fix far; Block id; } ShapeAt;
 #define SHAPES_SEEN 320
 static ShapeAt shapes[SHAPES_SEEN];
 static int shapes_n;
@@ -3732,7 +3735,7 @@ static const uint16_t *sprite_lit(const BoxScene *s, int spr, int shade, int f)
 {
     enum { KEPT_LOG = 7, KEPT = 1 << KEPT_LOG };
     static struct { uint32_t key, air; unsigned by; uint16_t px[256]; } kept[KEPT];
-    const int glow = spr == SPR_TORCH || spr == SPR_FLAME || spr == SPR_LANTERN || spr == SPR_LANTERN_TOP;
+    const int glow = spr == SPR_TORCH || spr == SPR_FLAME || spr == SPR_LANTERN || spr == SPR_LANTERN_TOP || spr == SPR_VINE_LIT;
     const uint32_t light = (uint32_t)s->light[0] | (uint32_t)s->light[1] << 10 | (uint32_t)s->light[2] << 20;
     const uint32_t air = light * 31u ^ (uint32_t)(s->fog[0] << 16 | s->fog[1] << 8 | s->fog[2]);
     f &= ~15;
@@ -4287,9 +4290,10 @@ static int plant_seen(const Sight *g, const fix cell[3])
 }
 
 /* thin things that grow: two or four sheets, much air between them */
-static int leafy(uint8_t b)
+static int leafy(Block b)
 {
-    return shape_plant(b) || shape_wild(b) || shape_wheat(b) || b == B_WHEAT || b == B_REEDS || b == B_BERRY_BUSH;
+    return shape_plant(b) || shape_wild(b) || shape_wheat(b) || b == B_WHEAT || b == B_REEDS || b == B_BERRY_BUSH ||
+           shape_vine(b) || b == S_ROOTS || b == S_WEB || shape_drip(b);
 }
 
 static void draw_shape(uint16_t *fb, const World *w, const BoxScene *s, const ShapeAt *a, const int clip[4])
@@ -4459,6 +4463,16 @@ static void sprites_find(const BoxScene *s)
 #ifndef PLANT_VIEW
 #define PLANT_VIEW 11
 #endif
+#ifndef BURIED_NEAR
+#define BURIED_NEAR 9
+#endif
+/* rock over it, and the land well above it on all four sides (world_in_dark, but quick) */
+static int buried(const World *w, int x, int y, int z)
+{
+    const int up = y + 5;
+    return w->cols[COL_IDX(x, z)] > up && w->cols[COL_IDX(x - 5, z)] > up && w->cols[COL_IDX(x + 5, z)] > up &&
+           w->cols[COL_IDX(x, z - 5)] > up && w->cols[COL_IDX(x, z + 5)] > up && world_underground(w, x, y, z);
+}
 static void shapes_find(const World *w, const BoxScene *s, int view)
 {
     const int cx = chunk_of(FLOOR(s->ex)), cz = chunk_of(FLOOR(s->ez)), n = view / CHUNK + 1;
@@ -4485,6 +4499,9 @@ static void shapes_find(const World *w, const BoxScene *s, int view)
                 fix u = fmul(dx, v->u[0]) + fmul(dy, v->u[1]) + fmul(dz, v->u[2]);
                 u = u < 0 ? -u : u;
                 if (u - fmul(th, a) > rh)
+                    continue;
+                /* from outside, what grows in the caves under you: out of sight, but for what is near */
+                if (!s->cave && a > FIX(BURIED_NEAR) && buried(w, x, y, z))
                     continue;
                 if (shapes_n == SHAPES_SEEN) {
                     if (view > 6)
@@ -5159,7 +5176,7 @@ static void boxes_now(uint16_t *fb, const World *w, const Camera *cam, int cave,
                       fix uy, fix uz, int over)
 {
     BoxScene bs = {{{fx, fy, fz}, {rx, 0, rz}, {ux, uy, uz}}, cam->x, cam->y, cam->z,
-                   {0}, {0}, cave ? cave_view() : shut ? CAVE_BLOCKS : VIEW_MOVE, cave};
+                   {0}, {0}, cave ? cave_view() : shut ? WATER_BLOCKS : VIEW_MOVE, cave};
     for (int c = 0; c < 3; c++) {
         bs.light[c] = !cave ? dc->light[c] : cave_realm == REALM_SURFACE ? 256
                     : (cave_realm == REALM_HOLLOW ? HOLLOW_LIGHT : EMBER_LIGHT)[c];
@@ -5214,7 +5231,7 @@ void render_boxes_over(uint16_t *fb, const World *w, const Camera *cam)
     const int x = FLOOR(cam->x), y = FLOOR(cam->y), z = FLOOR(cam->z);
     if ((box_n > 0 || crack.stage || sprite_n) && world_loaded(w, x, z) && y >= 0) {
         const int water = y < WORLD_H && w->blocks[WIDX(x, 0, z) + y] == B_WATER;
-        const int cave = world_underground(w, x, y, z);
+        const int cave = world_in_dark(w, x, y, z);
         DayColours dc;
         day_colours(day_level, &dc);
         fix sy = fsin(cam->yaw), cy = fcos(cam->yaw), sp = fsin(cam->pitch), cp = fcos(cam->pitch);
@@ -5318,7 +5335,7 @@ static __attribute__((noinline)) void draw_part(uint16_t *fb, const World *w, co
     r.top = w->top;
     r.cols = render_skip_empty ? w->cols : no_cols;
     r.target = target;
-    r.shade = 0, r.split = 0;
+    r.shade = 0, r.split = 0, r.dark = 0;
     /* the window wraps round in memory, and its slots not yet made hold old blocks: rays
      * never reach either (render_view) */
     int inside = world_loaded(w, r.x, r.z) && r.y >= 0;
@@ -5329,12 +5346,12 @@ static __attribute__((noinline)) void draw_part(uint16_t *fb, const World *w, co
      * maps count the sea as the ground, so no ray could fly over a patch and each stepped
      * every block to 48 (17-23 M instructions a frame against 8 on land; 107 ms on the
      * calculator, 2026-12-20). Murky water also looks more like water than clear. */
-    const int cave = world_underground(w, FLOOR(cam->x), FLOOR(cam->y), FLOOR(cam->z));
+    const int cave = world_in_dark(w, FLOOR(cam->x), FLOOR(cam->y), FLOOR(cam->z));
     if (sun_map && inside && !cave && w->realm == REALM_SURFACE)
         r.shade = sun_map->shade;
     /* lamplight: all of it underground, less the brighter the day */
     const int gloom = gloom_of(dc.light, cave);
-    lamps_on = lamp_map && lamp_map->cell && inside && w->realm == REALM_SURFACE && gloom > 3;
+    lamps_on = lamp_map && lamp_map->cell && inside && (w->realm == REALM_SURFACE || w->realm == REALM_DEEPS) && gloom > 3;
     r.lamp = lamps_on ? lamp_map->cell : 0, r.lamp_any = lamps_on ? lamp_map->any : 0;
     if (lamps_on) {
         lamp_build(1);
@@ -5348,9 +5365,11 @@ static __attribute__((noinline)) void draw_part(uint16_t *fb, const World *w, co
             lamp_band[d] = (scale == 1 ? d / 2 : d) >= LAMP_EDGE[1];
         }
     }
+    r.dark = cave;
+    const int deep = w->realm == REALM_DEEPS;       /* (over it is more rock, not the sky) */
     const int shut = cave || r.skip_water;  /* a short view, stepped in the plain loop */
     const int most = scale == 1 ? VIEW_BLOCKS : VIEW_MOVE;
-    const int view = cave ? cave_view() : shut ? CAVE_BLOCKS : inside ? render_view(w, cam->x, cam->z, most) : most;
+    const int view = cave ? cave_view() : shut ? WATER_BLOCKS : inside ? render_view(w, cam->x, cam->z, most) : most;
     r.tmax = (uint32_t)view << 16;
     r.ao_t = (uint32_t)(!render_ao ? 0 : scale == 1 ? AO_BLOCKS1 : AO_BLOCKS) << 16;
     r.far_t = (uint32_t)LOD_FAR << 16;
@@ -5419,7 +5438,7 @@ static __attribute__((noinline)) void draw_part(uint16_t *fb, const World *w, co
             w->tdy = inverse(by);
             uint16_t sky = w->up_sky = sky_colour(by, &dc);
             if (cave)
-                sky = CAVE_SKY;
+                sky = CAVE_SKY, w->up_sky = deep ? sky : w->up_sky;
             else if (r.skip_water)
                 sky = w->up_sky = RGB(dc.fog[0], dc.fog[1], dc.fog[2]);
             w->sky = sky;
@@ -5463,7 +5482,7 @@ static __attribute__((noinline)) void draw_part(uint16_t *fb, const World *w, co
         uint16_t sky = sky_colour(by, &dc);
         r.up_sky = sky;                    /* out of a cave mouth: still the sky */
         if (cave)                                /* the far end of a cave: darkness */
-            sky = CAVE_SKY;
+            sky = CAVE_SKY, r.up_sky = deep ? sky : r.up_sky;
         else if (r.skip_water)                   /* under water: the same murk all round */
             sky = r.up_sky = RGB(dc.fog[0], dc.fog[1], dc.fog[2]);
         row_sky[row * scale] = row_sky[row * scale + scale - 1] = sky;

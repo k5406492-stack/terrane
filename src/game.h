@@ -20,6 +20,7 @@
 #include "you.h"
 #include "chests.h"
 #include "foes.h"
+#include "caves.h"
 #include "furnace.h"
 #include "drops.h"
 #include "growth.h"
@@ -150,6 +151,8 @@ typedef struct Game {
     Light light;              /* where the sun's light falls (light.h; not saved) */
     int animal_at;            /* the one under the crosshair, nearer than any block; -1 */
     Foes foes;                /* the hostile creatures near you (foes.h; not saved) */
+    Caves caves;              /* cages and horns near you (caves.h; not saved) */
+    unsigned heard;           /* changes, when they last listened */
     int peaceful;             /* MONSTERS: OFF in the options: none come (saved) */
     int foe_at;               /* the one under the crosshair, nearer than anything else; -1 */
     int strike_ms;            /* until you can strike again */
@@ -209,6 +212,9 @@ int game_open_portal(Game *g, int x, int y, int z);
 void game_portal(Game *g);
 /* Is the player standing in a ring of rift stones (feet level)? */
 int game_in_ring(const Game *g);
+/* From the surface into the Deeps under it (REALM_DEEPS) or back, on the spot: game_update does it
+ * where the two run into one another. */
+void game_cross(Game *g, int realm);
 /* What lies in the chest at (x, y, z) of the realm you are in, kept or worked out. */
 void game_chest_things(const Game *g, int x, int y, int z, Slot s[CHEST_SLOTS]);
 /* A slot's count in its corner (the slot's top-left at x, y; 20 x 20). */

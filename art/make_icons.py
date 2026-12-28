@@ -67,6 +67,8 @@ OF = {
     "PAPER": ((92, 70, 40), (246, 232, 196), (226, 206, 160), (190, 164, 114)),
     "RAW_FISH": ((44, 62, 78), (206, 224, 226), (140, 172, 184), (92, 122, 140)),
     "COOKED_FISH": ((84, 48, 22), (246, 206, 144), (214, 156, 92), (166, 110, 58)),
+    "GLOWBERRY": ((96, 52, 12), (255, 240, 160), (248, 180, 60), (200, 116, 30)),
+    "GEODE": ((58, 36, 104), (232, 214, 255), (164, 126, 224), (112, 80, 176)),
     "GOLD": ((112, 68, 12), (255, 240, 150), (248, 200, 62), (204, 144, 32)),
 }
 HEADS_ALL = {**HEADS, **OF}
@@ -1065,6 +1067,10 @@ ICONS = [  # in the order of src/items.h, from I_STICK; (its map, what its head 
     # 2.4 (from I_LATE)
     ("BOAT", BOAT, "BOARDS"), ("MAP", MAP, "PAPER"), ("COMPASS", COMPASS, "IRONBAR"), ("ROD", RODDEN, None),
     ("RAW_FISH", FISH, "RAW_FISH"), ("COOKED_FISH", FISH, "COOKED_FISH"), ("TREASURE_MAP", HUNTMAP, "PAPER"),
+    # 2.5
+    ("DRIP", "sprite DRIP_TIP", None), ("GLOW_BERRIES", BERRIES, "GLOWBERRY"), ("MOSS_CARPET", "shape carpet moss", None),
+    ("SHARD", SHARD, "GEODE"), ("CLUSTER", "sprite CLUSTER", None), ("WEB", "sprite WEB", None), ("RAIL", "sprite RAIL", None),
+    ("BROADLEAF", "sprite BROADLEAF", None), ("LICHEN", "sprite LICHEN", None), ("ROOTS", "sprite ROOTS", None),
 ]
 BLOCKS = [("DOOR", DOOR, None)]    # after them: blocks shown by a picture (icons.h, item_icon)
 
@@ -1083,6 +1089,8 @@ def shape(what):
     big = 16
     if kind == "slab":
         boxes = [((0, 0, 0), (16, 8, 16), of[0], of[0])]
+    elif kind == "carpet":
+        boxes = [((0, 0, 0), (16, 2, 16), of[0], of[0])]
     elif kind == "cube":
         boxes = [((0, 0, 0), (16, 16, 16), of[0], of[1])]
     elif kind == "stairs":

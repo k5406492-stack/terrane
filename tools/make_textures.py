@@ -67,6 +67,11 @@ BLOCKS = {
     "EMBER MOSS SIDE": ("crimson_nylium_side", None), "EMBER STALK": ("crimson_stem", None), "EMBER CAP": ("nether_wart_block", None),
     "POLISHED": ("polished_andesite stone_andesite_smooth", None), "PISTON SIDE": ("piston_side", None), "PISTON FACE": ("piston_top piston_top_normal", None),
     "STICKY FACE": ("piston_top_sticky", None),
+    "BEDROCK": ("bedrock", None), "COBBLED SLATE": ("cobbled_deepslate", None), "SLATE BRICKS": ("deepslate_bricks", None), "SLATE TILES": ("deepslate_tiles", None),
+    "SLATE COAL": ("deepslate_coal_ore", None), "SLATE IRON": ("deepslate_iron_ore", None), "SLATE COPPER": ("deepslate_copper_ore", None),
+    "SLATE GOLD": ("deepslate_gold_ore", None), "SLATE SPARK": ("deepslate_redstone_ore", None), "SLATE AMBER": ("deepslate_emerald_ore", None),
+    "DRIPSTONE": ("dripstone_block", None), "MOSS": ("moss_block", None), "GEODE": ("amethyst_block", None), "TUFF": ("tuff", None),
+    "CAGE": ("spawner", None), "MURK": ("sculk", None), "MURK HORN": ("sculk_shrieker_side", None), "MURK HORN TOP": ("sculk_shrieker_top", None),
 }
 SPRITES = {
     "TORCH": ("torch torch_on", None), "LADDER": ("ladder", None), "WHEAT_0": ("wheat_stage1 wheat_stage_1", None), "WHEAT_1": ("wheat_stage4 wheat_stage_4", None),
@@ -79,6 +84,9 @@ SPRITES = {
     "FLOWER_YELLOW": ("dandelion flower_dandelion", None), "TUFT": ("short_grass grass tallgrass", GRASS), "TOAD_BROWN": ("brown_mushroom mushroom_brown", None),
     "TOAD_RED": ("red_mushroom mushroom_red", None), "DEAD_BUSH": ("dead_bush deadbush", None), "PORTAL": ("nether_portal portal", None),
     "SPARK_TORCH": ("redstone_torch redstone_torch_on", None), "SPARK_TORCH_OFF": ("redstone_torch_off", None),
+    "DRIP_TIP": ("pointed_dripstone_up_tip", None), "DRIP": ("pointed_dripstone_up_middle", None), "DRIP_TIP_DOWN": ("pointed_dripstone_down_tip", None),
+    "DRIP_DOWN": ("pointed_dripstone_down_middle", None), "VINE": ("cave_vines_plant", None), "VINE_LIT": ("cave_vines_plant_lit", None), "WEB": ("cobweb web", None),
+    "RAIL": ("rail rail_normal", None), "BROADLEAF": ("big_dripleaf_top", None), "LICHEN": ("glow_lichen", None), "ROOTS": ("hanging_roots", None), "CLUSTER": ("amethyst_cluster", None),
 }
 ITEMS = {
     "STICK": "stick", "COAL": "coal", "AMBER": "emerald", "IRON": "iron_ingot", "COPPER": "copper_ingot", "CRYSTAL": "diamond", "UMBRITE": "netherite_ingot",
@@ -89,7 +97,7 @@ ITEMS = {
     "SPARK DUST": "redstone redstone_dust", "REPEATER": "repeater", "GOLD": "gold_ingot", "RAW GOLD": "raw_gold", "QUARTZ": "quartz", "BUCKET": "bucket bucket_empty",
     "WATER BUCKET": "water_bucket bucket_water", "LAVA BUCKET": "lava_bucket bucket_lava", "MILK BUCKET": "milk_bucket bucket_milk", "FLINT AND STEEL": "flint_and_steel",
     "BLAST POWDER": "gunpowder", "SLIMEBALL": "slime_ball slimeball", "BONES": "bone", "EMBER ROD": "blaze_rod", "TOADSTOOL STEW": "mushroom_stew", "APPLE": "apple",
-    "GOLDEN APPLE": "golden_apple apple_golden", "PUMPKIN PIE": "pumpkin_pie", "MELON SLICE": "melon_slice melon", "BED": "red_bed bed", "DOOR": "oak_door door_wood",
+    "GOLDEN APPLE": "golden_apple apple_golden", "PUMPKIN PIE": "pumpkin_pie", "MELON SLICE": "melon_slice melon", "GLOW BERRIES": "glow_berries", "GEODE SHARD": "amethyst_shard", "BED": "red_bed bed", "DOOR": "oak_door door_wood",
 }
 for ours, theirs in (("WOOD", "wooden wood"), ("STONE", "stone"), ("IRON", "iron"), ("UMBRITE", "netherite diamond")):
     for tool, name in (("PICK", "pickaxe"), ("AXE", "axe"), ("SPADE", "shovel"), ("SWORD", "sword"), ("HOE", "hoe")):
@@ -101,7 +109,9 @@ for ours, theirs in (("LEATHER", "leather"), ("COPPER", "copper chainmail"), ("I
 FLAT = {"TORCH": "TORCH", "LADDER": "LADDER", "SAPLING": "SAPLING_BROAD", "PINE SAPLING": "SAPLING_PINE", "PALE SAPLING": "SAPLING_PALE",
         "SAVANNA SAPLING": "SAPLING_SAVANNA", "RAINFOREST SAPLING": "SAPLING_RAIN", "BLOSSOM SAPLING": "SAPLING_BLOSSOM", "DARK SAPLING": "SAPLING_DARK",
         "RED FLOWER": "FLOWER_RED", "YELLOW FLOWER": "FLOWER_YELLOW", "GRASS TUFT": "TUFT", "BROWN TOADSTOOL": "TOAD_BROWN", "RED TOADSTOOL": "TOAD_RED",
-        "DEAD BUSH": "DEAD_BUSH", "SPARK TORCH": "SPARK_TORCH"}
+        "DEAD BUSH": "DEAD_BUSH", "SPARK TORCH": "SPARK_TORCH",
+        "POINTED DRIPSTONE": "DRIP_TIP", "CRYSTAL CLUSTER": "CLUSTER", "COBWEB": "WEB", "RAIL": "RAIL", "BROADLEAF": "BROADLEAF", "GLOW LICHEN": "LICHEN",
+        "HANGING ROOTS": "ROOTS"}
 
 
 def ours():

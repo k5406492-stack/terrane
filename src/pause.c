@@ -87,6 +87,8 @@ void pause_draw(uint16_t *fb, const Pause *p, const Game *g)
     }
     if (g->world.realm == REALM_HOLLOW)
         add(line, &k, "   In the Hollow");
+    if (g->world.realm == REALM_DEEPS)
+        add(line, &k, "   In the Deeps");
     if (g->world.realm == REALM_EMBER)
         add(line, &k, "   In the Ember");
     ui_centred(fb, line, SCREEN_W / 2, 206, UI_GREY);

@@ -25,7 +25,7 @@ typedef struct { int32_t x, y, z; } SparkCell;
 typedef struct {
     SparkCell lit[8];                       /* kegs with a spark: they go off */
     SparkCell moved[SPARK_OUT];             /* cells pistons emptied or filled */
-    struct { SparkCell at; uint8_t block; } broke[SPARK_OUT];   /* flowers, wires .. in a piston's way */
+    struct { SparkCell at; Block block; } broke[SPARK_OUT];   /* flowers, wires .. in a piston's way */
     struct { SparkCell from; uint8_t way, n; } push[4];         /* n cells from there moved that way */
     int n_lit, n_moved, n_broke, n_push;
 } SparkOut;

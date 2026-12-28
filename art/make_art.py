@@ -1283,6 +1283,99 @@ MOULD_PX = tones(MOULD, (16, 34, 34, 16), field(443, 2, 1, .6))
 EMBERMOSS_PX = tones(EMBERMOSS, (16, 34, 34, 16), field(444, 2, 1, .6))
 
 
+# --- 2.5: under the ground ---
+SLATE_PX = rock(SLATE, 86, (22, 30, 30, 18))
+BEDROCK = [(34, 34, 36), (62, 62, 64), (96, 96, 98), (146, 146, 148)]
+DRIP = [(104, 80, 66), (122, 96, 80), (138, 110, 92), (156, 128, 108)]
+MOSSY = [(70, 88, 36), (84, 104, 42), (98, 120, 48), (116, 138, 58)]
+GEODE = [(96, 68, 156), (124, 90, 188), (152, 116, 212), (196, 166, 242)]
+TUFF = [(86, 88, 80), (100, 102, 94), (114, 116, 107), (132, 134, 124)]
+MURK = [(6, 18, 24), (10, 28, 36), (14, 38, 48), (18, 50, 62)]
+MURKLIT = [(28, 104, 116), (40, 150, 158), (74, 206, 206)]
+
+
+def bedrock():
+    """Black and pale rock run together, nothing even about it."""
+    a, b = field(500, 3, 2, .25), field(501, 5, 1, .2)
+    return tones(BEDROCK, (28, 34, 24, 14), [[a[y][x] * .7 + b[y][x] * .5 for x in range(S)] for y in range(S)])
+
+
+def dripstone():
+    """Brown stone laid down by water: wavy level bands."""
+    f = field(503, 5, 1, .2)
+    return tones(DRIP, (18, 32, 32, 18), [[f[y][x] + .16 * math.sin((y + 1.6 * math.sin(x * math.pi / 8)) * math.pi / 4)
+                                            for x in range(S)] for y in range(S)])
+
+
+def geode():
+    """Violet crystal: flat faces that meet at slants, each lit its own way."""
+    rnd = random.Random(505)
+    pts = [(rnd.uniform(0, S), rnd.uniform(0, S), rnd.choice([0, 1, 1, 2])) for _ in range(9)]
+    px = [[None] * S for _ in range(S)]
+    for y in range(S):
+        for x in range(S):
+            def d(p):
+                dx, dy = (x + .5 - p[0] + 8) % S - 8, (y + .5 - p[1] + 8) % S - 8
+                return abs(dx + dy * .5) + abs(dy - dx * .3) * .8
+            near = sorted(pts, key=d)
+            k = near[0][2]
+            dx, dy = (x + .5 - near[0][0] + 8) % S - 8, (y + .5 - near[0][1] + 8) % S - 8
+            k += (dx + dy < -2.4) - (dx + dy > 3)
+            if d(near[1]) - d(near[0]) < .9:
+                k = 3 if dx + dy < 0 else 0
+            px[y][x] = GEODE[max(0, min(3, k))]
+    return px
+
+
+def cage():
+    """A cage of iron bars, dark inside but for a glow in the middle."""
+    px = [[(8, 14, 20)] * S for _ in range(S)]
+    for y in range(S):
+        for x in range(S):
+            r = math.hypot(x - 7.5, y - 7.5)
+            if r < 3.4:
+                px[y][x] = [(255, 196, 90), (228, 122, 36), (120, 48, 20)][min(2, int(r / 1.15))]
+            if x % 5 == 0 or y % 5 == 0:
+                px[y][x] = (62, 78, 92) if x % 5 or y % 5 else (92, 110, 124)
+            if x in (0, 15) or y in (0, 15):
+                px[y][x] = (44, 56, 68) if (x + y) % 3 else (74, 92, 106)
+    return px
+
+
+def murk(seed=507, specks=9):
+    px = tones(MURK, (24, 34, 28, 14), field(seed, 3, 3, .3))
+    rnd = random.Random(seed + 1)
+    for _ in range(specks):
+        x, y = rnd.randrange(S), rnd.randrange(S)
+        for k in range(rnd.choice([1, 2, 3])):
+            px[y][x] = MURKLIT[rnd.choice([0, 0, 1, 2])]
+            x, y = (x + rnd.choice([-1, 0, 1])) % S, (y + rnd.choice([0, 1])) % S
+    return px
+
+
+def murk_horn(top):
+    """What cries out when it hears you: bone-pale teeth round a dark throat."""
+    px = murk(509, 5)
+    pale = [(168, 172, 150), (204, 206, 184), (232, 232, 214)]
+    if top:
+        for y in range(S):
+            for x in range(S):
+                r = max(abs(x - 7.5), abs(y - 7.5))
+                if r < 7 and r > 5:
+                    px[y][x] = pale[(x * 3 + y * 5) % 3] if (x + y) % 4 else pale[0]
+                elif r < 5:
+                    a = math.hypot(x - 7.5, y - 7.5)
+                    px[y][x] = MURKLIT[2 if a < 1.6 else 1] if a < 2.6 else (2, 8, 12)
+        return px
+    for x in range(S):
+        high = [5, 3, 2, 4, 6, 4, 2, 3][x % 8]
+        for y in range(high, 8):
+            px[y][x] = pale[2 if y == high else 1 if (x + y) % 3 else 0]
+        for y in range(0, high):
+            px[y][x] = (2, 8, 12)
+    return px
+
+
 TEX = {
     "grass_top": GRASS_PX, "grass_side": over(DIRT_PX, GRASS_PX, 13), "dirt": DIRT_PX,
     "stone": STONE_PX, "sand": tones(SAND, (12, 30, 40, 18), field(4, 2, 1, .6)),
@@ -1376,6 +1469,16 @@ TEX = {
     "ember_stalk": BARKS["ember"], "ember_cap": canopy(EMBERCAP, 476),
     "polished": polished(), "piston_side": piston(True), "piston_face": piston(False),
     "sticky_face": slimed(),
+    # 2.5
+    "bedrock": bedrock(), "cobbled_slate": stones([(58, 58, 64), (74, 74, 80), (90, 90, 96), (114, 114, 119)], 510, 3, (44, 44, 49)),
+    "slate_bricks": slab_bricks([(62, 62, 68), (72, 72, 78), (82, 82, 88), (94, 94, 100)], 511, (38, 38, 43)),
+    "slate_tiles": slab_bricks([(44, 44, 49), (52, 52, 57), (60, 60, 65), (70, 70, 75)], 512, (28, 28, 32), 8, 8),
+    "slate_coal": ore([(66, 66, 70), (34, 34, 37), (18, 18, 21)], 6, SLATE_PX), "slate_iron": ore(IRON, 89, SLATE_PX),
+    "slate_copper": ore(COPPER, 90, SLATE_PX, VERDIGRIS), "slate_gold": ore(GOLDEN, 452, SLATE_PX),
+    "slate_spark": ore(SPARK, 451, SLATE_PX), "slate_amber": ore(AMBER, 7, SLATE_PX),
+    "dripstone": dripstone(), "moss": tones(MOSSY, (16, 34, 34, 16), field(504, 3, 2, .5)), "geode": geode(),
+    "tuff": tones(TUFF, (18, 32, 32, 18), field(506, 2, 2, .6)), "cage": cage(), "murk": murk(),
+    "murk_horn": murk_horn(False), "murk_horn_top": murk_horn(True),
 }
 ORDER = list(TEX)
 

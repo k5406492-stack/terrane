@@ -8,12 +8,12 @@
 #define Z_MASK ((uint32_t)(WORLD_XZ - 1) << WORLD_H_LOG)
 #define ALL (WORLD_VOLUME - 1)
 
-static uint8_t shines[256], stops[256];
+static uint8_t shines[S_END], stops[S_END];
 
-int lamp_of(uint8_t b)
+int lamp_of(Block b)
 {
     if (shape_only(b))
-        return shape_torch(b) ? 14 : shape_spark_torch(b) && b < S_SPARK_TORCH + 5 ? 7 : shape_portal(b) ? 11 : 0;
+        return shape_torch(b) ? 14 : shape_spark_torch(b) && b < S_SPARK_TORCH + 5 ? 7 : shape_portal(b) ? 11 : b == S_VINE + 1 ? 14 : shape_lichen(b) ? 7 : shape_cluster(b) ? 5 : 0;
     switch (b) {
     case B_LANTERN: case B_GLOWROCK: case B_LAMP_LIT: case B_JACK: case B_LAVA: return 15;
     case B_FURNACE_LIT: return 13;
@@ -33,11 +33,11 @@ void lamps_reset(Lamps *l)
     for (int i = 0; i < LAMP_SLOTS; i++)
         for (int k = 0; k < LAMP_SLOTS; k++)
             l->cx[i][k] = l->cz[i][k] = NO_CHUNK;
-    for (int b = 0; b < 256; b++) {
-        shines[b] = (uint8_t)lamp_of((uint8_t)b);
+    for (int b = 0; b < S_END; b++) {
+        shines[b] = (uint8_t)lamp_of((Block)b);
         /* light goes through what isn't a whole block, water, glass and leaves */
-        stops[b] = block_firm((uint8_t)b) && !block_shaped((uint8_t)b) && !(b == B_GLASS || b == B_ICE ||
-                   (block_plant((uint8_t)b) && b != B_LOG && b != B_PALE_LOG && b != B_SAVANNA_LOG &&
+        stops[b] = block_firm((Block)b) && !block_shaped((Block)b) && !(b == B_GLASS || b == B_ICE ||
+                   (block_plant((Block)b) && b != B_LOG && b != B_PALE_LOG && b != B_SAVANNA_LOG &&
                     b != B_RAIN_LOG && b != B_DARK_LOG));
     }
 }

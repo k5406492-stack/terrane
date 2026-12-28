@@ -35,13 +35,13 @@ static void ring_tile(const FarLevel *v, int i, int *tx, int *tz)
     *tx = v->cx + x, *tz = v->cz + z;
 }
 
-static inline int is_leaf(uint8_t b)
+static inline int is_leaf(Block b)
 {
     return b == B_LEAVES || b == B_NEEDLES || b == B_PALE_LEAVES || b == B_SAVANNA_LEAVES ||
            b == B_RAIN_LEAVES || b == B_AMBER_LEAVES || b == B_RUST_LEAVES;
 }
 
-static inline int is_log(uint8_t b)
+static inline int is_log(Block b)
 {
     return b == B_LOG || b == B_PALE_LOG || b == B_SAVANNA_LOG || b == B_RAIN_LOG;
 }

@@ -329,7 +329,7 @@ int you_boxes(const You *y, const Player *p, const Hand *h, int hurt, const Worl
     if (p->in_water) {                   /* seen from over the water: what is in it, bluer */
         int top = FLOOR(p->y);
         const int x = FLOOR(p->x), z = FLOOR(p->z);
-        const uint8_t in = world_get(w, x, top, z);
+        const Block in = world_get(w, x, top, z);
         while (block_liquid(world_get(w, x, top, z)))
             top++;
         if (cam->y > FIX(top) && block_liquid(in))

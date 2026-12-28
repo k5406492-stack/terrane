@@ -69,7 +69,7 @@ static int liquid_under(const World *w, const Boat *b, int *top)
     int y = FLOOR(b->y + DEEP + F(1));
     if (y > 0 && !block_liquid(world_get(w, x, y, z)))
         y--;
-    const int in = world_get(w, x, y, z);
+    const Block in = world_get(w, x, y, z);
     if (!block_liquid(in))
         return B_AIR;
     while (y + 1 < WORLD_H && block_liquid(world_get(w, x, y + 1, z)))
@@ -127,7 +127,7 @@ static void step_out(Game *g)
             const int bx = FLOOR(x), bz = FLOOR(z);
             for (int up = 1; up >= -1; up--) {
                 const int y = level + up;
-                const uint8_t in = world_get(w, bx, y, bz), under = world_get(w, bx, y - 1, bz);
+                const Block in = world_get(w, bx, y, bz), under = world_get(w, bx, y - 1, bz);
                 if (wall(w, bx, y, bz) || wall(w, bx, y + 1, bz) || (wet ? in != B_WATER && in != B_GLOWWATER : block_liquid(in) || !block_solid(under)))
                     continue;
                 player_place(&g->player, w, FIX(bx) + FIX_ONE / 2, FIX(y), FIX(bz) + FIX_ONE / 2);

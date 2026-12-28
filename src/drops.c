@@ -79,7 +79,7 @@ void drops_item(Drops *q, int item, int n, fix x, fix y, fix z)
     while (item && n > 0) {
         Slot s;
         memset(&s, 0, sizeof s);
-        s.item = (uint8_t)item, s.count = (uint8_t)(n < item_stack(item) ? n : item_stack(item));
+        s.item = (Item)item, s.count = (uint8_t)(n < item_stack(item) ? n : item_stack(item));
         n -= s.count;
         drops_thing(q, &s, x, y, z);
     }

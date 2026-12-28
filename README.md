@@ -7,6 +7,9 @@ A first-person 3D block-building game for the TI-Nspire CX II calculator, writte
 
 | | |
 |---|---|
+| ![A lush cave, with glow berries](docs/lush_cave.png) | ![An old mine](docs/mine.png) |
+| ![Inside a crystal hollow](docs/crystals.png) | ![The buried city](docs/buried_city.png) |
+| ![A dripstone cave](docs/dripstone.png) | ![What the horns in the dark wake](docs/horns.png) |
 | ![Rowing a boat](docs/boat.png) | ![Fishing: bubbles come to the float](docs/fishing.png) |
 | ![The map, with a lot of the world seen](docs/map.png) | ![A treasure map: the cross is where to dig](docs/treasure_map.png) |
 | ![A village, with its iron guard](docs/village.png) | ![Goats in a blossom grove](docs/blossom.png) |
@@ -51,6 +54,9 @@ picture; shown at twice the calculator's 320 x 240.)
   and where you started. A compass points back there.
 - Fishing with a rod, and treasure maps (look in wrecks) that lead to a chest buried under a shore.
 - Animals to feed, villagers who go about their work and go home at night, a twenty-minute day.
+- A deep underground: 48 more layers down to bedrock, with slate ores, lava and lakes. In worlds made with 2.5
+  or later also ravines, lush caves with glow berries, dripstone caves, crystal hollows, old mines and rooms with
+  monster cages, and a buried city in the dark, where horns listen: sneak, or the third cry wakes something.
 - A second world below, the Hollow: stand in a ring of eight rift stones for two seconds.
 - A third one, the Ember: build a frame of obsidian (4 wide, 5 high), light it with a lighter and
   stand in it. Lava, fortresses, and folk who barter for gold.
@@ -81,11 +87,12 @@ unplug the cable and turn the calculator off and on.
 |---|---|
 | Touchpad | drag to look, click to break (hold it) or to strike a monster |
 | 8 4 6 2 | walk; 8 twice quickly to run |
-| Shift, held | sneak: slowly, and never over an edge; down while flying; hold on to a ladder |
+| Shift, held | sneak: slowly, and never over an edge; down while flying; hold on to a ladder or a vine |
 | 5 | jump, swim up, climb; in creative, twice quickly to fly and again to stop |
 | Enter | place a block; use a door, bed, chest, lever, workbench, furnace or rune table; trade with a villager; feed, milk or shear an animal; put on armour |
 | Enter, with a boat, rod or map | put the boat on water, and again to get in; throw the line, and pull it in when the float dips; look at the map |
 | 8 4 6 2, in a boat | row and steer; Shift gets out |
+| Enter, at glow berries | pick them; with berries in hand, at the underside of a block: plant them |
 | Enter, held | eat; draw the bow (let go to shoot) |
 | Shift + Enter | place a block against a chest |
 | + and - | next and previous slot |

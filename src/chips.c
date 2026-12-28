@@ -33,7 +33,7 @@ static Chip *next(Chips *z)
 }
 
 /* the whole block a shaped one looks like */
-static int cube(int block) { return shape_only((uint8_t)block) ? shape_like((uint8_t)block) : block; }
+static int cube(int block) { return shape_only((Block)block) ? shape_like((Block)block) : block; }
 
 void chips_block(Chips *z, int block, int x, int y, int zz, int nx, int ny, int nz, int n)
 {

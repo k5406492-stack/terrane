@@ -4,6 +4,7 @@
 
 int furnaces_find(const Furnaces *f, int realm, int x, int y, int z)
 {
+    realm = one_realm(realm, &y);
     for (int i = 0; i < f->n; i++)
         if (f->all[i].x == x && f->all[i].z == z && f->all[i].y == y && f->all[i].realm == realm)
             return i;
@@ -12,6 +13,7 @@ int furnaces_find(const Furnaces *f, int realm, int x, int y, int z)
 
 int furnaces_add(Furnaces *f, int realm, int x, int y, int z)
 {
+    realm = one_realm(realm, &y);
     if (f->n == f->cap) {
         const int cap = f->cap ? 2 * f->cap : 8;
         Furnace *all = realloc(f->all, (size_t)cap * sizeof *all);
@@ -63,7 +65,7 @@ static void burn(Furnace *o, int dt)
             const int leaves = item_leaves(o->s[OVEN_FUEL].item);
             take_one(&o->s[OVEN_FUEL]);
             if (leaves)                 /* the bucket */
-                o->s[OVEN_FUEL].item = (uint8_t)leaves, o->s[OVEN_FUEL].count = 1;
+                o->s[OVEN_FUEL].item = (Item)leaves, o->s[OVEN_FUEL].count = 1;
             o->burn_ms = o->burn_of = ms;
         }
         const int cooks = ready(o);
@@ -75,7 +77,7 @@ static void burn(Furnace *o, int dt)
         if (o->cook_ms >= COOK_MS) {
             const int out = item_smelted(o->s[OVEN_IN].item);
             take_one(&o->s[OVEN_IN]);
-            o->s[OVEN_OUT].item = (uint8_t)out, o->s[OVEN_OUT].count++;
+            o->s[OVEN_OUT].item = (Item)out, o->s[OVEN_OUT].count++;
             o->cook_ms = 0;
         }
     }
@@ -88,11 +90,16 @@ int furnaces_update(Furnaces *f, World *w, int dt_ms)
         Furnace *o = &f->all[i];
         if (o->burn_ms > 0 || o->s[OVEN_FUEL].count)
             burn(o, dt_ms);
-        if (o->realm != w->realm || !world_loaded(w, o->x, o->z))
+        int y = o->y, there = y;
+        if (o->realm != w->realm && deep_twin(o->realm, o->y, &there) == w->realm)
+            y = there;                  /* (it stands in the layers both have) */
+        else if (o->realm != w->realm)
             continue;
-        const uint8_t is = world_get(w, o->x, o->y, o->z), be = o->burn_ms > 0 ? B_FURNACE_LIT : B_FURNACE;
+        if (!world_loaded(w, o->x, o->z))
+            continue;
+        const Block is = world_get(w, o->x, y, o->z), be = o->burn_ms > 0 ? B_FURNACE_LIT : B_FURNACE;
         if (is != be && (is == B_FURNACE || is == B_FURNACE_LIT))
-            world_edit(w, o->x, o->y, o->z, be), changed++;
+            world_edit(w, o->x, y, o->z, be), changed++;
     }
     return changed;
 }

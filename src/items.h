@@ -5,6 +5,8 @@
 #include <stdint.h>
 #include "world.h"
 
+typedef uint16_t Item;           /* an item's number */
+
 /* Item numbers: 1 .. B_HELD-1 are the blocks themselves, the later blocks (from B_CUBES) are
  * I_CUBES + their place (ITEM_OF, item_cube); the rest start at ITEM_FIRST
  * (at 64 in saves before version 4: save.c). */
@@ -37,20 +39,28 @@ enum {
     I_STEW, I_APPLE, I_GOLD_APPLE, I_PIE, I_MELON_SLICE,
     I_CUBES,
     /* shapes that came later */
-    I_MORE = I_CUBES + B_COUNT - B_CUBES,
+    I_MORE = I_CUBES + B_CUBES_2 - B_CUBES,
     I_BLUE_FLOWER = I_MORE, I_WHITE_FLOWER, I_PANE,
     /* 2.4: things again, for exploring */
     I_LATE,
     I_BOAT = I_LATE, I_MAP, I_COMPASS, I_ROD, I_FISH, I_COOKED_FISH, I_TREASURE_MAP,
-    I_END
+    /* 2.5: from under the ground */
+    I_DRIP, I_GLOW_BERRIES, I_MOSS_CARPET, I_SHARD, I_CLUSTER, I_WEB, I_RAIL, I_BROADLEAF, I_LICHEN, I_ROOTS,
+    I_LATE_END,
+    /* 2.5: the later cubes, a way on, so that things to come needn't move them (saves keep numbers) */
+    I_CUBES_2 = 320,
+    I_END = B_COUNT > B_CUBES_2 ? I_CUBES_2 + B_COUNT - B_CUBES_2 : (int)I_LATE_END
 };
 /* the things with a name and a picture of their own: I_STICK .., then I_LATE .. */
-#define ICON_COUNT (I_CUBES - ITEM_FIRST + I_END - I_LATE)
+#define ICON_COUNT (I_CUBES - ITEM_FIRST + I_LATE_END - I_LATE)
 #define ICON_ITEM(n) ((n) < I_CUBES - ITEM_FIRST ? ITEM_FIRST + (n) : I_LATE + (n) - (I_CUBES - ITEM_FIRST))
-#define ICON_OF(i) ((i) >= ITEM_FIRST && (i) < I_CUBES ? (i) - ITEM_FIRST : (i) >= I_LATE && (i) < I_END ? (i) - I_LATE + I_CUBES - ITEM_FIRST : -1)
+#define ICON_OF(i) ((i) >= ITEM_FIRST && (i) < I_CUBES ? (i) - ITEM_FIRST : (i) >= I_LATE && (i) < I_LATE_END ? (i) - I_LATE + I_CUBES - ITEM_FIRST : -1)
 /* The item a block is held as, and the block an item is put down as (0: it is no cube). */
-#define ITEM_OF(b) ((b) < B_CUBES ? (int)(b) : I_CUBES + (int)(b) - B_CUBES)
-static inline int item_cube(int i) { return i < B_HELD ? i : i >= I_CUBES && i < I_MORE ? i - I_CUBES + B_CUBES : 0; }
+#define ITEM_OF(b) ((b) < B_CUBES ? (int)(b) : (b) < B_CUBES_2 ? I_CUBES + (int)(b) - B_CUBES : I_CUBES_2 + (int)(b) - B_CUBES_2)
+static inline int item_cube(int i)
+{
+    return i < B_HELD ? i : i >= I_CUBES && i < I_MORE ? i - I_CUBES + B_CUBES : i >= I_CUBES_2 && i < I_END ? i - I_CUBES_2 + B_CUBES_2 : 0;
+}
 
 #define STACK_MAX 64
 #define HOTBAR_SLOTS 9
@@ -60,9 +70,9 @@ static inline int item_cube(int i) { return i < B_HELD ? i : i >= I_CUBES && i <
 /* wear: how much of its life a tool or armour has used; enchant: what is on it (ENCHANT). Every
  * way a slot moves must take them along: whole slots, or inv_put. */
 typedef struct {
-    uint8_t item, count;
+    Item item;
     uint16_t wear;
-    uint8_t enchant, spare;
+    uint8_t count, enchant;
 } Slot;
 
 static inline int item_is_block(int i) { return i > B_AIR && item_cube(i) != 0; }
@@ -144,11 +154,13 @@ int inv_count(const Slot *inv, int want);             /* want may be a group (RG
 void inv_take(Slot *inv, int want, int n);            /* takes from the backpack first */
 
 /* Recipes. An ingredient may be a group: any log, any sand. */
-enum { RG_ANY_LOG = 250, RG_ANY_SAND, RG_ANY_PLANKS, RG_ANY_WOOL };
+enum { RG_ANY_LOG = 1000, RG_ANY_SAND, RG_ANY_PLANKS, RG_ANY_WOOL };
 #define NEEDS 4
 typedef struct {
-    uint8_t item, count;          /* what you get */
-    uint8_t need[NEEDS], need_n[NEEDS];   /* up to four ingredients (need 0: none) */
+    Item item;                    /* what you get */
+    uint8_t count;
+    Item need[NEEDS];
+    uint8_t need_n[NEEDS];   /* up to four ingredients (need 0: none) */
     const char *shape;            /* how they lie in the grid: nine of A .. D (need[0..3])
                                    * and space, row by row; 0: any way round */
 } Recipe;
@@ -167,7 +179,7 @@ enum { CAN_NOT, CAN_WITH_PARTS, CAN_NOW };
 int recipe_can(const Slot *inv, const Recipe *r, int bench);
 
 /* The crafting grid. */
-void recipe_layout(const Recipe *r, uint8_t want[GRID_CELLS]);   /* what goes where (0: nothing) */
+void recipe_layout(const Recipe *r, Item want[GRID_CELLS]);   /* what goes where (0: nothing) */
 int grid_match(const Slot *grid);                     /* the recipe laid out there, or -1 */
 /* Make the one laid out there, into the bag: 0 made, -1 nothing is laid out, -2 no room. */
 int grid_make(Slot *inv, Slot *grid);

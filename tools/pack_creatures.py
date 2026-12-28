@@ -281,11 +281,21 @@ class Shapes:
                 ((36, 29), (0, 4, 0), (3, 6, 3), (1, 14, 4), "RIGHT"), ((49, 29), (0, 4, 0), (3, 6, 3), (-3, 14, 4), "LEFT"),
                 ((49, 2), (0, 0, 0), (3, 10, 3), (1, 14, -6), "LEFT"), ((35, 2), (0, 0, 0), (3, 10, 3), (-3, 14, -6), "RIGHT"))]
             self.put("GOAT", [bake(t, (1, 1), (-4, -17, -7), (9, 11, 16), (0, 24, 0)), bake(t, (0, 28), (-5, -18, -8), (11, 14, 11), (0, 24, 0))] + head + legs, 10, 0, 8)
-        t = self.tex("squid/squid")
-        if t:
-            legs = [bake(t, (48, 0), (-1, 0, -1), (2, 18, 2), (round(5 * math.cos(k * math.pi / 4), 1), 15 - 2, round(5 * math.sin(k * math.pi / 4), 1)), part=self.left if k & 1 else self.right)
+        for name, pic, glow in (("SQUID", "squid/squid", 0), ("SQUID/1", "squid/glow_squid", 1)):
+            t = self.tex(pic)
+            if not t:
+                continue
+            legs = [bake(t, (48, 0), (-1, 0, -1), (2, 18, 2), (round(5 * math.cos(k * math.pi / 4), 1), 15 - 2, round(5 * math.sin(k * math.pi / 4), 1)), part=self.left if k & 1 else self.right, glow=glow)
                     for k in range(8)]
-            self.put("SQUID", [b.but(mid=[b.mid[0], b.mid[1] + 6, b.mid[2]]) for b in sized([bake(t, (0, 0), (-6, -8, -6), (12, 16, 12), (0, 5, 0))] + legs, .6)], 13, 0, 0)
+            self.put(name, [b.but(mid=[b.mid[0], b.mid[1] + 6, b.mid[2]]) for b in sized([bake(t, (0, 0), (-6, -8, -6), (12, 16, 12), (0, 5, 0), glow=glow)] + legs, .6)], 13, 0, 0)
+        t = self.tex("axolotl/axolotl_lucy:64")
+        if t:
+            on, head = (0, 20, 5), (0, 20, -4)
+            self.put("NEWT", [bake(t, (0, 11), (-4, -2, -9), (8, 4, 10), on), bake(t, (2, 17), (0, -3, -8), (0, 5, 9), on),
+                              bake(t, (0, 1), (-4, -3, -5), (8, 5, 5), head, part="HEAD"), bake(t, (3, 37), (-4, -6, -1), (8, 3, 0), head, part="HEAD"),
+                              bake(t, (0, 40), (-7, -5, -1), (3, 7, 0), head, part="HEAD"), bake(t, (11, 40), (4, -5, -1), (3, 7, 0), head, part="HEAD"),
+                              bake(t, (2, 19), (0, -3, 0), (0, 5, 12), (0, 20, 6), part="TAIL")] +
+                     [bake(t, (2, 13), (x, 0, -1), (3, 5, 0), (q, 21, z), part=p) for x, q, z, p in ((-2, -3.5, 4, self.left), (-1, 3.5, 4, self.right), (-2, -3.5, -3, self.right), (-1, 3.5, -3, self.left))], 0, 0, 4)
         t = self.tex("bat:32")
         if t and t.height == 32:
             def wing(near, tip, side):

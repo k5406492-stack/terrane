@@ -6,7 +6,8 @@
  * others keep theirs, so old saves and older builds read them right; one saved is left out */
 #define KIND_GONE 2
 
-static const char MAGIC[16] = "STRATA WORLD 8\n";   /* and its 0 byte */
+static const char MAGIC[16] = "STRATA WORLD 9\n";   /* and its 0 byte */
+static const char MAGIC_8[16] = "STRATA WORLD 8\n";
 static const char MAGIC_7[16] = "STRATA WORLD 7\n";
 static const char MAGIC_6[16] = "STRATA WORLD 6\n";
 static const char MAGIC_5[16] = "STRATA WORLD 5\n";
@@ -63,6 +64,8 @@ static uint32_t check_of(const uint8_t *buf, long len)
 static int bag_was(int slot) { return slot < OLD_HOTBAR ? slot : slot - OLD_HOTBAR + HOTBAR_SLOTS; }
 static int chest_was(int slot) { return slot / 8 * 9 + slot % 8; }
 
+#define CHUNK_HEAD 11                      /* a chunk's place, its count and (version 9) its realm */
+#define CHUNK_HEAD_8 10
 /* the parts version 5 has more (save.h) */
 #define MORE 64
 #define OVEN_BYTES (24 + 6 * OVEN_SLOTS)
@@ -86,15 +89,15 @@ long save_size(const Game *g)
     long n = SAVE_HEAD;
     for (int i = 0; i < g->world.n_edits; i++)
         if (g->world.edits[i].n)
-            n += 10 + 3L * g->world.edits[i].n;
+            n += CHUNK_HEAD + 3L * g->world.edits[i].n;
     for (int r = 0; r < REALMS; r++)
         for (int i = 0; i < g->world.kept[r].n; i++)
             if (g->world.kept[r].e[i].n)
-                n += 10 + 3L * g->world.kept[r].e[i].n;
+                n += CHUNK_HEAD + 3L * g->world.kept[r].e[i].n;
     for (int i = 0; i < g->chests.n; i++)
         n += 12 + 6L * filled(&g->chests.all[i]);
     n += 8 + 4L * worldgen_kept_land();
-    return n + MORE + 2 * (BAG_SLOTS - HEAD_SLOTS) + 3 * BAG_SLOTS + 6 * WORN_SLOTS + 4 + (long)OVEN_BYTES * g->furnaces.n +
+    return n + MORE + 2 * (BAG_SLOTS - HEAD_SLOTS) + 4 * BAG_SLOTS + 6 * WORN_SLOTS + 4 + (long)OVEN_BYTES * g->furnaces.n +
            4 + (long)KEPT_BYTES * animals_kept(&g->animals) + 4 + (long)DROP_BYTES * drops_count(&g->drops) +
            4 + (long)BOAT_BYTES * boats_count(&g->boats) + 4 + (long)TILE_BYTES * g->explored.n + HUNT_BYTES;
 }
@@ -102,18 +105,18 @@ long save_size(const Game *g)
 static void put_slot(uint8_t *p, const Slot *s)
 {
     const int full = s->count > 0;
-    p[0] = full ? s->item : 0, p[1] = s->count;
-    put16(p + 2, full ? s->wear : 0), p[4] = full ? s->enchant : 0, p[5] = 0;
+    p[0] = (uint8_t)(full ? s->item : 0), p[1] = s->count;
+    put16(p + 2, full ? s->wear : 0), p[4] = full ? s->enchant : 0, p[5] = (uint8_t)(full ? s->item >> 8 : 0);
 }
 
 /* the 6 bytes of a slot: -1 if they aren't right */
 static int get_slot(const uint8_t *p, Slot *s)
 {
     memset(s, 0, sizeof *s);
-    s->item = p[0], s->count = p[1], s->wear = (uint16_t)get16(p + 2), s->enchant = p[4];
+    s->item = (Item)(p[0] | p[5] << 8), s->count = p[1], s->wear = (uint16_t)get16(p + 2), s->enchant = p[4];
     if (!s->count)
-        return s->item || s->wear || s->enchant || p[5] ? -1 : 0;
-    return !item_valid(s->item) || s->count > item_stack(s->item) || p[5] ||
+        return s->item || s->wear || s->enchant ? -1 : 0;
+    return !item_valid(s->item) || s->count > item_stack(s->item) ||
            (s->wear && s->wear >= item_life(s->item)) || !enchant_valid(s->item, s->enchant) ? -1 : 0;
 }
 
@@ -140,12 +143,12 @@ long save_write(const Game *g, uint8_t *buf)
     grid_return(inv, grid);             /* (saved with the Tab screen open) */
     for (int i = 0; i < HEAD_SLOTS; i++) {
         const int empty = !inv[i].count;
-        buf[64 + 2 * i] = empty ? 0 : inv[i].item;
+        buf[64 + 2 * i] = (uint8_t)(empty ? 0 : inv[i].item);
         buf[65 + 2 * i] = empty ? 0 : inv[i].count;
     }
     put32(buf + 112, g->day_ms % DAY_MS);
     memset(buf + 116, 0, 8);
-    buf[116] = (uint8_t)w->realm, buf[122] = (uint8_t)worldgen_land_kind();
+    buf[116] = (uint8_t)(g->knocked_out ? REALM_SURFACE : w->realm), buf[122] = (uint8_t)worldgen_land_kind();
     if (g->has_ring) {
         buf[117] = (uint8_t)(g->ring_y + 1);
         put16(buf + 118, (unsigned)(g->ring_x & 0xFFFF)), put16(buf + 120, (unsigned)(g->ring_z & 0xFFFF));
@@ -155,17 +158,16 @@ long save_write(const Game *g, uint8_t *buf)
     for (int set = -1; set < REALMS; set++) {     /* this realm's changes, then the others' */
         const ChunkEdits *edits = set >= 0 ? w->kept[set].e : w->edits;
         const int n_edits = set >= 0 ? w->kept[set].n : w->n_edits, realm = set >= 0 ? set : w->realm;
-        const unsigned mark = realm == REALM_HOLLOW ? IN_HOLLOW : realm == REALM_EMBER ? IN_EMBER : 0;
         for (int i = 0; i < n_edits; i++) {
             const ChunkEdits *e = &edits[i];
             if (!e->n)
                 continue;
             chunks++;
             put32(buf + at, (uint32_t)e->cx), put32(buf + at + 4, (uint32_t)e->cz);
-            put16(buf + at + 8, e->n | mark);
-            at += 10;
+            put16(buf + at + 8, e->n), buf[at + 10] = (uint8_t)realm;
+            at += CHUNK_HEAD;
             for (int k = 0; k < e->n; k++, at += 3)
-                put16(buf + at, e->at[k]), buf[at + 2] = e->block[k];
+                put16(buf + at, e->at[k] | (unsigned)(e->block[k] >> 8) << 14), buf[at + 2] = (uint8_t)e->block[k];
         }
     }
     put32(buf + 124, chunks);
@@ -177,7 +179,7 @@ long save_write(const Game *g, uint8_t *buf)
         at += 12;
         for (int k = 0; k < CHEST_SLOTS; k++)
             if (c->s[k].count)
-                buf[at] = (uint8_t)k, buf[at + 1] = c->s[k].item, buf[at + 2] = c->s[k].count,
+                buf[at] = (uint8_t)(k | (c->s[k].item >> 8) << 5), buf[at + 1] = (uint8_t)c->s[k].item, buf[at + 2] = c->s[k].count,
                 put16(buf + at + 3, c->s[k].wear), buf[at + 5] = c->s[k].enchant, at += 6;
     }
     put32(buf + at, (uint32_t)worldgen_kept_land()), at += 4;
@@ -198,9 +200,11 @@ long save_write(const Game *g, uint8_t *buf)
     buf[at + 24] = g->raining != 0, put32(buf + at + 28, (uint32_t)g->weather_ms);
     at += MORE;
     for (int i = HEAD_SLOTS; i < BAG_SLOTS; i++, at += 2)
-        buf[at] = inv[i].count ? inv[i].item : 0, buf[at + 1] = inv[i].count;
+        buf[at] = (uint8_t)(inv[i].count ? inv[i].item : 0), buf[at + 1] = inv[i].count;
     for (int i = 0; i < BAG_SLOTS; i++, at += 3)
         put16(buf + at, inv[i].count ? inv[i].wear : 0), buf[at + 2] = inv[i].count ? inv[i].enchant : 0;
+    for (int i = 0; i < BAG_SLOTS; i++, at++)
+        buf[at] = (uint8_t)(inv[i].count ? inv[i].item >> 8 : 0);
     for (int i = 0; i < WORN_SLOTS; i++, at += 6)
         put_slot(buf + at, &g->worn[i]);
     put32(buf + at, (uint32_t)g->furnaces.n), at += 4;
@@ -269,8 +273,11 @@ static int position_ok(fix x, fix y, fix z)
  * the version */
 static long head_of(const uint8_t *buf, long len, int *version)
 {
-    *version = 8;
+    *version = 9;
     if (len >= SAVE_HEAD && !memcmp(buf, MAGIC, 16))
+        return SAVE_HEAD;
+    *version = 8;
+    if (len >= SAVE_HEAD && !memcmp(buf, MAGIC_8, 16))
         return SAVE_HEAD;
     *version = 7;
     if (len >= SAVE_HEAD && !memcmp(buf, MAGIC_7, 16))
@@ -326,11 +333,11 @@ static int chests_and_areas(const uint8_t *buf, long len, long *at, SaveInfo *s,
         if (to < 0)
             return -1;
         for (int k = 0, last = -1; k < n; k++, p += s->version < 5 ? 3 : 6) {
-            const int slot = buf[p], count = buf[p + 2];
+            const int slot = s->version < 9 ? buf[p] : buf[p] & 31, count = buf[p + 2];
             uint8_t six[6] = {(uint8_t)item_of(s->version, buf[p + 1]), (uint8_t)count, 0, 0, 0, 0};
             Slot is;
             if (s->version >= 5)
-                six[2] = buf[p + 3], six[3] = buf[p + 4], six[4] = buf[p + 5];
+                six[2] = buf[p + 3], six[3] = buf[p + 4], six[4] = buf[p + 5], six[5] = (uint8_t)(s->version < 9 ? 0 : buf[p] >> 5);
             if (slot <= last || slot >= (s->version < 6 ? OLD_CHEST : CHEST_SLOTS) || !count || get_slot(six, &is))
                 return -1;
             last = slot;
@@ -360,7 +367,7 @@ static int the_rest(const uint8_t *buf, long len, long *at, SaveInfo *s, Game *g
 {
     long p = *at;
     const int old = s->version < 6, slots = old ? OLD_BAG : BAG_SLOTS;
-    if (p + MORE + (old ? 0 : 2 * (BAG_SLOTS - HEAD_SLOTS)) + 3 * slots + 6 * WORN_SLOTS + 4 > len)
+    if (p + MORE + (old ? 0 : 2 * (BAG_SLOTS - HEAD_SLOTS)) + (s->version < 9 ? 3 : 4) * slots + 6 * WORN_SLOTS + 4 > len)
         return -1;
     s->food = buf[p], s->sated = (int)get16(buf + p + 2), s->tired = (int)get16(buf + p + 4);
     s->has_bed = buf[p + 6], s->bed_realm = buf[p + 7];
@@ -380,10 +387,12 @@ static int the_rest(const uint8_t *buf, long len, long *at, SaveInfo *s, Game *g
         s->inv[i].item = buf[p], s->inv[i].count = buf[p + 1];
     for (int i = 0; i < slots; i++, p += 3) {
         Slot *const to = &s->inv[old ? bag_was(i) : i];
-        const uint8_t six[6] = {to->item, to->count, buf[p], buf[p + 1], buf[p + 2], 0};
+        const uint8_t six[6] = {(uint8_t)to->item, to->count, buf[p], buf[p + 1], buf[p + 2],
+                                (uint8_t)(s->version < 9 ? 0 : buf[p + 3 * (slots - i) + i])};
         if (get_slot(six, to))
             return -1;
     }
+    p += s->version < 9 ? 0 : slots;
     for (int i = 0; i < WORN_SLOTS; i++, p += 6)
         if (get_slot(buf + p, &s->worn[i]) || (s->worn[i].count && item_worn(s->worn[i].item) != i + 1))
             return -1;
@@ -417,7 +426,7 @@ static int the_rest(const uint8_t *buf, long len, long *at, SaveInfo *s, Game *g
     for (long i = 0; i < s->kept; i++, p += KEPT_BYTES) {
         const fix x = (fix)get32(buf + p), y = (fix)get32(buf + p + 4), z = (fix)get32(buf + p + 8);
         const int32_t baby = (int32_t)get32(buf + p + 16);
-        if (!position_ok(x, y, z) || buf[p + 12] > A_KINDS || buf[p + 13] > REALM_EMBER || buf[p + 14] > 1 || buf[p + 15] > 1 ||
+        if (!position_ok(x, y, z) || buf[p + 12] > A_KINDS || buf[p + 13] >= REALMS || buf[p + 14] > 1 || buf[p + 15] > 1 ||
             baby < 0 || baby > BABY_MS)
             return -1;
         if (g && buf[p + 12] != KIND_GONE) {
@@ -438,7 +447,7 @@ static int the_rest(const uint8_t *buf, long len, long *at, SaveInfo *s, Game *g
         const unsigned worth = get16(buf + p + 18);
         Slot is;
         if (!position_ok(x, y, z) || get_slot(buf + p + 12, &is) || !is.count == !worth ||
-            buf[p + 20] > REALM_EMBER || buf[p + 21])
+            buf[p + 20] >= REALMS || buf[p + 21])
             return -1;
         if (g) {
             Drop *d = &g->drops.d[i];
@@ -495,6 +504,18 @@ static int the_late(const uint8_t *buf, long len, long *at, SaveInfo *s, Game *g
     return 0;
 }
 
+/* A change's block: up to version 8 a byte, the shapes among it; since then the place's two upper
+ * bits say which 256. */
+static Block change_block(const uint8_t *p, int version)
+{
+    const unsigned low = p[2];
+    return (Block)(version >= 9 ? low | (get16(p) >> 14) << 8 : low < S_LOW - S_FIRST ? low : low + S_FIRST);
+}
+static int block_there(Block b)
+{
+    return b < B_COUNT || (b >= S_LOW && b < S_LOW_END) || (b >= B_SHAPED && b < S_END);
+}
+
 int save_check(const uint8_t *buf, long len, SaveInfo *info)
 {
     int version;
@@ -536,7 +557,8 @@ int save_check(const uint8_t *buf, long len, SaveInfo *info)
         for (int i = 0; i < HEAD_SLOTS; i++) {      /* (as many as the whole bag had once) */
             Slot *const to = &s.inv[version < 6 ? bag_was(i) : i];
             to->item = (uint8_t)item_of(s.version, buf[64 + 2 * i]), to->count = buf[65 + 2 * i];
-            if (to->count ? !item_valid(to->item) || to->count > item_stack(to->item) : to->item != 0)
+            if (version >= 9 ? 0 :                 /* (its other half comes later: the_rest looks at both) */
+                to->count ? !item_valid(to->item) || to->count > item_stack(to->item) : to->item != 0)
                 return -1;
         }
         s.day_ms = get32(buf + 112);
@@ -556,19 +578,19 @@ int save_check(const uint8_t *buf, long len, SaveInfo *info)
     s.changes = 0;
     long at = head;
     for (long c = 0; c < s.chunks; c++) {
-        if (at + 10 > len)
+        const int first = s.version < 9 ? CHUNK_HEAD_8 : CHUNK_HEAD;
+        if (at + first > len)
             return -1;
         const int32_t cx = (int32_t)get32(buf + at), cz = (int32_t)get32(buf + at + 4);
-        const unsigned n = count_of(get16(buf + at + 8));
-        if (realm_of(get16(buf + at + 8)) && s.version < 2)
+        const unsigned n = s.version < 9 ? count_of(get16(buf + at + 8)) : get16(buf + at + 8);
+        if (s.version < 9 ? realm_of(get16(buf + at + 8)) && s.version < 2 : buf[at + 10] >= REALMS)
             return -1;
-        at += 10;
+        at += first;
         if (cx < -LIMIT_CHUNK || cx > LIMIT_CHUNK || cz < -LIMIT_CHUNK || cz > LIMIT_CHUNK ||
             n == 0 || n > MAX_CHANGES || at + 3L * (long)n > len)
             return -1;
         for (unsigned k = 0; k < n; k++, at += 3)
-            if ((get16(buf + at) & 63) >= WORLD_H ||
-                (buf[at + 2] >= B_COUNT && (s.version < 5 || buf[at + 2] < S_LOW || (buf[at + 2] >= S_LOW_END && buf[at + 2] < B_SHAPED) || buf[at + 2] >= S_END)))
+            if (!block_there(change_block(buf + at, s.version)))
                 return -1;
         s.changes += n;
     }
@@ -584,6 +606,15 @@ int save_check(const uint8_t *buf, long len, SaveInfo *info)
     return 0;
 }
 
+/* where the chunks' changes end */
+static long past_chunks(const uint8_t *buf, const SaveInfo *s)
+{
+    long at = SAVE_HEAD;
+    for (long i = 0; i < s->chunks; i++)
+        at += s->version < 9 ? CHUNK_HEAD_8 + 3L * (long)count_of(get16(buf + at + 8)) : CHUNK_HEAD + 3L * (long)get16(buf + at + 8);
+    return at;
+}
+
 int save_put_chests(Chests *c, const uint8_t *buf, long len)
 {
     SaveInfo s;
@@ -591,9 +622,7 @@ int save_put_chests(Chests *c, const uint8_t *buf, long len)
         return -1;
     if (s.version < 3)
         return 0;
-    long at = SAVE_HEAD;
-    for (long i = 0; i < s.chunks; i++)
-        at += 10 + 3L * (long)count_of(get16(buf + at + 8));
+    long at = past_chunks(buf, &s);
     return chests_and_areas(buf, len, &at, &s, c);
 }
 
@@ -604,9 +633,7 @@ int save_put_rest(Game *g, const uint8_t *buf, long len)
         return -1;
     if (s.version < 5)
         return 0;
-    long at = SAVE_HEAD;
-    for (long i = 0; i < s.chunks; i++)
-        at += 10 + 3L * (long)count_of(get16(buf + at + 8));
+    long at = past_chunks(buf, &s);
     return chests_and_areas(buf, len, &at, &s, 0) || the_rest(buf, len, &at, &s, g) ? -1 : 0;
 }
 
@@ -617,9 +644,7 @@ int save_put_late(Game *g, const uint8_t *buf, long len)
         return -1;
     if (s.version < 8)
         return 0;
-    long at = SAVE_HEAD;
-    for (long i = 0; i < s.chunks; i++)
-        at += 10 + 3L * (long)count_of(get16(buf + at + 8));
+    long at = past_chunks(buf, &s);
     return chests_and_areas(buf, len, &at, &s, 0) || the_rest(buf, len, &at, &s, 0) || the_late(buf, len, &at, &s, g) ? -1 : 0;
 }
 
@@ -632,16 +657,16 @@ int save_put_changes(World *w, const uint8_t *buf, long len)
     long at = head_of(buf, len, &version);
     for (long c = 0; c < s.chunks; c++) {
         const int32_t cx = (int32_t)get32(buf + at), cz = (int32_t)get32(buf + at + 4);
-        const unsigned n = count_of(get16(buf + at + 8));
-        const int realm = realm_of(get16(buf + at + 8)), here = w->realm;
-        at += 10;
+        const unsigned n = version < 9 ? count_of(get16(buf + at + 8)) : get16(buf + at + 8);
+        const int realm = version < 9 ? realm_of(get16(buf + at + 8)) : buf[at + 10], here = w->realm;
+        at += version < 9 ? CHUNK_HEAD_8 : CHUNK_HEAD;
         world_to_realm(w, realm);       /* (the other realms' changes are kept too) */
         int bad = 0;
         for (unsigned k = 0; k < n && !bad; k++, at += 3) {
             const unsigned where = get16(buf + at);
             bad = world_remember(w, cx * CHUNK + (int)(where >> 10 & 15),
                                  (int)(where & 63), cz * CHUNK + (int)(where >> 6 & 15),
-                                 buf[at + 2]) != 0;
+                                 change_block(buf + at, s.version)) != 0;
         }
         world_to_realm(w, here);
         if (bad)

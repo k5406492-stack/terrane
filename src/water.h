@@ -36,6 +36,6 @@ void water_opened(Water *wt, const World *w, int x, int y, int z);
 /* A liquid was poured out at (x, y, z): it runs on from there. */
 void water_poured(Water *wt, World *w, int x, int y, int z);
 /* What had run from a liquid scooped up there goes with it: how many cells. */
-int water_drained(World *w, int x, int y, int z, uint8_t liquid);
+int water_drained(World *w, int x, int y, int z, Block liquid);
 /* Move the water on; returns how many cells filled (each is a world_edit). */
 int water_update(Water *wt, World *w, int dt_ms);

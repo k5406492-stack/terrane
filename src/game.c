@@ -35,7 +35,7 @@ static uint32_t rnd(Game *g)
 
 static void game_reset(Game *g, int mode)
 {
-    static const uint8_t start[HOTBAR_SLOTS] = {B_STONE, B_COBBLE, B_BRICKS, B_PLANKS,
+    static const Item start[HOTBAR_SLOTS] = {B_STONE, B_COBBLE, B_BRICKS, B_PLANKS,
                                                 B_LOG,   B_DIRT,   B_GRASS,  B_SAND, B_GLASS};
     g->mode = mode;
     memset(g->inv, 0, sizeof g->inv), memset(g->worn, 0, sizeof g->worn);
@@ -76,7 +76,7 @@ static void game_reset(Game *g, int mode)
     animals_reset(&g->animals, 0x5EED);
     g->view = CAM_EYES, g->view_out = 0, g->view_over = FIX_ONE, g->view_straight = 0, g->view_in_ms = 0, g->aim = REACH;
     g->animal_at = -1, g->scare_held = g->hit_held = 0;
-    foes_reset(&g->foes, 0xF0E5);
+    foes_reset(&g->foes, 0xF0E5), caves_reset(&g->caves);
     arrows_reset(&g->arrows);
     spark_reset(&g->spark), memset(g->keg, 0, sizeof g->keg);
     g->burn_ms = g->burn_rest = g->heal_ms = g->portal_ms = 0;
@@ -118,7 +118,7 @@ int game_load(Game *g, const uint8_t *buf, long len)
     worldgen_set_land(s.land);          /* the land it was made with */
     world_to_realm(&g->world, s.realm); /* its changes are the ones in use */
     if (save_put_changes(&g->world, buf, len) || save_put_chests(&g->chests, buf, len) ||
-        (s.version < 3 && keep_old_land(g, &s))) {
+        (s.version < 3 && keep_old_land(g, &s)) || (s.version < 9 && world_twin_edits(&g->world))) {
         game_free(g);
         return -2;
     }
@@ -278,7 +278,7 @@ void game_wake(Game *g)
         go_to(g, REALM_SURFACE, FLOOR(x), FLOOR(z));
     g->rift_ms = 0, g->rift_armed = 1;
     animals_leave(&g->animals, g->frame);
-    foes_reset(&g->foes, g->frame);
+    foes_reset(&g->foes, g->frame), caves_reset(&g->caves);
     arrows_reset(&g->arrows);
     g->foe_ms = g->safe_ms = 0;
     player_place(&g->player, &g->world, x, y, z);
@@ -296,6 +296,8 @@ int game_in_ring(const Game *g)
 {
     const Player *p = &g->player;
     const int x = FLOOR(p->x), y = FLOOR(p->y), z = FLOOR(p->z);
+    if (g->world.realm == REALM_DEEPS)
+        return 0;                       /* (the rifts are between the surface and the Hollow) */
     for (int dx = -1; dx <= 1; dx++)
         for (int dz = -1; dz <= 1; dz++)
             if ((dx || dz) && world_get(&g->world, x + dx, y, z + dz) != B_RIFT_STONE)
@@ -305,9 +307,9 @@ int game_in_ring(const Game *g)
 
 /* Put block b at (x, y, z) unless it is there already (so arriving twice adds nothing). A
  * chest of yours beside the way back is left standing. */
-static void edit_if(World *w, int x, int y, int z, uint8_t b)
+static void edit_if(World *w, int x, int y, int z, Block b)
 {
-    const uint8_t was = world_get(w, x, y, z);
+    const Block was = world_get(w, x, y, z);
     if (was != b && was != B_CHEST)
         world_edit(w, x, y, z, b);
 }
@@ -343,11 +345,106 @@ static void arrive(Game *g, fix px, fix py, fix pz, int yaw)
     water_reset(&g->water);
     spark_reset(&g->spark), memset(g->keg, 0, sizeof g->keg);
     animals_leave(&g->animals, g->frame);   /* the other realm's own come in */
-    foes_reset(&g->foes, g->frame);
+    foes_reset(&g->foes, g->frame), caves_reset(&g->caves);
     arrows_reset(&g->arrows);
     g->rift_ms = 0, g->rift_armed = 0, g->travelling = 0, g->portal_ms = -1;
     g->break_at = -1;
     g->changes++;                       /* worth saving: where you are has changed */
+}
+
+/* ---- between the surface and the Deeps ----
+ *
+ * They share DEEP_BOTH layers. Your feet in the lowest few of the surface: the window is made
+ * again as the Deeps, with everything that is near you, and the picture stays as it was; the
+ * same going up, a few layers higher, so that it doesn't go to and fro. */
+#define CROSS_DOWN 4
+#define CROSS_UP (DEEP_UP + 12)
+
+void game_cross(Game *g, int realm)
+{
+    World *const w = &g->world;
+    const int was = w->realm, up = realm == REALM_DEEPS ? DEEP_UP : -DEEP_UP;
+    const fix dy = up * FIX_ONE;
+    Player *const p = &g->player;
+    world_to_realm(w, realm);
+    render_set_realm(realm);
+    world_forget_window(w);
+    world_stream_near(w, FLOOR(p->x), FLOOR(p->z));
+    p->y += dy, p->fall_top += dy;
+    g->animals.realm = g->drops.realm = (uint8_t)realm;       /* (whose are shown) */
+    /* all that lies in the layers both have is there now, wherever it is */
+    for (int i = 0; i < DROPS_MAX; i++) {
+        Drop *const d = &g->drops.d[i];
+        if (d->alive && d->realm == was && d->y + dy >= 0 && d->y + dy < FIX(WORLD_H))
+            d->realm = (uint8_t)realm, d->y += dy;
+    }
+    for (int i = 0; i < BOATS_MAX; i++) {
+        Boat *const b = &g->boats.b[i];
+        if (b->alive && b->realm == was && b->y + dy >= 0 && b->y + dy < FIX(WORLD_H))
+            b->realm = (uint8_t)realm, b->y += dy;
+    }
+    for (int i = 0; i < ANIMALS_MAX; i++) {
+        Animal *const a = &g->animals.a[i];
+        if (!a->alive || a->realm != was)
+            continue;
+        const int fits = a->y + dy >= 0 && a->y + dy < FIX(WORLD_H);
+        /* (yours that follow you do, from a little way off too) */
+        const int comes = a->kept && !a->sits && !a->baby_ms && (a->kind == A_WOLF || a->kind == A_CAT) && abs(a->x - p->x) < FIX(24) &&
+                          abs(a->z - p->z) < FIX(24);
+        if (fits)
+            a->realm = (uint8_t)realm, a->y += dy;
+        else if (comes)
+            a->realm = (uint8_t)realm, a->x = p->x, a->y = p->y, a->z = p->z;
+        else if (!a->kept)
+            a->alive = 0;
+    }
+    for (int i = 0; i < FOES_MAX; i++) {
+        Foe *const f = &g->foes.f[i];
+        f->y += dy;
+        if (f->y < 0 || f->y >= FIX(WORLD_H))
+            f->alive = 0;
+    }
+    for (int i = 0; i < SHOTS_MAX; i++)
+        g->foes.s[i].y += dy;
+    for (int i = 0; i < ARROWS_MAX; i++)
+        g->arrows.a[i].y += dy;
+    for (int i = 0; i < CHIPS_MAX; i++)
+        g->chips.c[i].y += dy;
+    for (int i = 0; i < KEGS; i++) {
+        g->keg[i].y += up;
+        if (g->keg[i].y < 0 || g->keg[i].y >= WORLD_H)
+            g->keg[i].ms = 0;
+    }
+    int n = 0;
+    for (int i = 0; i < g->water.n; i++) {
+        const int y = g->water.q[i].y + up;
+        if (y >= 0 && y < WORLD_H)
+            g->water.q[n] = g->water.q[i], g->water.q[n++].y = (uint8_t)y;
+    }
+    g->water.n = n;
+    spark_reset(&g->spark);
+    if (g->break_at >= 0)
+        g->break_at = -1;
+    /* the lamplight round you at once: it must not go out and come back */
+    if (!g->light.off) {
+        lamps_reset(&g->lamps);
+        for (int k = 0; k < 400 && lamps_update(&g->lamps, w, FLOOR(p->x), FLOOR(p->z), 1 << 16); k++)
+            ;
+    }
+    g->changes++;
+}
+
+/* Is it time to? Before the step that would take you below the world's edge, too. */
+static void cross_over(Game *g, int dt_ms)
+{
+    const Player *const p = &g->player;
+    if (g->world.hand_built)
+        return;
+    const fix next = p->vy < 0 ? p->y + fmul(p->vy, FIX_FRAC(dt_ms < 100 ? dt_ms : 100, 1000)) : p->y;
+    if (g->world.realm == REALM_SURFACE && (p->y < FIX(CROSS_DOWN) || (next < FIX(CROSS_DOWN) && p->y < FIX(DEEP_BOTH - 2))))
+        game_cross(g, REALM_DEEPS);
+    else if (g->world.realm == REALM_DEEPS && p->y >= FIX(CROSS_UP))
+        game_cross(g, REALM_SURFACE);
 }
 
 /* The portal of the realm in use nearest (x, z), of those that were opened within `reach` blocks:
@@ -378,7 +475,7 @@ static int portal_room(const World *w, int x, int y, int z)
     for (int dx = 0; dx < 4; dx++)
         for (int dz = -1; dz <= 1; dz++)
             for (int dy = -1; dy < 5; dy++) {
-                const uint8_t b = world_get(w, x + dx, y + dy, z + dz);
+                const Block b = world_get(w, x + dx, y + dy, z + dz);
                 if (world_edited(w, x + dx, y + dy, z + dz) || (dy < 0 ? !block_solid(b) || block_shaped(b) : b != B_AIR && !shape_plant(b)))
                     return 0;
             }
@@ -425,16 +522,27 @@ static void make_portal(World *w, int x, int z, int *px, int *py, int *pz)
 void game_portal(Game *g)
 {
     World *w = &g->world;
-    const int yaw = g->player.yaw, down = w->realm == REALM_SURFACE;
+    const int yaw = g->player.yaw, down = w->realm != REALM_EMBER;
     int x = FLOOR(g->player.x), z = FLOOR(g->player.z), px, py, pz;
     x = down ? x >> 3 : clampi(x * 8, -29000, 29000), z = down ? z >> 3 : clampi(z * 8, -29000, 29000);
     world_to_realm(w, down ? REALM_EMBER : REALM_SURFACE);
-    const int known = known_portal(w, x, z, down ? EMBER_ASIDE + 6 : 8 * (EMBER_ASIDE + 3), &px, &py, &pz);
+    int known = known_portal(w, x, z, down ? EMBER_ASIDE + 6 : 8 * (EMBER_ASIDE + 3), &px, &py, &pz);
+    if (!down) {                        /* or is the one you came by in the Deeps? */
+        int dx, dy, dz;
+        world_to_realm(w, REALM_DEEPS);
+        const int deep = known_portal(w, x, z, 8 * (EMBER_ASIDE + 3), &dx, &dy, &dz);
+#define ASIDE(X, Z) (abs((X) - x) > abs((Z) - z) ? abs((X) - x) : abs((Z) - z))
+        if (deep && (!known || ASIDE(dx, dz) < ASIDE(px, pz)))
+            known = 1, px = dx, py = dy, pz = dz;
+        else
+            world_to_realm(w, REALM_SURFACE);
+#undef ASIDE
+    }
     worldgen_at(w, w->seed, known ? px : x, known ? pz : z);
     if (!known || !shape_portal(world_get(w, px, py, pz)))
         make_portal(w, x, z, &px, &py, &pz);
     arrive(g, FIX(px) + FIX_ONE / 2, FIX(py), FIX(pz) + FIX_ONE / 2, yaw);
-    game_note(g, down ? "The Ember" : "Back under the sky");
+    game_note(g, down ? "The Ember" : w->realm == REALM_DEEPS ? "Back in the Deeps" : "Back under the sky");
 }
 
 void game_travel(Game *g)
@@ -478,7 +586,7 @@ Camera game_camera(const Game *g)
 #define VIEW_MS 350                        /* all the way out in this */
 
 /* (the camera looks past the shaped ones: they have more air than block) */
-static int blocks_view(uint8_t b) { return block_firm(b) && !block_shaped(b); }
+static int blocks_view(Block b) { return block_firm(b) && !block_shaped(b); }
 
 /* Is there room for the camera at (x, y, z), with a sixth of a block round it? */
 static int view_fits(const World *w, fix x, fix y, fix z)
@@ -682,7 +790,7 @@ static void spill_slot(Game *g, const Slot *s, int x, int y, int z)
 /* A word with a hearthling, or berries for a gift (one each minute). */
 static void meet_folk(Game *g, int i, int item, char *note, size_t size)
 {
-    static const struct { uint8_t item, count; } GIFTS[] = {
+    static const struct { Item item; uint8_t count; } GIFTS[] = {
         {B_LANTERN, 1}, {B_GLASS, 3}, {I_BREAD, 2}, {I_COAL, 3}, {I_COPPER, 2}, {I_IRON, 1}, {I_AMBER, 1},
         {B_BRICKS, 6}, {I_ARROW, 6}, {I_SEEDS, 4}};
     static const char *const WORDS[] = {
@@ -787,7 +895,7 @@ static void act_on_animal(Game *g, const Input *in)
         } else if ((fed = animals_tell(&g->animals, i)) >= 0) {
             g->changes++;
             snprintf(note, sizeof note, fed ? "The %s stays here" : "The %s comes with you", animal_name(kind));
-        } else if (kind == A_SQUID || kind == A_BAT) {
+        } else if (kind == A_SQUID || kind == A_BAT || kind == A_NEWT) {
             snprintf(note, sizeof note, "A %s", animal_name(kind));
         } else {
             snprintf(note, sizeof note, "It would like %s", item_name(animal_food(kind)));
@@ -839,7 +947,8 @@ static Prey prey_now(const Game *g)
 {
     const Player *p = &g->player;
     const Prey you = {.x = p->x, .y = p->y, .z = p->z, .eye = player_eye(p), .yaw = p->yaw, .in_water = p->in_water,
-                      .prey = g->mode == MODE_SURVIVAL && !g->peaceful && !g->clock_off, .night = g->animals.night};
+                      .prey = g->mode == MODE_SURVIVAL && !g->peaceful && !g->clock_off, .night = g->animals.night,
+                      .quiet = (p->sneaking || (p->vx < FIX_ONE && p->vx > -FIX_ONE && p->vz < FIX_ONE && p->vz > -FIX_ONE && p->on_ground))};
     return you;
 }
 
@@ -852,6 +961,11 @@ static void foes(Game *g, int dt)
     const Player *p = &g->player;
     const Prey you = prey_now(g);
     foes_update(&g->foes, &g->world, &you, &g->chips, dt);
+    const int dug = g->changes != g->heard;          /* (digging and building is heard too) */
+    g->heard = g->changes;
+    const int stir = caves_update(&g->caves, &g->world, &g->foes, &you, &g->chips, dug || !you.quiet, dt);
+    if (stir)
+        game_note(g, stir == CAVES_WOKEN ? "It has woken. Don't make a sound" : g->caves.cries > 1 ? "The horn cries again. It is near" : "A horn cries out in the dark");
     const Blow b = g->foes.blow;
     if (g->foes.blast)
         blast(g, g->foes.blast_x, g->foes.blast_y, g->foes.blast_z, g->foes.blast == 2 ? 34 : 105);
@@ -1052,7 +1166,7 @@ static void broken(Game *g, int block, int x, int y, int z)
 }
 
 /* The other half of a door or a bed: *x, *y, *z moved to it; 0 for anything else. */
-static int other_half(uint8_t b, int *x, int *y, int *z)
+static int other_half(Block b, int *x, int *y, int *z)
 {
     if (shape_door(b)) {
         *y += (b - S_DOOR) & 4 ? -1 : 1;
@@ -1076,12 +1190,12 @@ static int other_half(uint8_t b, int *x, int *y, int *z)
 }
 
 /* a whole block a torch or a ladder can hang on */
-static int holds(uint8_t b) { return (block_solid(b) && !block_shaped(b)) || (shape_slab(b) && b - S_SLAB >= MATS); }
+static int holds(Block b) { return (block_solid(b) && !block_shaped(b)) || (shape_slab(b) && b - S_SLAB >= MATS); }
 
 /* Has the shaped block b at (x, y, z) all that it needs round it? */
-static int stands(const World *w, uint8_t b, int x, int y, int z)
+static int stands(const World *w, Block b, int x, int y, int z)
 {
-    const uint8_t under = world_get(w, x, y - 1, z);
+    const Block under = world_get(w, x, y - 1, z);
     if (b == S_TORCH)
         return block_solid(under) && !shape_bed(under);
     if (shape_torch(b) || shape_ladder(b)) {
@@ -1100,15 +1214,27 @@ static int stands(const World *w, uint8_t b, int x, int y, int z)
         return growth_holds(S_PLANT + PLANT_TUFT, under);
     if (b == B_BERRY_BUSH || b == B_WHEAT || b == S_LAYER)
         return block_solid(under);
-    if (shape_wire(b) || shape_plate(b) || shape_repeater(b))
+    if (shape_wire(b) || shape_plate(b) || shape_repeater(b) || shape_rail(b))
         return holds(under);
+    if (b == S_CARPET || b == S_BROADLEAF)
+        return b == S_CARPET ? under != B_AIR : holds(under);
+    if (b == S_ROOTS || shape_vine(b) || (shape_drip(b) && b >= S_DRIP + DRIP_DOWN_TIP)) {
+        const Block over = world_get(w, x, y + 1, z);
+        return holds(over) || (shape_vine(b) && shape_vine(over)) || (shape_drip(b) && over == S_DRIP + DRIP_DOWN_BODY);
+    }
+    if (shape_drip(b))
+        return holds(under) || under == S_DRIP + DRIP_BODY;
+    if (shape_stuck(b) >= 0) {
+        const int at = shape_stuck(b);
+        return holds(!at ? under : at == 5 ? world_get(w, x, y + 1, z) : world_get(w, x + SIDE_STEP[at - 1][0], y, z + SIDE_STEP[at - 1][1]));
+    }
     if (shape_lever(b) || shape_button(b) || shape_spark_torch(b)) {
         const int at = shape_button(b) ? 1 + ((b - S_BUTTON) & 3) : (shape_lever(b) ? b - S_LEVER : b - S_SPARK_TORCH) % 5;
         return at ? holds(world_get(w, x + SIDE_STEP[at - 1][0], y, z + SIDE_STEP[at - 1][1])) : holds(under);
     }
     if (shape_portal(b)) {              /* the frame round it, or more of it */
         const int along = b > S_PORTAL;
-        const uint8_t by[4] = {under, world_get(w, x, y + 1, z), world_get(w, x - !along, y, z - along), world_get(w, x + !along, y, z + along)};
+        const Block by[4] = {under, world_get(w, x, y + 1, z), world_get(w, x - !along, y, z - along), world_get(w, x + !along, y, z + along)};
         for (int k = 0; k < 4; k++)
             if (by[k] != B_OBSIDIAN && by[k] != b)
                 return 0;
@@ -1118,7 +1244,7 @@ static int stands(const World *w, uint8_t b, int x, int y, int z)
         return 0;
     int ox = x, oy = y, oz = z;
     if (other_half(b, &ox, &oy, &oz)) {
-        const uint8_t o = world_get(w, ox, oy, oz);
+        const Block o = world_get(w, ox, oy, oz);
         return shape_door(b) ? shape_door(o) : shape_bed(b) ? shape_bed(o) : shape_head(b) ? shape_piston(o) && piston_out(o) : shape_head(o);
     }
     return 1;
@@ -1131,7 +1257,7 @@ static void settle(Game *g, int x, int y, int z, int deep)
     spark_poke(&g->spark, x, y, z);
     for (int k = 0; k < 6 && deep; k++) {
         const int nx = x + NEXT[k][0], ny = y + NEXT[k][1], nz = z + NEXT[k][2];
-        const uint8_t b = world_get(&g->world, nx, ny, nz);
+        const Block b = world_get(&g->world, nx, ny, nz);
         if (!block_shaped(b) || stands(&g->world, b, nx, ny, nz))
             continue;
         int ox = nx, oy = ny, oz = nz;
@@ -1149,7 +1275,7 @@ static void take_out(Game *g, int block, int x, int y, int z)
 {
     int ox = x, oy = y, oz = z;
     world_edit(&g->world, x, y, z, B_AIR);
-    if (other_half((uint8_t)block, &ox, &oy, &oz) && block_shaped(world_get(&g->world, ox, oy, oz)))
+    if (other_half((Block)block, &ox, &oy, &oz) && block_shaped(world_get(&g->world, ox, oy, oz)))
         world_edit(&g->world, ox, oy, oz, B_AIR), settle(g, ox, oy, oz, 4);
     settle(g, x, y, z, 6);
 }
@@ -1177,7 +1303,7 @@ void game_chest_things(const Game *g, int x, int y, int z, Slot s[CHEST_SLOTS])
     else if (world_edited(&g->world, x, y, z))
         memset(s, 0, CHEST_SLOTS * sizeof *s);      /* one you put there */
     else
-        chest_loot(g->world.seed, worldgen_loot(g->world.seed, g->world.realm, x, z), x, y, z, s);
+        chest_loot(g->world.seed, worldgen_loot(g->world.seed, g->world.realm, x, y, z), x, y, z, s);
 }
 
 /* Enter at a chest opens it. */
@@ -1230,17 +1356,24 @@ static void leave(Game *g, int block, int x, int y, int z)
     int n = 1, xp = 0;
     if (!block_gives(block, game_held(g)))
         return;
-    if (block == S_PLANT + PLANT_TUFT || block == S_PLANT + PLANT_DEAD || (block_plant((uint8_t)block) && item_drop(block, x, y, z) != ITEM_OF(block)))
+    if (block == S_PLANT + PLANT_TUFT || block == S_PLANT + PLANT_DEAD || (block_plant((Block)block) && item_drop(block, x, y, z) != ITEM_OF(block)))
         if (game_held(g) == I_SHEARS) {     /* cut whole */
-            spill(g, block_shaped((uint8_t)block) ? I_PLANT + block - S_PLANT : ITEM_OF(block), 1, x, y, z);
+            spill(g, block_shaped((Block)block) ? I_PLANT + block - S_PLANT : ITEM_OF(block), 1, x, y, z);
             return;
         }
+    if (game_held(g) == I_SHEARS && (block == S_WEB || block == S_ROOTS || shape_lichen((Block)block))) {
+        spill(g, block == S_WEB ? I_WEB : block == S_ROOTS ? I_ROOTS : I_LICHEN, 1, x, y, z);
+        return;
+    }
     const int ore = block == B_COAL_ORE || block == B_IRON_ORE || block == B_COPPER_ORE || block == B_AMBER_ORE ||
-                    block == B_CRYSTAL_ORE || block == B_UMBRITE_ORE || block == B_GOLD_ORE || block == B_QUARTZ_ORE || block == B_SPARK_ORE;
+                    block == B_CRYSTAL_ORE || block == B_UMBRITE_ORE || block == B_GOLD_ORE || block == B_QUARTZ_ORE || block == B_SPARK_ORE ||
+                    IN_RANGE(block, B_SLATE_COAL, B_SLATE_AMBER - B_SLATE_COAL + 1) || shape_cluster((Block)block);
     switch (block) {
-    case B_COAL_ORE: xp = (int)(rnd(g) % 3); break;
-    case B_AMBER_ORE: case B_CRYSTAL_ORE: case B_QUARTZ_ORE: xp = 2 + (int)(rnd(g) % 4); break;
-    case B_SPARK_ORE: xp = 1 + (int)(rnd(g) % 5); break;
+    case B_CAGE: xp = 15 + (int)(rnd(g) % 29); break;
+    case B_COAL_ORE: case B_SLATE_COAL: xp = (int)(rnd(g) % 3); break;
+    case B_AMBER_ORE: case B_SLATE_AMBER: case B_CRYSTAL_ORE: case B_QUARTZ_ORE: xp = 2 + (int)(rnd(g) % 4); break;
+    case B_MURK: case B_MURK_HORN: xp = 1; break;
+    case B_SPARK_ORE: case B_SLATE_SPARK: xp = 1 + (int)(rnd(g) % 5); break;
     case B_UMBRITE_ORE: xp = 3 + (int)(rnd(g) % 5); break;
     case B_WHEAT: spill(g, I_SEEDS, 1 + (int)(rnd(g) % 3), x, y, z); break;
     case B_BERRY_BUSH: spill(g, I_BERRIES, 2 + (int)(rnd(g) % 2), x, y, z); break;
@@ -1262,7 +1395,7 @@ static void leave(Game *g, int block, int x, int y, int z)
 static void break_survival(Game *g, const Input *in, int dt)
 {
     const Pick *t = &g->target;
-    if (!in->break_held || !t->hit || t->y <= 0) {
+    if (!in->break_held || !t->hit || t->y < world_lowest(&g->world)) {
         g->break_at = -1, g->break_done = 0;
         return;
     }
@@ -1285,9 +1418,9 @@ static void break_survival(Game *g, const Input *in, int dt)
         return;
     const int x = t->x, y = t->y, z = t->z;
     int leaves = block;                 /* a piston's head: the piston */
-    if (shape_head((uint8_t)block)) {
+    if (shape_head((Block)block)) {
         int px = x, py = y, pz = z;
-        other_half((uint8_t)block, &px, &py, &pz);
+        other_half((Block)block, &px, &py, &pz);
         leaves = world_get(&g->world, px, py, pz);
     }
     empty_out(g, block, x, y, z);
@@ -1327,9 +1460,9 @@ static void blast(Game *g, int bx, int by, int bz, int most)
         for (int dx = -4; dx <= 4; dx++)
             for (int dz = -4; dz <= 4; dz++) {
                 const int x = bx + dx, y = by + dy, z = bz + dz;
-                if (y < 1 || y >= WORLD_H || !world_loaded(&g->world, x, z))
+                if (y < world_lowest(&g->world) || y >= WORLD_H || !world_loaded(&g->world, x, z))
                     continue;
-                const uint8_t b = world_get(&g->world, x, y, z);
+                const Block b = world_get(&g->world, x, y, z);
                 const int hard = shape_only(b) ? 10 : BLOCK_HARDNESS[b];
                 /* in tenths of a block: so far, and so much more for a hard one */
                 if (!b || !hard || block_liquid(b) ||
@@ -1500,7 +1633,7 @@ static int shelves_near(const Game *g, int x, int y, int z)
 static int use_block(Game *g, int press)
 {
     const Pick *t = &g->target;
-    const uint8_t b = world_get(&g->world, t->x, t->y, t->z);
+    const Block b = world_get(&g->world, t->x, t->y, t->z);
     if (b == B_CHEST || b == B_FURNACE || b == B_FURNACE_LIT || b == B_RUNE_TABLE || b == B_WORKBENCH) {
         if (press && b == B_CHEST)
             open_chest(g);
@@ -1516,7 +1649,7 @@ static int use_block(Game *g, int press)
     if (shape_lever(b) || shape_button(b)) {
         if (press) {
             if (shape_lever(b) || !((b - S_BUTTON) & 4))
-                world_edit(&g->world, t->x, t->y, t->z, (uint8_t)(shape_button(b) ? b + 4 : b - S_LEVER >= 5 ? b - 5 : b + 5));
+                world_edit(&g->world, t->x, t->y, t->z, (Block)(shape_button(b) ? b + 4 : b - S_LEVER >= 5 ? b - 5 : b + 5));
             spark_poke(&g->spark, t->x, t->y, t->z);
             g->changes++;
             hand_do(&g->hand, HAND_PUT);
@@ -1528,7 +1661,7 @@ static int use_block(Game *g, int press)
         if (press) {
             world_edit(&g->world, x, y, z, door_swung(b));
             other_half(b, &x, &y, &z);
-            const uint8_t o = world_get(&g->world, x, y, z);
+            const Block o = world_get(&g->world, x, y, z);
             if (shape_door(o))
                 world_edit(&g->world, x, y, z, door_swung(o));
             g->changes++;
@@ -1542,18 +1675,25 @@ static int use_block(Game *g, int press)
             lie_down(g);
         return 1;
     }
+    if (b == S_VINE + 1 && press) {
+        world_edit(&g->world, t->x, t->y, t->z, S_VINE);
+        spill(g, I_GLOW_BERRIES, 1, t->x, t->y, t->z);
+        g->changes++;
+        hand_do(&g->hand, HAND_PUT);
+        return 1;
+    }
     return 0;
 }
 
 /* grass and dry twigs give way to what is put there */
-static int soft(uint8_t b)
+static int soft(Block b)
 {
     return b == S_PLANT + PLANT_TUFT || b == S_PLANT + PLANT_DEAD || b == S_LAYER || b == S_WILD + WILD_FERN ||
-           b == S_WILD + WILD_TALL || b == S_WILD + WILD_TALL_TOP;
+           b == S_WILD + WILD_TALL || b == S_WILD + WILD_TALL_TOP || b == S_ROOTS || shape_lichen(b);
 }
 
 /* Could block b go there: the cell free, nobody in it? */
-static int fits(const Game *g, uint8_t b, int x, int y, int z)
+static int fits(const Game *g, Block b, int x, int y, int z)
 {
     if ((unsigned)y >= WORLD_H || !world_loaded(&g->world, x, z) ||
         (block_firm(world_get(&g->world, x, y, z)) && !soft(world_get(&g->world, x, y, z))))
@@ -1564,14 +1704,14 @@ static int fits(const Game *g, uint8_t b, int x, int y, int z)
 }
 
 /* One of what you hold is put down there. */
-static void put_down(Game *g, uint8_t b, int x, int y, int z)
+static void put_down(Game *g, Block b, int x, int y, int z)
 {
     if (b == B_CHEST)                   /* a new one is empty, whatever stood there once */
         chests_drop(&g->chests, chests_find(&g->chests, g->world.realm, x, y, z));
     if (b == B_FURNACE)
         furnaces_drop(&g->furnaces, furnaces_find(&g->furnaces, g->world.realm, x, y, z));
     world_edit(&g->world, x, y, z, b);
-    const uint8_t under = world_get(&g->world, x, y - 1, z);
+    const Block under = world_get(&g->world, x, y - 1, z);
     if ((under == B_SOIL || under == B_WET_SOIL) && block_solid(b))
         world_edit(&g->world, x, y - 1, z, B_DIRT);          /* trodden flat */
     settle(g, x, y, z, 6);
@@ -1587,16 +1727,16 @@ static void put_shape_down(Game *g, int item)
 {
     const Pick *t = &g->target;
     const World *w = &g->world;
-    const uint8_t at = world_get(w, t->x, t->y, t->z);
+    const Block at = world_get(w, t->x, t->y, t->z);
     const int in = soft(at);            /* into the grass itself */
     int x = t->x + (in ? 0 : t->nx), y = t->y + (in ? 0 : t->ny), z = t->z + (in ? 0 : t->nz), b = item_shape(item);
     const int side = facing(g);
     const int against = t->nx > 0 ? SIDE_W : t->nx < 0 ? SIDE_E : t->nz > 0 ? SIDE_N : SIDE_S;
-    if (shape_slab((uint8_t)b)) {
+    if (shape_slab((Block)b)) {
         const int mat = b - S_SLAB;
         /* onto the other half of the same: a whole block */
         if (shape_slab(at) && (at - S_SLAB) % MATS == mat && t->ny == (at - S_SLAB >= MATS ? -1 : 1)) {
-            const uint8_t full = shape_like((uint8_t)b);
+            const Block full = shape_like((Block)b);
             world_edit(&g->world, t->x, t->y, t->z, B_AIR);
             if (fits(g, full, t->x, t->y, t->z))
                 put_down(g, full, t->x, t->y, t->z);
@@ -1610,7 +1750,7 @@ static void put_shape_down(Game *g, int item)
         const fix high = (c.y + fmul(fy, t->dist)) & (FIX_ONE - 1);
         if (t->ny < 0 || (!t->ny && high > FIX_ONE / 2))
             b += MATS;
-    } else if (shape_stairs((uint8_t)b)) {
+    } else if (shape_stairs((Block)b)) {
         b += side;
     } else if (b == S_TORCH || b == S_SPARK_TORCH || b == S_LEVER) {
         if (!in && (t->ny < 0 || (!t->ny && !holds(at))))
@@ -1624,7 +1764,19 @@ static void put_shape_down(Game *g, int item)
         b += against;
     } else if (b == S_REPEATER) {
         b += side;
-    } else if (shape_piston((uint8_t)b)) {      /* it looks at you, or up when you look down at it */
+    } else if (b == S_RAIL) {
+        b += side >= SIDE_N;
+    } else if (b == S_CLUSTER || b == S_LICHEN) {
+        b += in || t->ny > 0 ? 0 : t->ny < 0 ? 5 : 1 + against;
+    } else if (b == S_VINE) {           /* (berries: held under a ceiling or a vine, they grow there) */
+        b += (int)(rnd(g) % 4 == 0);
+    } else if (b == S_DRIP) {           /* longer: what was its point becomes its body */
+        const int down = !in && (t->ny < 0 || (!t->ny && !holds(world_get(w, x, y - 1, z)) && world_get(w, x, y - 1, z) != S_DRIP));
+        b += down ? DRIP_DOWN_TIP : DRIP_TIP;
+        const int from = y + (down ? 1 : -1);
+        if (world_get(w, x, from, z) == b && fits(g, (Block)b, x, y, z))
+            world_edit(&g->world, x, from, z, (Block)(b + 1));
+    } else if (shape_piston((Block)b)) {      /* it looks at you, or up when you look down at it */
         b += g->player.pitch < -DEG(50) ? DIR_UP : side_across(side);
     } else if (b == S_LADDER) {
         if (t->ny || !holds(at)) {
@@ -1634,37 +1786,37 @@ static void put_shape_down(Game *g, int item)
         b += against;
     } else if (b == S_DOOR) {
         b += side_across(side);
-        if (!block_solid(world_get(w, x, y - 1, z)) || !fits(g, (uint8_t)b, x, y, z) || !fits(g, (uint8_t)(b + 4), x, y + 1, z))
+        if (!block_solid(world_get(w, x, y - 1, z)) || !fits(g, (Block)b, x, y, z) || !fits(g, (Block)(b + 4), x, y + 1, z))
             return;
-        world_edit(&g->world, x, y + 1, z, (uint8_t)(b + 4));
-        put_down(g, (uint8_t)b, x, y, z);
+        world_edit(&g->world, x, y + 1, z, (Block)(b + 4));
+        put_down(g, (Block)b, x, y, z);
         return;
     } else if (b == S_BED) {
         const int hx = x + SIDE_STEP[side][0], hz = z + SIDE_STEP[side][1];
         b += side;
         if (!block_solid(world_get(w, x, y - 1, z)) || !block_solid(world_get(w, hx, y - 1, hz)) ||
-            !fits(g, (uint8_t)b, x, y, z) || !fits(g, (uint8_t)(b + 4), hx, y, hz)) {
+            !fits(g, (Block)b, x, y, z) || !fits(g, (Block)(b + 4), hx, y, hz)) {
             game_note(g, "No room for a bed");
             return;
         }
-        world_edit(&g->world, hx, y, hz, (uint8_t)(b + 4));
-        put_down(g, (uint8_t)b, x, y, z);
+        world_edit(&g->world, hx, y, hz, (Block)(b + 4));
+        put_down(g, (Block)b, x, y, z);
         return;
-    } else if (shape_wheat((uint8_t)b) || shape_sapling((uint8_t)b) || shape_plant((uint8_t)b)) {
-        if (!growth_holds((uint8_t)b, world_get(w, x, y - 1, z))) {
-            game_note(g, shape_wheat((uint8_t)b) ? "Seeds need tilled soil: use a hoe" : "It needs earth or grass");
+    } else if (shape_wheat((Block)b) || shape_sapling((Block)b) || shape_plant((Block)b)) {
+        if (!growth_holds((Block)b, world_get(w, x, y - 1, z))) {
+            game_note(g, shape_wheat((Block)b) ? "Seeds need tilled soil: use a hoe" : "It needs earth or grass");
             return;
         }
     }
-    if (fits(g, (uint8_t)b, x, y, z) && stands(w, (uint8_t)b, x, y, z))
-        put_down(g, (uint8_t)b, x, y, z);
+    if (fits(g, (Block)b, x, y, z) && stands(w, (Block)b, x, y, z))
+        put_down(g, (Block)b, x, y, z);
 }
 
 /* A hoe turns the earth over; now and then there are seeds in the grass. */
 static int till(Game *g)
 {
     const Pick *t = &g->target;
-    const uint8_t b = world_get(&g->world, t->x, t->y, t->z);
+    const Block b = world_get(&g->world, t->x, t->y, t->z);
     if ((b != B_GRASS && b != B_DRY_GRASS && b != B_DIRT && b != B_PATH) || t->ny < 0 ||
         block_firm(world_get(&g->world, t->x, t->y + 1, t->z)))
         return 0;
@@ -1729,7 +1881,7 @@ static void held_becomes(Game *g, int item)
     Slot *s = &g->inv[g->slot];
     use_one(g);
     if (!s->count)
-        s->item = (uint8_t)item, s->count = 1;
+        s->item = (Item)item, s->count = 1;
     else if (inv_add(g->inv, item, 1))
         drops_item(&g->drops, item, 1, g->player.x, g->player.y + FIX_ONE, g->player.z);
 }
@@ -1745,7 +1897,7 @@ static void bucket(Game *g, int item)
     if (item == I_BUCKET) {
         if (!liquid_seen(g, &x, &y, &z))
             return;
-        const uint8_t b = world_get(w, x, y, z);
+        const Block b = world_get(w, x, y, z);
         if (b == B_GLOWWATER) {
             game_note(g, "The glow runs out of the bucket");
             return;
@@ -1764,7 +1916,7 @@ static void bucket(Game *g, int item)
         return;
     const int in = soft(world_get(w, t->x, t->y, t->z));
     x = t->x + (in ? 0 : t->nx), y = t->y + (in ? 0 : t->ny), z = t->z + (in ? 0 : t->nz);
-    const uint8_t was = world_get(w, x, y, z);
+    const Block was = world_get(w, x, y, z);
     if ((unsigned)y >= WORLD_H || !world_loaded(w, x, z) || (block_firm(was) && !soft(was)))
         return;
     held_becomes(g, I_BUCKET);
@@ -1800,14 +1952,14 @@ int game_open_portal(Game *g, int x, int y, int z)
         for (int i = -1; i <= wide && ok; i++)
             for (int k = -1; k <= high && ok; k++) {
                 const int edge = (i < 0 || i == wide) + (k < 0 || k == high);
-                const uint8_t b = world_get(w, bx + i * dx, by + k, bz + i * dz);
+                const Block b = world_get(w, bx + i * dx, by + k, bz + i * dz);
                 ok = edge == 2 || b == (edge ? B_OBSIDIAN : B_AIR);
             }
         if (!ok)
             continue;
         for (int i = 0; i < wide; i++)
             for (int k = 0; k < high; k++)
-                world_edit(w, bx + i * dx, by + k, bz + i * dz, (uint8_t)(S_PORTAL + along));
+                world_edit(w, bx + i * dx, by + k, bz + i * dz, (Block)(S_PORTAL + along));
         g->changes++;
         return 1;
     }
@@ -1836,10 +1988,10 @@ static int feed_plant(Game *g)
 {
     const Pick *t = &g->target;
     World *const w = &g->world;
-    const uint8_t b = world_get(w, t->x, t->y, t->z);
+    const Block b = world_get(w, t->x, t->y, t->z);
     if (shape_wheat(b)) {
         const int to = b - S_WHEAT + 1 + (int)(rnd(g) % 2);
-        world_edit(w, t->x, t->y, t->z, to < WHEAT_STAGES ? (uint8_t)(S_WHEAT + to) : B_WHEAT);
+        world_edit(w, t->x, t->y, t->z, to < WHEAT_STAGES ? (Block)(S_WHEAT + to) : B_WHEAT);
     } else if (shape_sapling(b)) {
         if (rnd(g) % 100 < 45)
             growth_tree(w, t->x, t->y, t->z, b - S_SAPLING, rnd(g));
@@ -1849,7 +2001,7 @@ static int feed_plant(Game *g)
             for (int y = t->y - 1; y <= t->y + 1; y++)
                 if (world_get(w, x, y, z) == B_GRASS && world_get(w, x, y + 1, z) == B_AIR && y + 1 < WORLD_H) {
                     const unsigned r = rnd(g) % 8;
-                    world_edit(w, x, y + 1, z, (uint8_t)(S_PLANT + (r == 0 ? PLANT_RED : r == 1 ? PLANT_YELLOW : PLANT_TUFT)));
+                    world_edit(w, x, y + 1, z, (Block)(S_PLANT + (r == 0 ? PLANT_RED : r == 1 ? PLANT_YELLOW : PLANT_TUFT)));
                 }
         }
     } else {
@@ -1921,7 +2073,7 @@ static void place(Game *g, const Input *in, int dt)
         g->place_wait = ACT_REPEAT_MS;
     } else if (t->hit && !in->sneak && in->place_held && use_block(g, press && in->ok)) {
         g->place_wait = ACT_REPEAT_MS;
-    } else if (in->place_held && item_food(item) && g->mode == MODE_SURVIVAL) {
+    } else if (in->place_held && item_food(item) && g->mode == MODE_SURVIVAL && !(item == I_GLOW_BERRIES && t->hit && t->ny < 0)) {
         eat(g, item, dt), eats = 1;
     } else if (item == I_BOW && !g->draw_ms) {
         bow(g, in, press, dt);
@@ -1958,7 +2110,7 @@ static void place(Game *g, const Input *in, int dt)
         } else if (item_is_block(item)) {
             const int in_grass = soft(world_get(&g->world, t->x, t->y, t->z));
             const int x = t->x + (in_grass ? 0 : t->nx), y = t->y + (in_grass ? 0 : t->ny), z = t->z + (in_grass ? 0 : t->nz);
-            const uint8_t b = (uint8_t)item_cube(item);
+            const Block b = (uint8_t)item_cube(item);
             if (fits(g, b, x, y, z))
                 put_down(g, b, x, y, z);
         }
@@ -1978,7 +2130,7 @@ static void sleep_on(Game *g, int dt)
     g->sleep_ms = 0;
     g->day_ms = 0, g->skip_ms = 0;
     g->raining = 0, g->weather_ms = WEATHER_FIRST_MS;
-    foes_reset(&g->foes, rnd(g));
+    foes_reset(&g->foes, rnd(g)), caves_reset(&g->caves);
     g->night_was = 1;
     g->changes++;
     game_note(g, "Good morning");
@@ -2030,8 +2182,10 @@ void game_update(Game *g, const Input *in, int dt_ms)
     g->player.can_fly = g->mode == MODE_CREATIVE;
     g->player.slowed = g->eat_ms > 0 || g->draw_ms > 0;
     g->player.hungry = g->mode == MODE_SURVIVAL && g->food <= FOOD_RUNS;
-    if (!boats_ride(g, move, dt_ms))
+    if (!boats_ride(g, move, dt_ms)) {
+        cross_over(g, dt_ms);
         player_update(&g->player, &g->world, move, dt_ms);
+    }
     boats_update(g, dt_ms);
     fish_update(g, dt_ms);
     if (g->world.realm == REALM_SURFACE)
@@ -2044,10 +2198,13 @@ void game_update(Game *g, const Input *in, int dt_ms)
     world_stream(&g->world, FLOOR(g->player.x), FLOOR(g->player.z), 1);
     if (g->world.realm == REALM_SURFACE)      /* the far land: a few cells a frame */
         far_update(&g->far, &g->world, FLOOR(g->player.x), FLOOR(g->player.z), FAR_BUDGET),
-        light_update(&g->light, &g->world, FLOOR(g->player.x), FLOOR(g->player.z), sun_now(g), 1),
-        lamps_update(&g->lamps, &g->world, FLOOR(g->player.x), FLOOR(g->player.z), LAMP_BUDGET);
+        light_update(&g->light, &g->world, FLOOR(g->player.x), FLOOR(g->player.z), sun_now(g), 1);
     else if (g->light.step >= 0)              /* (made anew on the way back) */
-        light_reset(&g->light), lamps_reset(&g->lamps);
+        light_reset(&g->light);
+    if (g->world.realm == REALM_SURFACE || g->world.realm == REALM_DEEPS)
+        lamps_update(&g->lamps, &g->world, FLOOR(g->player.x), FLOOR(g->player.z), LAMP_BUDGET);
+    else if (g->lamps.chunks_made)
+        lamps_reset(&g->lamps);
     g->changes += (unsigned)water_update(&g->water, &g->world, dt_ms);
     g->animals.night = !g->clock_off && day_light(g->day_ms, RENDER_LIGHTS) < RENDER_LIGHTS / 3;
     if (g->animals.night && !g->night_was && g->mode == MODE_SURVIVAL && !g->peaceful &&
@@ -2125,7 +2282,7 @@ void game_update(Game *g, const Input *in, int dt_ms)
             b = (b + move->block_delta + I_END) % I_END;
         while (!item_valid(b));
         memset(&g->inv[g->slot], 0, sizeof g->inv[g->slot]);
-        g->inv[g->slot].item = (uint8_t)b, g->inv[g->slot].count = 1;
+        g->inv[g->slot].item = (Item)b, g->inv[g->slot].count = 1;
         old = -1;                       /* show the new name */
     }
     if (g->slot != old)
@@ -2166,7 +2323,7 @@ void game_update(Game *g, const Input *in, int dt_ms)
         /* creative: holding break acts at once, then again every ACT_REPEAT_MS */
         g->break_wait = move->break_held ? g->break_wait - dt_ms : 0;
         Pick *t = &g->target;
-        if (move->break_held && g->break_wait <= 0 && t->hit && t->y > 0) {
+        if (move->break_held && g->break_wait <= 0 && t->hit && t->y >= world_lowest(&g->world)) {
             const int block = world_get(&g->world, t->x, t->y, t->z);
             empty_out(g, block, t->x, t->y, t->z);
             take_out(g, block, t->x, t->y, t->z);
@@ -2182,9 +2339,9 @@ void game_update(Game *g, const Input *in, int dt_ms)
     int light[3];
     const int ex = FLOOR(g->player.x), ey = FLOOR(g->player.y + P_EYE), ez = FLOOR(g->player.z);
     render_light_at(g->clock_off ? RENDER_LIGHTS - 1 : day_light(g->day_ms, RENDER_LIGHTS), g->world.realm,
-                    world_underground(&g->world, ex, ey, ez), light);
-    if (g->world.realm == REALM_SURFACE && !g->light.off)
-        render_lamp_light(lamps_at(&g->lamps, &g->world, ex, ey, ez), world_underground(&g->world, ex, ey, ez), light);
+                    world_in_dark(&g->world, ex, ey, ez), light);
+    if ((g->world.realm == REALM_SURFACE || g->world.realm == REALM_DEEPS) && !g->light.off)
+        render_lamp_light(lamps_at(&g->lamps, &g->world, ex, ey, ez), world_in_dark(&g->world, ex, ey, ez), light);
     if (g->player.head_in_water)
         light[0] = light[0] * 5 / 8, light[1] = light[1] * 3 / 4;
     hand_update(&g->hand, &g->player, game_held(g), light, dt_ms);
@@ -2209,9 +2366,10 @@ void game_draw_count(uint16_t *fb, int n, int x, int y)
 /* what Enter would do here */
 static const char *hint(const Game *g)
 {
-    const uint8_t b = g->target.hit ? world_get(&g->world, g->target.x, g->target.y, g->target.z) : B_AIR;
+    const Block b = g->target.hit ? world_get(&g->world, g->target.x, g->target.y, g->target.z) : B_AIR;
     return b == B_CHEST ? "Enter: open the chest" : b == B_WORKBENCH ? "Enter: make things" : b == B_FURNACE || b == B_FURNACE_LIT ? "Enter: use the furnace"
          : b == B_RUNE_TABLE ? "Enter: put a rune on what you hold"
+         : b == S_VINE + 1 ? "Enter: pick the berries"
          : shape_bed(b) ? g->animals.night ? "Enter: sleep" : "Enter: wake here from now on" : 0;
 }
 
@@ -2376,7 +2534,8 @@ static void draw_hud(Game *g, uint16_t *fb)
     }
     if (g->show_info) {
         static const char *const WAY[8] = {"north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west"};
-        const int vals[3] = {FLOOR(g->player.x), FLOOR(g->player.y), FLOOR(g->player.z)};
+        /* (counted from the surface's lowest layer on down) */
+        const int vals[3] = {FLOOR(g->player.x), FLOOR(g->player.y) - (g->world.realm == REALM_DEEPS ? DEEP_UP : 0), FLOOR(g->player.z)};
         const int turn = g->player.yaw * 360 / ANGLE_STEPS;
         int i = 0;
         for (int k = 0; k < 3; k++) {
@@ -2608,7 +2767,7 @@ static int32_t view_setup(Game *g, Camera *c)
     render_set_sprites(sprites, game_sprites(g, sprites));
     render_set_crack(g->target.x, g->target.y, g->target.z, crack_stage(g));
     render_set_light(&g->light, shade_now(g));
-    render_set_lamps(g->world.realm == REALM_SURFACE && !g->light.off ? &g->lamps : 0);
+    render_set_lamps((g->world.realm == REALM_SURFACE || g->world.realm == REALM_DEEPS) && !g->light.off ? &g->lamps : 0);
     render_set_far(g->world.realm == REALM_SURFACE && g->far.on && g->far.seed == g->world.seed ? &g->far : 0);
     return g->target.hit && !g->knocked_out
          ? (int32_t)WIDX(g->target.x, g->target.y, g->target.z) : -1;

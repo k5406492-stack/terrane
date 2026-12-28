@@ -5,20 +5,21 @@
 
 const int8_t SIDE_STEP[4][2] = {{-1, 0}, {1, 0}, {0, -1}, {0, 1}};
 
-_Static_assert((int)B_COUNT <= (int)S_LOW, "a cube and a shape would share a number");
+_Static_assert(B_COUNT <= RAW_SHAPES, "a cube and a shape in the making would share a number");
 /* 1: a shape, 2: one you bump into */
-const uint8_t BLOCK_SHAPED[256] = {
+const uint8_t BLOCK_SHAPED[S_END] = {
     [B_REEDS] = 1, [B_BERRY_BUSH] = 1, [B_WHEAT] = 1,
     [B_GLASS] = 2, [B_LANTERN] = 2, [B_CHEST] = 2, [B_BELL] = 2, [B_RUNE_TABLE] = 2,
     [S_PANE] = 2, [S_LAYER ... S_LOW_END - 1] = 1,
     [B_SHAPED ... S_BED - 1] = 1, [S_BED ... S_WHEAT - 1] = 2, [S_WHEAT ... S_PISTON - 1] = 1,
-    [S_PISTON ... S_PLANT - 1] = 2, [S_PLANT ... 255] = 1
+    [S_PISTON ... S_PLANT - 1] = 2, [S_PLANT ... S_DRIP - 1] = 1,
+    [S_DRIP ... S_DRIP + 3] = 2, [S_VINE ... S_END - 1] = 1
 };
 
 static const uint8_t MAT_TEX[MATS] = {TEX_PLANKS, TEX_COBBLE, TEX_BRICKS};
 static const uint8_t MAT_BLOCK[MATS] = {B_PLANKS, B_COBBLE, B_BRICKS};
 
-const char *shape_name(uint8_t b)
+const char *shape_name(Block b)
 {
     static const char *const SLABS[MATS] = {"Plank Slab", "Cobble Slab", "Brick Slab"};
     static const char *const STAIRS[MATS] = {"Plank Stairs", "Cobble Stairs", "Brick Stairs"};
@@ -33,6 +34,10 @@ const char *shape_name(uint8_t b)
         return b == S_PANE ? "Glass Pane" : "Snow Layer";
     if (shape_wild(b))
         return WILD[b - S_WILD];
+    if (b >= S_DRIP)
+        return shape_drip(b) ? "Pointed Dripstone" : shape_vine(b) ? "Cave Vine" : b == S_CARPET ? "Moss Carpet"
+             : shape_cluster(b) ? "Crystal Cluster" : shape_lichen(b) ? "Glow Lichen" : b == S_WEB ? "Cobweb"
+             : shape_rail(b) ? "Rail" : b == S_BROADLEAF ? "Broadleaf" : "Hanging Roots";
     return shape_torch(b) ? "Torch" : shape_ladder(b) ? "Ladder" : shape_door(b) ? "Door" : shape_bed(b) ? "Bed"
          : b == S_FENCE ? "Fence" : shape_slab(b) ? SLABS[(b - S_SLAB) % MATS]
          : shape_stairs(b) ? STAIRS[(b - S_STAIRS) / 4] : shape_wheat(b) ? "Young Wheat"
@@ -42,13 +47,15 @@ const char *shape_name(uint8_t b)
          : shape_head(b) ? "Piston" : shape_plant(b) ? PLANT[b - S_PLANT] : shape_portal(b) ? "Portal" : "";
 }
 
-uint8_t shape_like(uint8_t b)
+Block shape_like(Block b)
 {
     return !shape_only(b) ? b
          : b == S_PANE ? B_GLASS : b == S_LAYER ? B_SNOW : shape_wild(b) ? B_LEAVES
          : shape_slab(b) ? MAT_BLOCK[(b - S_SLAB) % MATS]
          : shape_stairs(b) ? MAT_BLOCK[(b - S_STAIRS) / 4]
-         : shape_bed(b) ? B_WOOL
+         : shape_bed(b) || b == S_WEB ? B_WOOL
+         : shape_drip(b) ? B_DRIPSTONE : shape_cluster(b) ? B_GEODE : b == S_CARPET ? B_MOSS : shape_rail(b) ? B_IRON_BLOCK
+         : b >= S_VINE ? B_LEAVES
          : shape_wire(b) ? B_SPARK_BLOCK : shape_portal(b) ? B_CRYSTAL_BLOCK
          : shape_wheat(b) || shape_sapling(b) || shape_plant(b) ? B_LEAVES : B_PLANKS;
 }
@@ -85,7 +92,7 @@ static int crossed(int sprite, ShapePart *out)
 }
 
 /* The shapes of the blocks that have their own place in the tables. */
-static int block_parts(uint8_t b, int joins, ShapePart *out)
+static int block_parts(Block b, int joins, ShapePart *out)
 {
     int n = 0;
     switch (b) {
@@ -153,7 +160,7 @@ static int pane_parts(int joins, ShapePart *out)
     return n;
 }
 
-int shape_parts(uint8_t b, int joins, ShapePart *out)
+int shape_parts(Block b, int joins, ShapePart *out)
 {
     int n = 0;
     if (shape_block(b))
@@ -301,6 +308,41 @@ int shape_parts(uint8_t b, int joins, ShapePart *out)
             out[n++] = against(way, 4, 0, 16, 0, 16, TEX_PISTON_FACE);
             out[n++] = against(side_across(way), 12, 6, 10, 6, 10, TEX_DARK_PLANKS);
         }
+    } else if (shape_drip(b)) {
+        return crossed(SPR_DRIP_TIP + b - S_DRIP, out);
+    } else if (shape_vine(b)) {
+        return crossed(SPR_VINE + b - S_VINE, out);
+    } else if (b == S_ROOTS || b == S_WEB) {
+        return crossed(b == S_WEB ? SPR_WEB : SPR_ROOTS, out);
+    } else if (b == S_CARPET) {
+        out[n++] = box(0, 0, 0, 16, 1, 16, TEX_MOSS, TEX_MOSS, TEX_MOSS);
+    } else if (shape_rail(b)) {
+        const int t = SPRITE + SPR_RAIL;
+        out[n] = box(0, 0, 0, 16, 1, 16, t, t, t);
+        out[n].turn = b > S_RAIL ? SIDE_N : SIDE_E;
+        out[n++].hide = 0x3f & ~(1 << 3);             /* its top alone */
+    } else if (b == S_BROADLEAF) {
+        const int t = SPRITE + SPR_BROADLEAF;
+        out[n++] = box(7, 0, 9, 9, 13, 11, TEX_MOSS, TEX_MOSS, TEX_MOSS);
+        out[n] = box(0, 13, 0, 16, 14, 16, t, t, t);
+        out[n++].hide = 0x33;
+    } else if (shape_lichen(b)) {
+        const int at = b - S_LICHEN, t = SPRITE + SPR_LICHEN;
+        if (at && at < 5) {
+            out[n++] = sheet(at - 1 < SIDE_N ? PART_X : PART_Z, (at - 1) & 1 ? 15 : 1, SPR_LICHEN);
+        } else {
+            out[n] = at ? box(0, 15, 0, 16, 16, 16, t, t, t) : box(0, 0, 0, 16, 1, 16, t, t, t);
+            out[n++].hide = 0x3f & ~(1 << (at ? 2 : 3));
+        }
+    } else if (shape_cluster(b)) {                    /* six crystals out of the rock: where, how thick, how long */
+        static const int8_t C[6][4] = {{6, 6, 4, 12}, {2, 8, 3, 8}, {11, 4, 3, 9}, {9, 11, 3, 7}, {4, 2, 3, 6}, {4, 12, 2, 5}};
+        const int at = b - S_CLUSTER;
+        for (int k = 0; k < 6; k++) {
+            const int p = C[k][0], q = C[k][1], s = C[k][2], l = C[k][3];
+            out[n++] = !at ? box(p, 0, q, p + s, l, q + s, TEX_GEODE, TEX_GEODE, TEX_GEODE)
+                     : at == 5 ? box(p, 16 - l, q, p + s, 16, q + s, TEX_GEODE, TEX_GEODE, TEX_GEODE)
+                     : against(at - 1, l, p, p + s, q, q + s, TEX_GEODE);
+        }
     } else if (shape_portal(b)) {
         out[n++] = sheet(b > S_PORTAL ? PART_X : PART_Z, 8, SPR_PORTAL);
     }
@@ -319,7 +361,7 @@ static ShapeBox side_box(int side, int deep, int y0, int y1)
     return sixteenths(p.lo[0], p.lo[1], p.lo[2], p.hi[0], p.hi[1], p.hi[2]);
 }
 
-int shape_bumps(uint8_t b, int joins, ShapeBox *out)
+int shape_bumps(Block b, int joins, ShapeBox *out)
 {
     int n = 0;
     if (b == B_GLASS || b == B_BELL) {
@@ -351,6 +393,9 @@ int shape_bumps(uint8_t b, int joins, ShapeBox *out)
     } else if (shape_stairs(b)) {
         out[n++] = sixteenths(0, 0, 0, 16, 8, 16);
         out[n++] = side_box((b - S_STAIRS) & 3, 8, 8, 16);
+    } else if (shape_drip(b)) {
+        const int thin = b == S_DRIP + DRIP_TIP || b == S_DRIP + DRIP_DOWN_TIP;
+        out[n++] = sixteenths(thin ? 5 : 3, 0, thin ? 5 : 3, thin ? 11 : 13, 16, thin ? 11 : 13);
     } else if (shape_piston(b) && !piston_out(b)) {
         out[n++] = sixteenths(0, 0, 0, 16, 16, 16);
     } else if (shape_piston(b) || shape_head(b)) {
@@ -362,7 +407,7 @@ int shape_bumps(uint8_t b, int joins, ShapeBox *out)
     return n;
 }
 
-void shape_bounds(uint8_t b, int joins, ShapeBox *out)
+void shape_bounds(Block b, int joins, ShapeBox *out)
 {
     if (b == B_REEDS || b == B_BERRY_BUSH || b == B_WHEAT || shape_wild(b)) {
         const int low = b == S_WILD + WILD_BLUE || b == S_WILD + WILD_WHITE;
@@ -375,6 +420,15 @@ void shape_bounds(uint8_t b, int joins, ShapeBox *out)
     }
     if (shape_wheat(b)) {
         *out = sixteenths(1, 0, 1, 15, 5 + 4 * (b - S_WHEAT), 15);
+        return;
+    }
+    if (shape_drip(b) || shape_vine(b) || b == S_WEB || b == S_ROOTS) {
+        *out = b == S_WEB ? sixteenths(0, 0, 0, 16, 16, 16) : sixteenths(3, b == S_ROOTS ? 6 : 0, 3, 13, 16, 13);
+        return;
+    }
+    if (shape_lichen(b) || shape_rail(b) || b == S_CARPET) {
+        const int at = shape_lichen(b) ? b - S_LICHEN : 0;
+        *out = !at ? sixteenths(0, 0, 0, 16, 2, 16) : at == 5 ? sixteenths(0, 14, 0, 16, 16, 16) : side_box(at - 1, 2, 0, 16);
         return;
     }
     if (shape_sapling(b) || shape_plant(b)) {

@@ -407,23 +407,23 @@ typedef struct {
     uint8_t *blocks;
     int x0, z0, i, in;                    /* the chunk; the plot, and the house's place in it */
     int lush;                             /* in the lush land: thin panes, beds, fences for lamp posts */
-    uint8_t glass, lamp;                  /* what its windows and lamp posts are of */
+    Block glass, lamp;                    /* what its windows and lamp posts are of */
 } Site;
 
-static void set_world(const Site *t, int x, int y, int z, uint8_t b)
+static void set_world(const Site *t, int x, int y, int z, Block b)
 {
     if ((unsigned)(x - t->x0) < CHUNK && (unsigned)(z - t->z0) < CHUNK && (unsigned)y < WORLD_H)
-        t->blocks[WIDX(x, y, z)] = b;
+        t->blocks[WIDX(x, y, z)] = raw_of(b);
 }
 
-static void set_plan(const Site *t, int u, int dy, int w, uint8_t b)
+static void set_plan(const Site *t, int u, int dy, int w, Block b)
 {
     int x, z;
     plan_to_world(t->v, u, w, &x, &z);
     set_world(t, x, t->v->y + dy, z, b);
 }
 
-static void put(const Site *t, int du, int dy, int dv, uint8_t b)
+static void put(const Site *t, int du, int dy, int dv, Block b)
 {
     int u, w;
     plot_to_plan(t->i, du + t->in, dv, &u, &w);
@@ -463,7 +463,7 @@ static void door(const Site *t, int u)
     plot_to_plan(t->i, u + t->in, 0, &a, &b), plan_to_world(t->v, a, b, &x, &z);
     plot_to_plan(t->i, u + t->in, -1, &a, &b), plan_to_world(t->v, a, b, &ox, &oz);
     const int side = ox < x ? SIDE_W : ox > x ? SIDE_E : oz < z ? SIDE_N : SIDE_S;
-    put(t, u, 1, 0, (uint8_t)(S_DOOR + side)), put(t, u, 2, 0, (uint8_t)(S_DOOR + 4 + side));
+    put(t, u, 1, 0, (Block)(S_DOOR + side)), put(t, u, 2, 0, (Block)(S_DOOR + 4 + side));
 }
 
 /* the lantern hung under the middle of the roof */
@@ -490,7 +490,7 @@ static void build_home(const Site *t, const House *p)
         plot_to_plan(t->i, 1 + t->in, 1, &a, &b), plan_to_world(t->v, a, b, &x, &z);
         plot_to_plan(t->i, 1 + t->in, 2, &a, &b), plan_to_world(t->v, a, b, &hx, &hz);
         const int way = hx < x ? SIDE_W : hx > x ? SIDE_E : hz < z ? SIDE_N : SIDE_S;
-        put(t, 1, 1, 1, (uint8_t)(S_BED + way)), put(t, 1, 1, 2, (uint8_t)(S_BED + 4 + way));
+        put(t, 1, 1, 1, (Block)(S_BED + way)), put(t, 1, 1, 2, (Block)(S_BED + 4 + way));
     }
     if (q % 4)                                                  /* three in four have a chest */
         put(t, 1, 1, back - 1, B_CHEST);
@@ -570,7 +570,7 @@ static void build_forge(const Site *t, const House *p)
 }
 
 /* what grows in row dv of field i: wheat, and berries in half of the second one */
-static uint8_t crop(const Village *v, int i, int dv)
+static Block crop(const Village *v, int i, int dv)
 {
     int first = 0;
     while (v->kind[first] != PLOT_FIELD)

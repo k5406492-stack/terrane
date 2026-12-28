@@ -586,6 +586,7 @@ typedef struct {
     uint8_t h[CHUNK][CHUNK];     /* ground height of each of its columns */
     uint8_t region[CHUNK][CHUNK];
     uint8_t roof[CHUNK][CHUNK];  /* cave_roof of each column */
+    int low;                     /* only what lies below this is wanted (WORLD_H: all of it) */
 } Gen;
 
 static inline int in_chunk(const Gen *g, int x, int z)
@@ -593,20 +594,20 @@ static inline int in_chunk(const Gen *g, int x, int z)
     return (unsigned)(x - g->x0) < CHUNK && (unsigned)(z - g->z0) < CHUNK;
 }
 
-static inline uint8_t gget(const Gen *g, int x, int y, int z)
+static inline Block gget(const Gen *g, int x, int y, int z)
 {
-    return in_chunk(g, x, z) && (unsigned)y < WORLD_H ? g->w->blocks[WIDX(x, y, z)] : B_AIR;
+    return in_chunk(g, x, z) && (unsigned)y < WORLD_H ? raw_block(g->w->blocks[WIDX(x, y, z)]) : B_AIR;
 }
 
 /* Writes only inside the chunk: things reaching across its border are made by each chunk
  * they reach into, each writing its own part. */
-static inline void gset(Gen *g, int x, int y, int z, uint8_t b)
+static inline void gset(Gen *g, int x, int y, int z, Block b)
 {
     if (in_chunk(g, x, z) && (unsigned)y < WORLD_H)
-        g->w->blocks[WIDX(x, y, z)] = b;
+        g->w->blocks[WIDX(x, y, z)] = raw_of(b);
 }
 
-static inline void gset_air(Gen *g, int x, int y, int z, uint8_t b)
+static inline void gset_air(Gen *g, int x, int y, int z, Block b)
 {
     if (gget(g, x, y, z) == B_AIR)
         gset(g, x, y, z, b);
@@ -640,6 +641,7 @@ static void cave_samples_chunk(Gen *g)
         for (int k = 0; k < CHUNK; k++)
             if (g->h[i][k] > hmax)
                 hmax = g->h[i][k];
+    hmax = hmax < g->low ? hmax : g->low - 1;
     const int jmax = hmax / 4 + 1;     /* cells 0..jmax-1 cover every y up to hmax */
     /* the same values cave_samples gives, with each lattice point hashed once: the chunk's
      * samples (x0..x0+16) fall in at most 2 lattice cells across, so 3 points. noise3_mix's
@@ -764,7 +766,7 @@ static void cave_columns(Gen *g, int i0, int i1)
  * at most 8 blocks, so the neighbours are enough). A vein's path depends only on where it
  * starts, so one starting too far off to reach this chunk is skipped whole. */
 static const struct {
-    uint8_t block, in;
+    Block block, in;
     int per_chunk, ymin, ymax, maxlen;
 } ORES[] = {
     {B_COAL_ORE, B_STONE, 10, 4, 50, 8},  {B_IRON_ORE, B_STONE, 6, 4, 36, 6},
@@ -791,6 +793,8 @@ static void place_ores(Gen *g)
                         continue;
                     int y = ORES[o].ymin + (int)((q >> 8) % (unsigned)(ORES[o].ymax - ORES[o].ymin + 1));
                     int len = 2 + (int)((q >> 16) % (unsigned)(ORES[o].maxlen - 1));
+                    if (y - reach >= g->low)
+                        continue;
                     for (int st = 0; st < len; st++) {
                         if (gget(g, x, y, z) == ORES[o].in)
                             gset(g, x, y, z, ORES[o].block);
@@ -809,9 +813,9 @@ static void place_ores(Gen *g)
 /* ---- small plants: reeds in shallow water, berry bushes, thorn stalks ---- */
 
 /* The rich land's: grass, flowers, toadstools, pumpkins and melons. q: 0 .. 9999. */
-static uint8_t small_plant(int region, uint8_t on, uint32_t q)
+static Block small_plant(int region, uint8_t on, uint32_t q)
 {
-    const uint8_t red = S_PLANT + PLANT_RED, yellow = S_PLANT + PLANT_YELLOW, tuft = S_PLANT + PLANT_TUFT;
+    const Block red = S_PLANT + PLANT_RED, yellow = S_PLANT + PLANT_YELLOW, tuft = S_PLANT + PLANT_TUFT;
     if (region == REGION_TOADSTOOL && on == B_MOULD)
         return q < 90 ? S_PLANT + PLANT_TOAD_RED : q < 180 ? S_PLANT + PLANT_TOAD_BROWN : B_AIR;
     if (region == REGION_DRY || region == REGION_CANYON)
@@ -833,11 +837,11 @@ static uint8_t small_plant(int region, uint8_t on, uint32_t q)
 
 /* The lush land's. bed (0 .. 15) is the same over 8 x 8 columns: how thick the grass is there
  * and which flower grows. */
-static uint8_t lush_plant(int region, uint8_t on, uint32_t q, uint32_t bed)
+static Block lush_plant(int region, uint8_t on, uint32_t q, uint32_t bed)
 {
-    const uint8_t tuft = S_PLANT + PLANT_TUFT, fern = S_WILD + WILD_FERN, tall = S_WILD + WILD_TALL;
-    static const uint8_t FLOWER[4] = {S_PLANT + PLANT_YELLOW, S_PLANT + PLANT_RED, S_WILD + WILD_WHITE, S_WILD + WILD_BLUE};
-    const uint8_t flower = FLOWER[bed >> 2];
+    const Block tuft = S_PLANT + PLANT_TUFT, fern = S_WILD + WILD_FERN, tall = S_WILD + WILD_TALL;
+    static const Block FLOWER[4] = {S_PLANT + PLANT_YELLOW, S_PLANT + PLANT_RED, S_WILD + WILD_WHITE, S_WILD + WILD_BLUE};
+    const Block flower = FLOWER[bed >> 2];
     const uint32_t thick = bed & 3;                /* 0 bare .. 3 */
     if (region == REGION_TOADSTOOL)
         return small_plant(region, on, q / 2);
@@ -885,14 +889,14 @@ static void lush_small(Gen *g, int lx, int lz, uint8_t *col)
             col[y] = B_THORN;
         return;
     }
-    const uint8_t b = lush_plant(r, col[h], (q >> 4) % 10000, hash3(g->seed + 62, x >> 3, 0, z >> 3) & 15);
+    const Block b = lush_plant(r, col[h], (q >> 4) % 10000, hash3(g->seed + 62, x >> 3, 0, z >> 3) & 15);
     if (b)
-        col[h + 1] = b;
+        col[h + 1] = raw_of(b);
     if (b == S_WILD + WILD_TALL)
-        col[h + 2] = S_WILD + WILD_TALL_TOP;
+        col[h + 2] = raw_of(S_WILD + WILD_TALL_TOP);
     if (!b && in && cold && col[h] == B_SNOW && q % 5 < 2 &&
         (g->h[lx - 1][lz] == h + 1 || g->h[lx + 1][lz] == h + 1 || g->h[lx][lz - 1] == h + 1 || g->h[lx][lz + 1] == h + 1))
-        col[h + 1] = S_LAYER;
+        col[h + 1] = raw_of(S_LAYER);
 }
 
 static void plant_small(Gen *g)
@@ -920,7 +924,7 @@ static void plant_small(Gen *g)
                          q < 3 && col[h] != B_SNOW)
                     col[h + 1] = B_THORN;
                 else if (rich)
-                    col[h + 1] = small_plant(r, col[h], hash3(g->seed + 61, x, 0, z) % 10000);
+                    col[h + 1] = raw_of(small_plant(r, col[h], hash3(g->seed + 61, x, 0, z) % 10000));
             }
         }
 }
@@ -2588,7 +2592,7 @@ static void ember_first(Gen *g)
 /* Veins, as place_ores makes them. */
 static void ember_ores(Gen *g)
 {
-    static const struct { uint8_t block, per_chunk, maxlen; } O[2] = {{B_QUARTZ_ORE, 9, 7}, {B_GOLD_ORE, 4, 5}};
+    static const struct { Block block, per_chunk, maxlen; } O[2] = {{B_QUARTZ_ORE, 9, 7}, {B_GOLD_ORE, 4, 5}};
     const int cx = g->x0 >> CHUNK_LOG, cz = g->z0 >> CHUNK_LOG;
     for (int ncx = cx - 1; ncx <= cx + 1; ncx++)
         for (int ncz = cz - 1; ncz <= cz + 1; ncz++)
@@ -2724,11 +2728,15 @@ static void ember_second(Gen *g)
  * half needs between the two. */
 static Gen cg;               /* the chunk being made */
 
+#include "deeps_gen.h"
+#include "under_gen.h"
+
 static void chunk_first(World *w, int cx, int cz)
 {
     w->slot_cx[cx & (SLOTS - 1)][cz & (SLOTS - 1)] = NO_CHUNK;   /* not readable while made */
     w->slot_cz[cx & (SLOTS - 1)][cz & (SLOTS - 1)] = NO_CHUNK;
     cg.w = w, cg.seed = w->seed, cg.cx = cx, cg.cz = cz, cg.x0 = cx * CHUNK, cg.z0 = cz * CHUNK;
+    cg.low = w->realm == REALM_DEEPS ? DEEP_BOTH : WORLD_H;
     if (w->realm == REALM_HOLLOW) {
         cg.seed = w->seed ^ HOLLOW_SALT;
         hollow_first(&cg);
@@ -2760,7 +2768,30 @@ static void chunk_first(World *w, int cx, int cz)
             fill_column(w->blocks + WIDX(x, 0, z), c, n[G_SL3][lx][lz], n[G_FL4][lx][lz]);
         }
     place_ores(&cg);
-    cave_samples_chunk(&cg);
+    if (land_kind >= LAND_DEEP)
+        rock_pockets(&cg, 0, 0, WORLD_H), slate_ores(&cg, 0, 0, DEEP_BOTH), deep_samples(&cg, 0);
+    else
+        cave_samples_chunk(&cg);
+}
+
+/* What stands on the land and in it. For the Deeps only what can reach down into the layers they
+ * share: trees and plants on high ground can't. */
+static void land_second(Gen *g)
+{
+    if (land_kind >= LAND_DEEP)
+        deep_carve(g, 0), ravines(g, 0);
+    else
+        cave_columns(g, 0, 4);
+    int least = WORLD_H;
+    for (int i = 0; i < CHUNK * CHUNK; i++)
+        least = g->h[i / CHUNK][i % CHUNK] < least ? g->h[i / CHUNK][i % CHUNK] : least;
+    if (least - 4 < g->low)
+        plant_small(g), plant_trees(g);
+    const Village *const vil = village_at(g->seed, g->x0, g->z0);
+    if (vil)
+        village_build(vil, g->w->blocks, g->x0, g->z0, g->h);
+    else
+        build_site(g);
 }
 
 static void chunk_second(World *w)
@@ -2770,14 +2801,11 @@ static void chunk_second(World *w)
     } else if (w->realm == REALM_EMBER) {
         ember_second(&cg);
     } else {
-        cave_columns(&cg, 0, 4);
-        plant_small(&cg);
-        plant_trees(&cg);
-        const Village *const vil = village_at(cg.seed, cg.x0, cg.z0);
-        if (vil)
-            village_build(vil, w->blocks, cg.x0, cg.z0, cg.h);
-        else
-            build_site(&cg);
+        land_second(&cg);
+        if (w->realm == REALM_DEEPS)
+            deeps_make(&cg);
+        else if (land_kind >= LAND_DEEP)
+            under_make(&cg, 0);
     }
     const int cx = cg.cx, cz = cg.cz;
     w->slot_cx[cx & (SLOTS - 1)][cz & (SLOTS - 1)] = cx;
@@ -2841,6 +2869,16 @@ int world_stream(World *w, int x, int z, int max)
     return made;
 }
 
+void world_stream_near(World *w, int x, int z)
+{
+    const int cx = chunk_of(x), cz = chunk_of(z);
+    for (int r = 0; r <= 2; r++)
+        for (int dx = -r; dx <= r; dx++)
+            for (int dz = -r; dz <= r; dz++)
+                if ((dx == -r || dx == r || dz == -r || dz == r) && !world_loaded(w, (cx + dx) * CHUNK, (cz + dz) * CHUNK))
+                    worldgen_chunk(w, cx + dx, cz + dz);
+}
+
 /* The first column, on a widening square of steps of 8 out from 0, 0, that is temperate
  * dry land a little above the sea: the world starts there. */
 static void start_column(uint32_t seed, int *sx, int *sz)
@@ -2901,7 +2939,7 @@ void worldgen_at(World *w, uint32_t seed, int x, int z)
 int world_ground(const World *w, int x, int z)
 {
     for (int y = WORLD_H - 1; y >= 0; y--) {
-        uint8_t b = world_get(w, x, y, z);
+        Block b = world_get(w, x, y, z);
         if (b != B_AIR && !block_plant(b))
             return y;
     }
@@ -2931,13 +2969,17 @@ void world_spawn(const World *w, fix *px, fix *py, fix *pz)
     *pz = FIX(w->spawn_z) + FIX_ONE / 2;
 }
 
-int worldgen_loot(uint32_t seed, int realm, int x, int z)
+int worldgen_loot(uint32_t seed, int realm, int x, int y, int z)
 {
     if (realm == REALM_HOLLOW)
         return LOOT_HOLLOW;
     if (realm == REALM_EMBER)
         return LOOT_EMBER;
+    if (realm == REALM_DEEPS)
+        return worldgen_under_place(seed, x, y - DEEP_UP, z);
     const Village *v = village_at(seed, x, z);
+    if (!v && land_kind >= LAND_DEEP && y >= DEEP_BOTH && worldgen_under_place(seed, x, y, z) != LOOT_WILD)
+        return worldgen_under_place(seed, x, y, z);
     const int plot = v ? village_plot(v, x, z) : -1;
     Site s;
     if (land_kind >= LAND_LUSH && !v && site_in(seed, x >> SITE_LOG, z >> SITE_LOG, &s) && s.kind >= SITE_PYRAMID && s.kind != SITE_SNOW_HUT)

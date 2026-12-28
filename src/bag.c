@@ -30,7 +30,7 @@
 #define ABOUT_Y 182
 #define KEYS_Y 226
 
-int bag_creative_tab(int tab, uint8_t *out)
+int bag_creative_tab(int tab, Item *out)
 {
     int n = 0, level;
     for (int b = B_AIR + 1; b < I_END; b++) {
@@ -39,12 +39,12 @@ int bag_creative_tab(int tab, uint8_t *out)
         const int of = item_food(b) ? TAB_FOOD : item_life(b) || item_tool(b, &level) || item_worn(b) || b == I_ARROW || (b >= I_BOAT && b <= I_COMPASS) || b == I_TREASURE_MAP ? TAB_TOOLS
                      : item_is_block(b) ? TAB_BLOCKS : TAB_REST;
         if (tab == TAB_ALL || tab == of)
-            out[n++] = (uint8_t)b;
+            out[n++] = (Item)b;
     }
     return n;
 }
 
-int bag_creative_blocks(uint8_t *out) { return bag_creative_tab(TAB_ALL, out); }
+int bag_creative_blocks(Item *out) { return bag_creative_tab(TAB_ALL, out); }
 
 /* the bag's boxes on screen (row 0-2 the backpack, row 3 the hotbar) to a bag slot */
 static int cell_slot(int cell) { return cell < 27 ? 9 + cell : cell - 27; }
@@ -317,7 +317,7 @@ static void survival_update(Game *g, const Input *in)
 
 static void creative_update(Game *g, const Input *in)
 {
-    uint8_t list[256];
+    Item list[I_END];
     if (in->block_delta)
         g->all_tab = (g->all_tab + (in->block_delta > 0 ? 1 : ALL_TABS - 1)) % ALL_TABS, g->bag_cur = g->book_row = 0;
     const int n = bag_creative_tab(g->all_tab, list);
@@ -801,7 +801,7 @@ static void survival_draw(Game *g, uint16_t *fb)
     const int match = grid_match(g->grid);
     const Recipe *const picked = g->bag_cur < RECIPE_COUNT ? &RECIPES[g->bag_cur] : 0;
     const int pattern = picked && !in_grid;
-    uint8_t want[GRID_CELLS] = {0};
+    Item want[GRID_CELLS] = {0};
     if (pattern)
         recipe_layout(picked, want);
     if (pattern && !g->bench) {           /* in the bag: moved into its 2 x 2, or too big for it */
@@ -868,8 +868,8 @@ static void chest_draw(Game *g, uint16_t *fb)
 static void creative_draw(Game *g, uint16_t *fb)
 {
     static const char *const TITLE[ALL_TABS] = {"Everything", "Blocks", "Tools and Armour", "Food", "Materials"};
-    static const uint8_t SIGN[ALL_TABS] = {B_CHEST, B_BRICKS, I_IRON_PICK, I_APPLE, I_IRON};
-    uint8_t list[256];
+    static const Item SIGN[ALL_TABS] = {B_CHEST, B_BRICKS, I_IRON_PICK, I_APPLE, I_IRON};
+    Item list[I_END];
     const int n = bag_creative_tab(g->all_tab, list), all_rows = (n + ALL_COLS - 1) / ALL_COLS;
     const int wide = 195, high = ALL_ROWS * UI_CELL + 47, bar_y = ALL_Y + ALL_ROWS * UI_CELL + 4;
     const int cur = g->bag_cur < n ? g->bag_cur : 0;

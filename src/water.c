@@ -22,11 +22,11 @@ static void push(Water *wt, int x, int y, int z, int reach)
 }
 
 /* The liquid in a cell (water, or the Hollow's glowwater), else 0. */
-static uint8_t liquid_at(const World *w, int x, int y, int z)
+static Block liquid_at(const World *w, int x, int y, int z)
 {
     if (!world_loaded(w, x, z) || (unsigned)y >= WORLD_H)
         return 0;
-    const uint8_t b = world_get(w, x, y, z);
+    const Block b = world_get(w, x, y, z);
     return block_liquid(b) ? b : 0;
 }
 
@@ -36,9 +36,9 @@ static int open_cell(const World *w, int x, int y, int z)
 }
 
 /* The liquid above or beside the cell, which runs in (above first); 0 if none. */
-static uint8_t liquid_beside(const World *w, int x, int y, int z)
+static Block liquid_beside(const World *w, int x, int y, int z)
 {
-    uint8_t b;
+    Block b;
     if ((b = liquid_at(w, x, y + 1, z)) || (b = liquid_at(w, x + 1, y, z)) ||
         (b = liquid_at(w, x - 1, y, z)) || (b = liquid_at(w, x, y, z + 1)) ||
         (b = liquid_at(w, x, y, z - 1)))
@@ -48,7 +48,7 @@ static uint8_t liquid_beside(const World *w, int x, int y, int z)
 
 void water_opened(Water *wt, const World *w, int x, int y, int z)
 {
-    const uint8_t b = open_cell(w, x, y, z) ? liquid_beside(w, x, y, z) : 0;
+    const Block b = open_cell(w, x, y, z) ? liquid_beside(w, x, y, z) : 0;
     if (b)
         push(wt, x, y, z, b == B_LAVA ? FLOW_REACH / 2 : FLOW_REACH);
 }
@@ -58,11 +58,11 @@ static const int8_t SIX[6][3] = {{1, 0, 0}, {-1, 0, 0}, {0, 0, 1}, {0, 0, -1}, {
 /* The liquid that has come to (x, y, z) meets the other kind: how many blocks turned to stone. */
 static int meets(World *w, int x, int y, int z)
 {
-    const uint8_t b = world_get(w, x, y, z);
+    const Block b = world_get(w, x, y, z);
     int n = 0;
     for (int d = 0; d < 6; d++) {
         const int nx = x + SIX[d][0], ny = y + SIX[d][1], nz = z + SIX[d][2];
-        const uint8_t o = liquid_at(w, nx, ny, nz);
+        const Block o = liquid_at(w, nx, ny, nz);
         if (b == B_LAVA && o && o != B_LAVA) {
             world_edit(w, x, y, z, B_COBBLE);
             return n + 1;
@@ -73,7 +73,7 @@ static int meets(World *w, int x, int y, int z)
     return n;
 }
 
-static int reach_of(uint8_t liquid) { return liquid == B_LAVA ? FLOW_REACH / 2 : FLOW_REACH; }
+static int reach_of(Block liquid) { return liquid == B_LAVA ? FLOW_REACH / 2 : FLOW_REACH; }
 
 /* From a cell that holds a liquid into the open ones it runs to. */
 static void runs_on(Water *wt, const World *w, int x, int y, int z, int reach)
@@ -89,12 +89,12 @@ static void runs_on(Water *wt, const World *w, int x, int y, int z, int reach)
 
 void water_poured(Water *wt, World *w, int x, int y, int z)
 {
-    const uint8_t b = liquid_at(w, x, y, z);
+    const Block b = liquid_at(w, x, y, z);
     if (b && !(meets(w, x, y, z) && world_get(w, x, y, z) != b))
         runs_on(wt, w, x, y, z, reach_of(b));
 }
 
-int water_drained(World *w, int x, int y, int z, uint8_t liquid)
+int water_drained(World *w, int x, int y, int z, Block liquid)
 {
     /* (only what has run there: the sea and the lakes were made with the land) */
     static Cell cell[256];
@@ -134,7 +134,7 @@ int water_update(Water *wt, World *w, int dt_ms)
     wt->beat++;
     for (int i = 0; i < n; i++) {
         const int x = now[i].x, y = now[i].y, z = now[i].z, reach = now[i].reach;
-        const uint8_t liquid = liquid_beside(w, x, y, z);
+        const Block liquid = liquid_beside(w, x, y, z);
         if (!open_cell(w, x, y, z) || !liquid)
             continue;                     /* built over, or the water was taken away */
         if (liquid == B_LAVA && wt->beat % 4) {

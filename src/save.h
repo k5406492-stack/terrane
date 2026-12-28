@@ -3,9 +3,10 @@
  * check number over the whole file means a damaged or foreign file is refused, never
  * half-read.
  *
- * Version 8 (written now, 2.4; version 7 is the same without its last three parts, version 6 also without the
+ * Version 9 (written now, 2.5; version 8 has a chunk's realm in its count, below, no third byte of
+ * an item's number and all shaped blocks among the first 256; version 7 is that without its last three parts, version 6 also without the
  * ember world and the later items):
- *   0   "STRATA WORLD 8\n" and a 0 byte
+ *   0   "STRATA WORLD 9\n" and a 0 byte
  *   16  length of the whole file          (all numbers 4 bytes, lowest byte first,
  *   20  check: FNV-1a of bytes 0 to 15 (from version 7) and 24 to the end         unless said otherwise)
  *   24  seed
@@ -15,12 +16,12 @@
  *   52  spawn x, y, z (16.16)
  *   64  the bag: slots 0 to 23 of 36, item, count (1 byte each); slots 0-8 are the hotbar
  *   112 the time of day, ms (0, the morning, in saves before part E)
- *   116 realm (1 byte: 0 the surface, 1 the Hollow, 2 the ember world), the surface rift ring to go
+ *   116 realm (1 byte: 0 the surface, 1 the Hollow, 2 the ember world, 3 the Deeps), the surface rift ring to go
  *       back to: y + 1 (1 byte, 0: none), x and z (2 bytes each, signed); 2 zero bytes
  *   124 number of chunks
- *   128 per chunk: cx, cz, changes n (2 bytes; the top bit set: the chunk is in the
+ *   128 per chunk: cx, cz, changes n (2 bytes), realm (1 byte; before version 9 none, and in n the top bit set: in the
  *       Hollow; more than 0x4000: that much more, and it is in the ember world), then n times: where (2 bytes, (x & 15) << 10 | (z & 15) << 6 | y) and
- *       the block (1 byte)
+ *       the lower byte of the block (its upper two bits are the top two of where, from version 9)
  *
  *   (byte 122 of the head: which land the world has, LAND_* in worldgen.h: 0, the first, in
  *       every save from before 2026-12-22)
@@ -30,13 +31,14 @@
  *   then the number of areas without villages (4 bytes), and per area: x, z (2 bytes each,
  *       signed; an area is 64 x 64 blocks): where you had built before there were villages
  *
- *   Versions 5 to 8 have more after that (a slot is 6 bytes: item, count, wear (2), enchantment, 0; an
+ *   Versions 5 to 9 have more after that (a slot is 6 bytes: item, count, wear (2), enchantment, the item's upper byte; an
  *   empty one all 0), in this order:
  *       64 bytes: food, of 20; a 0 byte; how well fed (2); tiredness (2); 1 if there is a bed
  *           to wake in, its realm; its x, y, z (4 each); experience (4); weather: 1 if it
  *           rains, 0, 0, 0, and how long yet, ms (4); 32 zero bytes
  *       the bag's slots 24 to 35: item, count (1 byte each; from version 6)
  *       the wear (2) and enchantment (1) of each of the slots of the bag
+ *       (from version 9) the upper byte of the item in each slot of the bag
  *       the 4 slots of what you wear, head to feet
  *       the number of furnaces kept (4), and per furnace: x, z (4 each), y, realm, 0, 0, what
  *           is left of its fuel, of so much, and how far it is, ms (4 each), its 3 slots
@@ -48,8 +50,7 @@
  *       the number of pieces of map seen (4), and per piece of 512 x 512 blocks: x, z (2 each, signed), then
  *           32 rows of 32 bits (4 each), a bit per 16 x 16 blocks
  *       16 bytes: 1 if a treasure lies buried, its y, 0, 0, its x, z (4 each), how many were found (4)
- *   and in its chests a filled slot has 6 bytes: slot, item, count, wear (2), enchantment.
- *   Changed blocks may have numbers from B_SHAPED on (shapes.h).
+ *   and in its chests a filled slot has 6 bytes: slot (its top 3 bits: the item's upper byte), item, count, wear (2), enchantment.
  * Version 5 (between releases) is still read: its bag had 24 slots, the first 8 of them the hotbar, its chests
  * three rows of 8, and its day 600000 ms (they are moved to where they lie now, the day doubled).
  * Version 4 (before 2.0) is still read: without all that. Doors in it filled their whole cell;

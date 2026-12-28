@@ -5,7 +5,7 @@
 #include "foes.h"
 #include "textures.h"
 
-#define OWN_FACE_COUNT 1317
+#define OWN_FACE_COUNT 1353
 extern const PicFace OWN_FACES[OWN_FACE_COUNT];
 extern const PicModel OWN_MODELS[];
 /* which model a creature's look is, from 1 (0: as look 0) */

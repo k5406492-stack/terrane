@@ -73,7 +73,7 @@ static void pull_in(Game *g)
     const Fishing *const f = &g->fishing;
     int n, wear;
     const int item = fish_catch(game_rnd(g), &n, &wear);
-    const Slot s = {.item = (uint8_t)item, .count = (uint8_t)n, .wear = (uint16_t)wear};
+    const Slot s = {.item = (Item)item, .count = (uint8_t)n, .wear = (uint16_t)wear};
     const fix dx = g->player.x - f->x, dy = g->player.y + FIX_ONE - f->y, dz = g->player.z - f->z;
     drops_toss(&g->drops, &s, f->x, f->y + F(20), f->z, dx, dy, dz);
     drops_xp(&g->drops, 1 + (int)(game_rnd(g) % 6u), g->player.x, g->player.y + FIX_ONE, g->player.z);
@@ -231,8 +231,8 @@ int fish_boxes(const Game *g, const Camera *eye, int outside, RBox *out, int max
 /* Of a hundred: 85 fish, 10 things nobody wants, 4 good ones, and a treasure map. */
 int fish_catch(uint32_t r, int *n, int *wear)
 {
-    static const uint8_t JUNK[] = {I_STICK, I_STRING, I_LEATHER, I_BONES, I_ROD, I_LEATHER, I_STICK, I_STRING, I_BONES, I_ROD};
-    static const uint8_t GOOD[] = {I_BOW, I_CRYSTAL, I_GOLD, I_AMBER};
+    static const Item JUNK[] = {I_STICK, I_STRING, I_LEATHER, I_BONES, I_ROD, I_LEATHER, I_STICK, I_STRING, I_BONES, I_ROD};
+    static const Item GOOD[] = {I_BOW, I_CRYSTAL, I_GOLD, I_AMBER};
     const unsigned roll = r % 100u, more = r / 100u;
     *n = 1, *wear = 0;
     if (roll < 85)

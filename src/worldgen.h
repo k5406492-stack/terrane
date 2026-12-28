@@ -26,7 +26,12 @@ int worldgen_ember_floor(uint32_t seed, int x, int z, int *ceil);
 int worldgen_fortress(uint32_t seed, int ax, int az, int *x, int *z);
 
 /* What kind of place (LOOT_*, chests.h) a chest the land came with at (x, z) stands in. */
-int worldgen_loot(uint32_t seed, int realm, int x, int z);
+int worldgen_loot(uint32_t seed, int realm, int x, int y, int z);
+/* The kind of cave under (x, z) (under_gen.h), and what kind of place (LOOT_*) is at height wy, the Deeps' below 0. */
+enum { UNDER_PLAIN, UNDER_LUSH, UNDER_DRIP, UNDER_DARK };
+#define DARK_TOP (-6)                   /* the dark is only below this */
+int worldgen_under(uint32_t seed, int x, int z);
+int worldgen_under_place(uint32_t seed, int x, int wy, int z);
 
 /* Areas of 64 x 64 blocks that never get a village: a world from before there were any keeps
  * the land you built on. For the world in use; a new one starts with none. */
@@ -47,6 +52,10 @@ void worldgen_chunk(World *w, int cx, int cz);
  * chunks it makes are otherwise at least 64 blocks from (x, z), out of reach of the rays.
  * A half-made chunk counts as not loaded. */
 int world_stream(World *w, int x, int z, int max);
+
+/* The chunks a cave's rays can reach from (x, z), made at once: for crossing to or from the
+ * Deeps (after world_forget_window). */
+void world_stream_near(World *w, int x, int z);
 
 /* Is a chunk half made (world_stream with max 1)? */
 int world_stream_busy(const World *w);
@@ -70,8 +79,11 @@ int worldgen_height(uint32_t seed, int x, int z);
  * new one gets LAND_NEW. The save keeps the number.
  *
  * The lush one (2026-12-27) has the rich land's shapes and biomes, thick with grass, ferns and
- * flowers, canes along the shores, bigger trees and more kinds of buildings. */
-enum { LAND_FIRST, LAND_WIDE, LAND_RICH, LAND_LUSH, LAND_KINDS, LAND_NEW = LAND_LUSH };
+ * flowers, canes along the shores, bigger trees and more kinds of buildings.
+ *
+ * The deep one (2.5) has the lush one's land with new caves in it, which run on into the Deeps
+ * (world.h). The Deeps lie under every world; in an older one you have to dig your way there. */
+enum { LAND_FIRST, LAND_WIDE, LAND_RICH, LAND_LUSH, LAND_DEEP, LAND_KINDS, LAND_NEW = LAND_DEEP };
 void worldgen_set_land(int kind);
 int worldgen_land_kind(void);
 /* The same before any village levelled it (village.c asks this to see where one fits). */

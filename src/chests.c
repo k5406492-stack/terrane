@@ -2,7 +2,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-typedef struct { uint8_t item, least, most, chance; } Loot;    /* chance: of 100 */
+typedef struct { Item item; uint8_t least, most, chance; } Loot;    /* chance: of 100 */
 #define LOOT_MAX 12
 
 static const Loot LOOT[LOOTS][LOOT_MAX] = {
@@ -29,6 +29,12 @@ static const Loot LOOT[LOOTS][LOOT_MAX] = {
     [LOOT_WRECK] = {{I_GOLD, 2, 7, 100}, {I_BONES, 2, 6, 80}, {I_IRON, 1, 5, 80}, {I_AMBER, 1, 4, 50}, {I_CRYSTAL, 1, 3, 35},
                     {I_POWDER, 1, 6, 50}, {I_COAL, 2, 8, 50}, {B_OBSIDIAN, 1, 3, 20}, {I_GOLD_APPLE, 1, 1, 15}, {I_LIGHTER, 1, 1, 15},
                     {I_TREASURE_MAP, 1, 1, 70}, {I_COMPASS, 1, 1, 30}},
+    [LOOT_MINE] = {{I_RAIL, 4, 12, 100}, {I_TORCH, 2, 12, 70}, {I_COAL, 3, 8, 60}, {I_IRON, 1, 5, 60}, {I_BREAD, 1, 3, 60}, {I_GOLD, 1, 3, 35},
+                   {I_SPARK_DUST, 4, 9, 35}, {I_GLOW_BERRIES, 3, 6, 40}, {I_CRYSTAL, 1, 2, 18}, {I_IRON_PICK, 1, 1, 15}, {I_GOLD_APPLE, 1, 1, 15}, {I_SEEDS, 2, 4, 30}},
+    [LOOT_ROOM] = {{I_BONES, 1, 8, 100}, {I_POWDER, 1, 8, 60}, {I_STRING, 1, 8, 60}, {I_BREAD, 1, 2, 50}, {I_COAL, 1, 4, 50}, {I_IRON, 1, 4, 40},
+                   {I_SPARK_DUST, 1, 4, 35}, {I_GOLD, 1, 4, 30}, {I_BUCKET, 1, 1, 25}, {I_GOLD_APPLE, 1, 1, 25}, {I_IRON_SWORD, 1, 1, 20}, {I_CRYSTAL, 1, 1, 12}},
+    [LOOT_CITY] = {{I_COAL, 6, 15, 70}, {I_BONES, 1, 15, 60}, {I_GLOW_BERRIES, 1, 15, 50}, {I_CRYSTAL, 1, 3, 45}, {I_AMBER, 2, 8, 45}, {I_UMBRITE, 1, 2, 30},
+                   {I_GOLD_APPLE, 1, 2, 35}, {I_UMBRITE_HOE, 1, 1, 12}, {I_ARMOUR + 14, 1, 1, 14}, {I_UMBRITE_SWORD, 1, 1, 10}, {I_IRON_PICK, 1, 1, 30}, {I_SHARD, 2, 9, 60}},
 };
 
 static uint32_t roll(uint32_t *h)
@@ -52,11 +58,18 @@ void chest_loot(uint32_t seed, int loot, int x, int y, int z, Slot s[CHEST_SLOTS
             at = (at + 1) % CHEST_SLOTS;
         s[at].item = l->item;
         s[at].count = (uint8_t)(l->least + roll(&h) % (uint32_t)(l->most - l->least + 1));
+        if (loot >= LOOT_ROOM && item_life(l->item) && (loot == LOOT_CITY || roll(&h) % 2))      /* a rune on it */
+            for (int t = 0; t < 12 && !s[at].enchant; t++) {
+                const int kind = 1 + (int)(roll(&h) % (ENCHANTS - 1));
+                if (enchant_fits(l->item, kind))
+                    s[at].enchant = ENCHANT(kind, loot == LOOT_CITY ? 2 + roll(&h) % 2 : 1);
+            }
     }
 }
 
 int chests_find(const Chests *c, int realm, int x, int y, int z)
 {
+    realm = one_realm(realm, &y);
     for (int i = 0; i < c->n; i++)
         if (c->all[i].x == x && c->all[i].z == z && c->all[i].y == y && c->all[i].realm == realm)
             return i;
@@ -65,6 +78,7 @@ int chests_find(const Chests *c, int realm, int x, int y, int z)
 
 int chests_add(Chests *c, int realm, int x, int y, int z)
 {
+    realm = one_realm(realm, &y);
     if (c->n == c->cap) {
         const int cap = c->cap ? 2 * c->cap : 16;
         Chest *all = realloc(c->all, (size_t)cap * sizeof *all);

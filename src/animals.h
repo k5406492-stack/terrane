@@ -17,6 +17,7 @@
  * of the houses' doors, go about between the plots and the square, and stop to look at you. */
 #ifndef TERRANE_ANIMALS_H
 #define TERRANE_ANIMALS_H
+#include "items.h"
 
 #include <stdint.h>
 #include "fixed.h"
@@ -31,7 +32,7 @@
 #define ANIMAL_BOXES 18          /* boxes in the biggest animal, with its heart */
 
 enum { A_TUMBLER, A_SHELLBACK, A_FOLK, A_COW, A_PIG, A_SHEEP, A_CHICKEN,
-       A_WOLF, A_CAT, A_GOAT, A_SQUID, A_BAT, A_GUARD, A_KINDS };       /* (2.0) */
+       A_WOLF, A_CAT, A_GOAT, A_SQUID, A_BAT, A_GUARD, A_NEWT, A_KINDS };       /* (2.0; the newt 2.5) */
 
 typedef struct {
     fix x, y, z;                 /* feet, the middle of the body */
@@ -82,7 +83,7 @@ typedef struct {
 #define BREED_WAIT_MS 300000
 #define ANIMAL_DYING_MS 350
 /* What one leaves behind: up to two things, and experience. */
-typedef struct { uint8_t item[2], n[2]; int xp; } Left;
+typedef struct { Item item[2]; uint8_t n[2]; int xp; } Left;
 /* Struck for `points` from (px, pz): it runs off (folk only that: nobody hurts them). 1 if that
  * was the end of it, then *left (bigger by up to `plenty`). */
 int animals_strike(Animals *z, int i, int points, fix px, fix pz, int plenty, Left *left);

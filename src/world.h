@@ -74,6 +74,11 @@ enum {
     B_ASH_SAND = B_CUBES, B_QUARTZ_ORE, B_QUARTZ, B_TOAD_CAP, B_TOAD_STEM, B_MOULD, B_DARK_LEAVES, B_DARK_LOG,
     B_COAL_BLOCK, B_CRYSTAL_BLOCK, B_RED_WOOL, B_BLUE_WOOL, B_YELLOW_WOOL, B_GREEN_WOOL, B_BLACK_WOOL, B_JACK, B_MELON,
     B_EMBER_MOSS, B_EMBER_STALK, B_EMBER_CAP, B_POLISHED,
+    /* 2.5: from here on its item is I_CUBES_2 + its place */
+    B_CUBES_2,
+    B_BEDROCK = B_CUBES_2, B_COBBLED_SLATE, B_SLATE_BRICKS, B_SLATE_TILES,
+    B_SLATE_COAL, B_SLATE_IRON, B_SLATE_COPPER, B_SLATE_GOLD, B_SLATE_SPARK, B_SLATE_AMBER,
+    B_DRIPSTONE, B_MOSS, B_GEODE, B_TUFF, B_CAGE, B_MURK, B_MURK_HORN,
     B_COUNT
 };
 
@@ -90,7 +95,7 @@ typedef struct {
     uint32_t cols[8];
     uint16_t n, cap;
     uint16_t *at;
-    uint8_t *id;
+    Block *id;
 } ShapeSlot;
 
 /* The blocks the player changed in one chunk, kept while the chunk is out of the window. */
@@ -98,7 +103,7 @@ typedef struct {
     int32_t cx, cz;
     uint16_t n, cap;
     uint16_t *at;      /* (x & 15) << 10 | (z & 15) << 6 | y */
-    uint8_t *block;
+    Block *block;
 } ChunkEdits;
 
 #define LIT_CHANGES 128
@@ -136,12 +141,39 @@ typedef struct {
     int hand_built;        /* a test world: world_stream leaves it as it is */
     int half;              /* a chunk is half made (worldgen.c, world_stream): finish it next */
     int realm;             /* which world the window holds: REALM_* */
-    struct { ChunkEdits *e; int n, cap; } kept[3];  /* the other realms' changes while this one is in use */
+    struct { ChunkEdits *e; int n, cap; } kept[4];  /* the other realms' changes while this one is in use */
     ShapeSlot shapes[SLOTS][SLOTS];
     uint32_t shapes_made;  /* counts up whenever one is put, changed or taken away */
     void *had[WORLD_MAPS]; /* the memory the maps above lie in, as malloc gave it */
 } World;
-enum { REALM_SURFACE, REALM_HOLLOW, REALM_EMBER, REALMS };      /* (the ember world: 2.0) */
+enum { REALM_SURFACE, REALM_HOLLOW, REALM_EMBER, REALM_DEEPS, REALMS };      /* (the ember world: 2.0; the Deeps: 2.5) */
+/* The Deeps lie right under the surface, column for column: their y is the surface's + DEEP_UP,
+ * so their top DEEP_BOTH layers are the surface's lowest, and always the same blocks (what you
+ * change in one is changed in the other). You cross from one to the other inside those, and see
+ * nothing of it (game.c, cross). */
+#define DEEP_UP 48
+#define DEEP_BOTH (WORLD_H - DEEP_UP)
+/* The other of the two for a block at y, and its y there; -1 where there is none. */
+static inline int deep_twin(int realm, int y, int *there)
+{
+    if (realm == REALM_SURFACE && y < DEEP_BOTH) {
+        *there = y + DEEP_UP;
+        return REALM_DEEPS;
+    }
+    if (realm == REALM_DEEPS && y >= DEEP_UP) {
+        *there = y - DEEP_UP;
+        return REALM_SURFACE;
+    }
+    return -1;
+}
+/* What is kept by its place (chests, furnaces) goes by the surface's, where it has both. */
+static inline int one_realm(int realm, int *y)
+{
+    if (realm != REALM_DEEPS || *y < DEEP_UP)
+        return realm;
+    *y -= DEEP_UP;
+    return REALM_SURFACE;
+}
 #define NO_CHUNK INT32_MIN
 
 /* 0 on success, -1 if the memory could not be had. The world starts as all air, holding
@@ -161,13 +193,16 @@ static inline int world_loaded(const World *w, int x, int z)
            w->slot_cz[cx & (SLOTS - 1)][cz & (SLOTS - 1)] == cz;
 }
 
+/* The lowest layer that can be broken: under the surface lie the Deeps, under all else nothing. */
+static inline int world_lowest(const World *w) { return w->realm == REALM_SURFACE && !w->hand_built ? 0 : 1; }
+
 /* The shaped block at (x, y, z), which is loaded, or B_AIR. */
-uint8_t world_shape(const World *w, int x, int y, int z);
+Block world_shape(const World *w, int x, int y, int z);
 /* For a fence at (x, y, z): the sides it runs on to (bit 1 << side); else 0. */
-int world_joins(const World *w, int x, int y, int z, uint8_t b);
+int world_joins(const World *w, int x, int y, int z, Block b);
 
 /* Outside the window: air; below the world: stone. */
-static inline uint8_t world_get(const World *w, int x, int y, int z)
+static inline Block world_get(const World *w, int x, int y, int z)
 {
     if (y >= WORLD_H || !world_loaded(w, x, z))
         return B_AIR;
@@ -194,13 +229,13 @@ fix world_floor(const World *w, fix x, fix y, fix z);
 int world_lit_near(const World *w, int x, int y, int z, int r);
 /* Does nothing outside the window. world_set is for building (tests, generation);
  * world_edit is the player's change, also kept for when the chunk is made again. */
-void world_set(World *w, int x, int y, int z, uint8_t b);
-void world_edit(World *w, int x, int y, int z, uint8_t b);
+void world_set(World *w, int x, int y, int z, Block b);
+void world_edit(World *w, int x, int y, int z, Block b);
 
 /* Remember a change to block (x, y, z) without making it now (a saved world being read
  * back: worldgen_chunk puts it in when it makes the chunk). Returns -1 if memory ran out
  * or y is outside the world. */
-int world_remember(World *w, int x, int y, int z, uint8_t b);
+int world_remember(World *w, int x, int y, int z, Block b);
 
 /* Has the player changed block (x, y, z) in this realm (even back to what it was)? */
 int world_edited(const World *w, int x, int y, int z);
@@ -211,10 +246,18 @@ void world_apply_edits(World *w, int cx, int cz);
  * block (x, y, z)? Then it is underground, and the renderer draws a shorter view that
  * fades into darkness. */
 int world_underground(const World *w, int x, int y, int z);
+/* The same, but not in a cave's mouth or under a ledge, where daylight comes in from the side: the
+ * open sky within MOUTH blocks, two ways at least. How it is drawn there goes by this. */
+#define MOUTH 8
+int world_in_dark(const World *w, int x, int y, int z);
 
 /* Take up another realm's changes and set w->realm. The window still holds the old
  * realm's blocks: make it again (worldgen_at) before it is used. */
 void world_to_realm(World *w, int realm);
+/* Nothing in the window is of use any more: every chunk is to be made again. */
+void world_forget_window(World *w);
+/* Remember the surface's lowest changes in the Deeps too (a world from before there were any). */
+int world_twin_edits(World *w);
 
 /* How many blocks the player has changed, in all realms. */
 int world_edit_count(const World *w);
@@ -225,20 +268,20 @@ void world_refresh(World *w);
 void world_refresh_chunk(World *w, int cx, int cz);
 
 /* Water, the Hollow's glowwater and lava: you swim in them and walk through them. */
-static inline int block_liquid(uint8_t b) { return b == B_WATER || b == B_GLOWWATER || b == B_LAVA; }
+static inline int block_liquid(Block b) { return b == B_WATER || b == B_GLOWWATER || b == B_LAVA; }
 /* Blocks that give light: no monster comes in near one (nor near a torch). */
-static inline int block_shines(uint8_t b) { return b == B_LANTERN || b == B_GLOWROCK || b == B_LAMP_LIT || b == B_JACK; }
+static inline int block_shines(Block b) { return b == B_LANTERN || b == B_GLOWROCK || b == B_LAMP_LIT || b == B_JACK; }
 /* Blocks you can aim at: all but air, water and glowwater. */
-static inline int block_firm(uint8_t b) { return b != B_AIR && !block_liquid(b); }
-static inline int block_door(uint8_t b) { return b == B_DOOR || b == B_DOOR_TOP || shape_door(b); }
+static inline int block_firm(Block b) { return b != B_AIR && !block_liquid(b); }
+static inline int block_door(Block b) { return b == B_DOOR || b == B_DOOR_TOP || shape_door(b); }
 /* Blocks you bump into: you walk through standing wheat, torches, ladders and saplings. Of the
  * shaped ones you bump into only their boxes (shapes.h); for creatures they fill the cell. */
-static inline int block_solid(uint8_t b)
+static inline int block_solid(Block b)
 {
     return block_shaped(b) ? shape_solid(b) : block_firm(b) && !block_door(b);
 }
 /* Trees and plants: logs, leaves, needles, reeds, bushes, thorn stalks. */
-static inline int block_plant(uint8_t b)
+static inline int block_plant(Block b)
 {
     switch (b) {
     case B_LOG: case B_LEAVES: case B_NEEDLES: case B_PALE_LOG: case B_PALE_LEAVES:

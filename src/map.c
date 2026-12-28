@@ -358,7 +358,7 @@ static void marks(const Game *g, uint16_t *fb)
         if (g->has_bed && g->bed_realm == REALM_SURFACE && spot(g, g->bed_x, g->bed_z, 4, &px, &py))
             mark(fb, MARK[MARK_BED], px, py, RGB(190, 40, 36));
     }
-    if (g->world.realm != REALM_SURFACE)
+    if (g->world.realm != REALM_SURFACE && g->world.realm != REALM_DEEPS)
         return;
     if (spot(g, you_x, you_z, 6, &px, &py)) {
         arrow(fb, px, py, g->player.yaw, RGB(30, 60, 170));
@@ -381,7 +381,7 @@ int map_use(Game *g, int item)
     static char line[64];
     if (item == I_COMPASS) {
         const int dx = FLOOR(g->spawn_x) - FLOOR(g->player.x), dz = FLOOR(g->spawn_z) - FLOOR(g->player.z), far = far_off(dx, dz);
-        if (g->world.realm != REALM_SURFACE)
+        if (g->world.realm != REALM_SURFACE && g->world.realm != REALM_DEEPS)
             snprintf(line, sizeof line, "It finds no north here");
         else if (far < 4)
             snprintf(line, sizeof line, "This is where you started");
@@ -392,7 +392,7 @@ int map_use(Game *g, int item)
     }
     if (item != I_MAP)
         return 0;
-    if (g->world.realm != REALM_SURFACE) {
+    if (g->world.realm != REALM_SURFACE && g->world.realm != REALM_DEEPS) {
         game_note(g, "The map shows only the surface");
         return 1;
     }
@@ -501,7 +501,7 @@ static int needle(const Game *g)
             has |= g->inv[i].count && g->inv[i].item == I_COMPASS;
     if (!has)
         return -1;
-    if (g->world.realm != REALM_SURFACE)
+    if (g->world.realm != REALM_SURFACE && g->world.realm != REALM_DEEPS)
         return (int)(g->day_ms / 250) & 63;                 /* it doesn't know: round and round */
     const int to = heading((g->spawn_x - g->player.x) / 4, (g->spawn_z - g->player.z) / 4);
     return ((to - g->player.yaw + ANGLE_STEPS / 128) & ANGLE_MASK) / (ANGLE_STEPS / 64);

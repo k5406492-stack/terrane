@@ -18,6 +18,6 @@ int growth_update(Growth *g, World *w, int x, int z, int rain, int dt_ms);
 /* Is there water within 4 blocks of the soil at (x, y, z)? */
 int growth_wet(const World *w, int x, int y, int z);
 /* May a plant (a shaped block) stand on ground? */
-int growth_holds(uint8_t plant, uint8_t ground);
+int growth_holds(Block plant, Block ground);
 /* A tree of this kind (SAP_*) from the sapling at (x, y, z): 1, or 0 with no room for it. */
 int growth_tree(World *w, int x, int y, int z, int kind, uint32_t rnd);

@@ -1,4 +1,5 @@
 #include "animals.h"
+#include "worldgen.h"
 #include "textures.h"
 #include "items.h"
 #include "village.h"
@@ -21,12 +22,12 @@ enum { ACT_NONE, ACT_ASIDE, ACT_WATCH, ACT_EARS, ACT_SNIFF, ACT_TAIL };
 static const struct { int turn; fix climb; } MOVES[A_KINDS] = {
     {DEG(330), FIX(5)}, {DEG(110), FIX_FRAC(22, 10)},
     {DEG(240), FIX(4)}, {DEG(150), FIX(3)}, {DEG(180), FIX(3)}, {DEG(160), FIX(3)}, {DEG(300), FIX(4)},
-    {DEG(300), FIX(5)}, {DEG(320), FIX(6)}, {DEG(220), FIX(6)}, {DEG(120), FIX(3)}, {DEG(500), FIX(3)}, {DEG(150), FIX(3)}};
+    {DEG(300), FIX(5)}, {DEG(320), FIX(6)}, {DEG(220), FIX(6)}, {DEG(120), FIX(3)}, {DEG(500), FIX(3)}, {DEG(150), FIX(3)}, {DEG(200), FIX(3)}};
 
 /* how high legs that swing hang from, how tall each stands and its half width, in 1/16 */
-static const uint8_t HIP[A_KINDS] = {0, 0, 6, 12, 6, 12, 5, 6, 5, 8, 7, 0, 13},
-                     TALL[A_KINDS] = {19, 9, 32, 25, 16, 22, 15, 15, 13, 27, 22, 13, 40},
-                     HALF[A_KINDS] = {6, 9, 6, 8, 7, 7, 5, 5, 4, 7, 6, 5, 10};
+static const uint8_t HIP[A_KINDS] = {0, 0, 6, 12, 6, 12, 5, 6, 5, 8, 7, 0, 13, 0},
+                     TALL[A_KINDS] = {19, 9, 32, 25, 16, 22, 15, 15, 13, 27, 22, 13, 40, 7},
+                     HALF[A_KINDS] = {6, 9, 6, 8, 7, 7, 5, 5, 4, 7, 6, 5, 10, 6};
 
 static uint32_t rnd(Animals *z)
 {
@@ -84,7 +85,7 @@ int animal_likes(int kind, int item)
     case A_GOAT: if (item == B_WHEAT) return 1; break;
     case A_WOLF: return item == I_BONES || (item >= I_BEEF && item <= I_COOKED_CHICKEN);
     case A_CAT: return item == I_CHICKEN || item == I_MUTTON;
-    case A_SQUID: case A_BAT: case A_GUARD: return 0;
+    case A_SQUID: case A_BAT: case A_GUARD: case A_NEWT: return 0;
     case A_FOLK: if (item == I_BREAD) return 1; break;
     default: break;
     }
@@ -99,7 +100,7 @@ static int wild_count(const Animals *z)
 /* health when whole */
 static int health_of(int kind)
 {
-    static const uint8_t HP[A_KINDS] = {4, 14, 20, 10, 10, 8, 4, 8, 10, 10, 10, 6, 100};
+    static const uint8_t HP[A_KINDS] = {4, 14, 20, 10, 10, 8, 4, 8, 10, 10, 10, 6, 100, 14};
     return HP[kind];
 }
 
@@ -107,7 +108,7 @@ const char *animal_name(int kind)
 {
     static const char *const NAME[A_KINDS] = {"Tumbler", "Shellback", "Hearthling",
                                               "Cow", "Pig", "Sheep", "Chicken",
-                                              "Wolf", "Cat", "Goat", "Squid", "Bat", "Iron Guard"};
+                                              "Wolf", "Cat", "Goat", "Squid", "Bat", "Iron Guard", "Newt"};
     return NAME[kind];
 }
 
@@ -118,10 +119,10 @@ static int stand_at(const World *w, int x, int z, int y_hi, int y_lo)
     if (!world_loaded(w, x, z))
         return -1;
     for (int y = y_hi; y >= y_lo && y > 0; y--) {
-        const uint8_t b = world_get(w, x, y, z);
+        const Block b = world_get(w, x, y, z);
         if (block_solid(b) || block_liquid(b))
             continue;
-        const uint8_t under = world_get(w, x, y - 1, z);
+        const Block under = world_get(w, x, y - 1, z);
         if (under == S_FENCE)
             return -1;                  /* nobody climbs a fence */
         if (block_solid(under) && !block_solid(world_get(w, x, y + 1, z)))
@@ -130,7 +131,7 @@ static int stand_at(const World *w, int x, int z, int y_hi, int y_lo)
     return -1;
 }
 
-static int kind_for_ground(const World *w, uint8_t ground)
+static int kind_for_ground(const World *w, Block ground)
 {
     if (w->realm != REALM_SURFACE)
         return -1;
@@ -146,7 +147,7 @@ static int kind_for_ground(const World *w, uint8_t ground)
 /* the height of its feet in cell y: lower on a slab or a bed */
 static fix feet(const World *w, int x, int y, int z)
 {
-    const uint8_t b = world_get(w, x, y - 1, z);
+    const Block b = world_get(w, x, y - 1, z);
     return FIX(y) - (shape_bed(b) ? FIX_FRAC(7, 16) : shape_slab(b) && b < S_SLAB + MATS ? FIX_ONE / 2 : 0);
 }
 
@@ -253,7 +254,7 @@ static int folk_spawn(Animals *z, const World *w, fix px, fix pz, int player_yaw
 static int its_place(const Animal *a, const World *w, fix x, fix y, fix z)
 {
     const int bx = FLOOR(x), bz = FLOOR(z);
-    const uint8_t lo = world_get(w, bx, FLOOR(y), bz), hi = world_get(w, bx, FLOOR(y + FIX_FRAC(a->kind == A_BAT ? 12 : 16, 16)), bz);
+    const Block lo = world_get(w, bx, FLOOR(y), bz), hi = world_get(w, bx, FLOOR(y + FIX_FRAC(a->kind == A_BAT ? 12 : 16, 16)), bz);
     return world_loaded(w, bx, bz) && y > FIX(1) &&
            (a->kind == A_BAT ? !block_solid(lo) && !block_solid(hi) && !block_liquid(lo) : lo == B_WATER && hi == B_WATER);
 }
@@ -285,14 +286,16 @@ static void drift_about(Animals *z, Animal *a, const World *w, int dt)
     a->gait = FIX_ONE, a->stride = (a->stride + dt * (bat ? 11 : 2)) & ANGLE_MASK, a->rise = 0;
 }
 
-/* A squid in deep water near you, or a bat in the dark of a cave. */
+/* A squid in deep water near you, or a bat in the dark of a cave; in the lakes of the Deeps the
+ * squid glow, and where it is green there are newts. */
 static void try_depths(Animals *z, const World *w, fix px, fix py, fix pz)
 {
-    const int cave = world_underground(w, FLOOR(px), FLOOR(py) + 1, FLOOR(pz)), kind = cave ? A_BAT : A_SQUID;
+    const int cave = world_underground(w, FLOOR(px), FLOOR(py) + 1, FLOOR(pz)), wet = cave && w->realm == REALM_DEEPS && rnd(z) % 3u;
+    const int kind = !cave ? A_SQUID : !wet ? A_BAT : worldgen_under(w->seed, FLOOR(px), FLOOR(pz)) == UNDER_LUSH ? A_NEWT : A_SQUID;
     int n = 0;
     for (int i = 0; i < ANIMALS_MAX; i++)
         n += z->a[i].alive && z->a[i].kind == kind;
-    if (n >= 2 || w->realm != REALM_SURFACE || w->hand_built)
+    if (n >= 2 || (w->realm != REALM_SURFACE && w->realm != REALM_DEEPS) || w->hand_built)
         return;
     const int ang = rnd_in(z, 0, ANGLE_STEPS - 1), d = rnd_in(z, cave ? 7 : 12, cave ? 16 : 30);
     const Animal like = {.kind = (uint8_t)kind};
@@ -300,7 +303,9 @@ static void try_depths(Animals *z, const World *w, fix px, fix py, fix pz)
     for (int y = FLOOR(py) + 3; y > FLOOR(py) - 9 && y > 2; y--)
         if (its_place(&like, w, x, FIX(y), zz) && its_place(&like, w, x, FIX(y + 1), zz) &&
             world_underground(w, FLOOR(x), y + 1, FLOOR(zz)) == cave) {
-            animals_put(z, kind, x, FIX(y), zz, ang);
+            const int i = animals_put(z, kind, x, FIX(y), zz, ang);
+            if (i >= 0)
+                z->a[i].look = (uint8_t)(kind == A_SQUID && cave);
             return;
         }
 }
@@ -651,7 +656,7 @@ void animals_update(Animals *z, const World *w, fix px, fix py, fix pz, int play
             a->heart_ms -= dt_ms;
         a->chase_ms -= a->chase_ms > dt_ms ? dt_ms : a->chase_ms;
         a->bite_ms -= a->bite_ms > dt_ms ? dt_ms : a->bite_ms;
-        if (a->kind == A_SQUID || a->kind == A_BAT) {
+        if (a->kind == A_SQUID || a->kind == A_BAT || a->kind == A_NEWT) {
             drift_about(z, a, w, dt_ms);
             continue;
         }
@@ -762,13 +767,13 @@ int animals_strike(Animals *z, int i, int points, fix px, fix pz, int plenty, Le
     *left = (Left){{0, 0}, {0, 0}, 0};
     if (a->baby_ms)
         return 1;
-    static const struct { uint8_t item[2], least[2], most[2]; } LEAVES[A_KINDS] = {
+    static const struct { Item item[2]; uint8_t least[2], most[2]; } LEAVES[A_KINDS] = {
         [A_TUMBLER] = {{I_LEATHER, 0}, {0, 0}, {1, 0}}, [A_SHELLBACK] = {{B_REEDS, 0}, {0, 0}, {2, 0}},
         [A_COW] = {{I_BEEF, I_LEATHER}, {1, 0}, {3, 2}},
         [A_PIG] = {{I_PORK, 0}, {1, 0}, {3, 0}}, [A_SHEEP] = {{I_MUTTON, B_WOOL}, {1, 1}, {2, 1}},
         [A_CHICKEN] = {{I_CHICKEN, I_FEATHER}, {1, 0}, {1, 2}},
         [A_CAT] = {{I_STRING, 0}, {0, 0}, {2, 0}}, [A_GOAT] = {{I_MUTTON, I_LEATHER}, {1, 0}, {2, 1}},
-        [A_SQUID] = {{I_SLIMEBALL, 0}, {1, 0}, {2, 0}}};
+        [A_SQUID] = {{I_SLIMEBALL, 0}, {1, 0}, {2, 0}}};    /* (a newt leaves nothing) */
     for (int k = 0; k < 2; k++)
         if (LEAVES[a->kind].item[k] && !(k && a->kind == A_SHEEP && a->shorn_ms)) {
             left->item[k] = LEAVES[a->kind].item[k];
@@ -810,7 +815,7 @@ int animals_boxes_but(const Animals *z, unsigned skip, RBox *out, int max)
         const fix whole = a->dying_ms ? FIX(a->dying_ms) / ANIMAL_DYING_MS : FIX_ONE;
         const fix size = a->baby_ms ? whole / 2 : whole, head = a->baby_ms ? whole * 3 / 4 : whole;
         /* folk by work and village, yours, shorn */
-        const PicModel *pm = pic_animal(a->kind, a->kind == A_FOLK ? (a->look & 7) % FOLK_JOBS + (a->look >> 3 & 7) * FOLK_JOBS : a->kind == A_SHEEP ? a->shorn_ms > 0 : a->kept);
+        const PicModel *pm = pic_animal(a->kind, a->kind == A_FOLK ? (a->look & 7) % FOLK_JOBS + (a->look >> 3 & 7) * FOLK_JOBS : a->kind == A_SHEEP ? a->shorn_ms > 0 : a->kind == A_SQUID ? a->look : a->kept);
         const fix s = fsin(a->yaw), c = fcos(a->yaw);
         const fix hs = fsin(a->yaw + a->head), hc = fcos(a->yaw + a->head);
         /* all of these in 1/16 */

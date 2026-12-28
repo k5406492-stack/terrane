@@ -14,7 +14,7 @@ void growth_reset(Growth *g, uint32_t seed)
     g->rng = seed * 2654435761u + 9, g->ms = 0;
 }
 
-int growth_holds(uint8_t plant, uint8_t ground)
+int growth_holds(Block plant, Block ground)
 {
     if (shape_wheat(plant))
         return ground == B_SOIL || ground == B_WET_SOIL;
@@ -24,7 +24,7 @@ int growth_holds(uint8_t plant, uint8_t ground)
     if (plant == S_PLANT + PLANT_DEAD && (ground == B_SAND || ground == B_RED_SAND || ground == B_CLAY_TILES))
         return 1;
     return ground == B_GRASS || ground == B_DRY_GRASS || ground == B_DIRT || ground == B_SNOW || ground == B_PEAT ||
-           ground == B_MUD || ground == B_SOIL || ground == B_WET_SOIL;
+           ground == B_MUD || ground == B_MOSS || ground == B_SOIL || ground == B_WET_SOIL;
 }
 
 int growth_wet(const World *w, int x, int y, int z)
@@ -37,7 +37,7 @@ int growth_wet(const World *w, int x, int y, int z)
     return 0;
 }
 
-static void leaf(World *w, int x, int y, int z, uint8_t b)
+static void leaf(World *w, int x, int y, int z, Block b)
 {
     if (world_loaded(w, x, z) && (unsigned)y < WORLD_H && world_get(w, x, y, z) == B_AIR)
         world_edit(w, x, y, z, b);
@@ -103,7 +103,7 @@ int growth_update(Growth *g, World *w, int px, int pz, int rain, int dt_ms)
             if (!s->n || !world_loaded(w, cx * CHUNK, cz * CHUNK))
                 continue;
             for (int i = 0; i < s->n; i++) {             /* (the list changes under us: one look each) */
-                const uint8_t b = s->id[i];
+                const Block b = s->id[i];
                 if (!shape_wheat(b) && !shape_sapling(b))
                     continue;
                 const int x = cx * CHUNK + (s->at[i] >> 10), z = cz * CHUNK + (s->at[i] >> 6 & 15), y = s->at[i] & 63;
@@ -120,7 +120,7 @@ int growth_update(Growth *g, World *w, int px, int pz, int rain, int dt_ms)
                         world_edit(w, x, y - 1, z, now ? B_WET_SOIL : B_SOIL), changed++;
                 }
                 if ((r >> 8) % (uint32_t)(WHEAT_STAGE_S * (wet ? 1 : 2)) == 0) {
-                    world_edit(w, x, y, z, b + 1 < S_SAPLING ? (uint8_t)(b + 1) : B_WHEAT);
+                    world_edit(w, x, y, z, b + 1 < S_SAPLING ? (Block)(b + 1) : B_WHEAT);
                     changed++;
                 }
             }

@@ -1205,7 +1205,7 @@ int main(int argc, char **argv)
                 for (int h = 0; h < 5; h++)
                     world_edit(w, cx + x, by + h, cz + z, B_AIR);
                 const int edge = x == -4 || x == 4 || z == -3 || z == 3;
-                world_edit(w, cx + x, by, cz + z, edge ? S_FENCE : (uint8_t)(S_WHEAT + (x + z + 9) % WHEAT_STAGES));
+                world_edit(w, cx + x, by, cz + z, edge ? S_FENCE : (Block)(S_WHEAT + (x + z + 9) % WHEAT_STAGES));
             }
         for (int k = 0; k < 4; k++)
             world_edit(w, cx - 4 + 8 * (k & 1), by + 1, cz - 3 + 6 * (k >> 1), S_TORCH);

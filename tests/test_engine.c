@@ -947,7 +947,7 @@ static void test_motion(void)
      * used to turn round, and go up a block, between two frames) */
     static RBox a0[ANIMAL_BOXES], a1[ANIMAL_BOXES];
     for (int kind = 0; kind < A_KINDS; kind++) {
-        if (kind == A_SQUID || kind == A_BAT)
+        if (kind == A_SQUID || kind == A_BAT || kind == A_NEWT)
             continue;                   /* (test_new_beasts) */
         const fix most_a_frame = kind == A_WOLF || kind == A_CAT ? FIX_FRAC(24, 100) : FIX_FRAC(22, 100);
         w->realm = REALM_SURFACE;
@@ -1003,7 +1003,7 @@ static void test_motion(void)
         for (fix y = 0; y < FIX(3); y += FIX_ONE / 32)
             if (animals_pick(z, FIX(px), FIX(y0) + y, FIX(pz) - FIX(3), 0, 0, FIX_ONE, FIX(5), &at) >= 0)
                 hit = y;
-        const int legs = kind != A_SQUID && kind != A_BAT;      /* (they stand on none) */
+        const int legs = kind != A_SQUID && kind != A_BAT && kind != A_NEWT;      /* (they stand on none) */
         CHECK(n >= 6 && !odd && (!tilted || !legs) && (!legs || (low - FIX(y0) >= -FIX_FRAC(1, 16) && low - FIX(y0) <= FIX_FRAC(1, 16))) &&
               high - FIX(y0) - hit < FIX_FRAC(4, 16) && hit - (high - FIX(y0)) < FIX_FRAC(4, 16),
               "%s: %d boxes from %.2f to %.2f up, met to %.2f", animal_name(kind), n,
@@ -1045,7 +1045,7 @@ static void test_hollow(void)
     /* what the Hollow is made of, over the whole window (made in full first: a trip makes
      * only the nearest chunks, the rest come one a frame) */
     world_stream(w, FLOOR(hg.player.x), FLOOR(hg.player.z), SLOTS * SLOTS);
-    long found[256] = {0};
+    long found[S_END] = {0};
     int x0 = FLOOR(hg.player.x) - WORLD_XZ / 2 + 8, z0 = FLOOR(hg.player.z) - WORLD_XZ / 2 + 8;
     int sky = 0, wet_floor = 0;
     for (int x = x0; x < x0 + WORLD_XZ - 16; x++)
@@ -1330,14 +1330,14 @@ static void test_worldgen(World *w)
             whole &= world_loaded(w, x, z);
     CHECK(whole && w->chunks_made == SLOTS * SLOTS, "the whole window is made (%u chunks)",
           (unsigned)w->chunks_made);
-    long counts[256] = {0};
+    long counts[S_END] = {0};
     int bad_bottom = 0, bad_water = 0, low = WORLD_H, high = 0;
     for (int x = x0; x < x0 + WORLD_XZ; x++)
         for (int z = z0; z < z0 + WORLD_XZ; z++) {
             bad_bottom += world_get(w, x, 0, z) == B_AIR;
             int water_top = -1;
             for (int y = 0; y < WORLD_H; y++) {
-                uint8_t b = world_get(w, x, y, z);
+                Block b = world_get(w, x, y, z);
                 counts[b]++;
                 if (b == B_WATER && y > SEA_LEVEL)
                     water_top = y;
@@ -1349,7 +1349,7 @@ static void test_worldgen(World *w)
             high = g > high ? g : high;
         }
     long cols = (long)WORLD_XZ * WORLD_XZ;
-    CHECK(!bad_bottom, "bottom layer is solid (%d holes)", bad_bottom);
+    CHECK(bad_bottom > cols / 50 && bad_bottom < cols / 5, "the bottom layer is open where caves run on down (%d holes)", bad_bottom);
     CHECK(!bad_water, "no water above sea level but in wells and villages (%d)", bad_water);
     CHECK(counts[B_WATER] > cols / 40 && counts[B_GRASS] > cols / 4,
           "some lakes and plenty of grass: water %ld grass %ld", counts[B_WATER], counts[B_GRASS]);
@@ -1363,7 +1363,7 @@ static void test_worldgen(World *w)
           counts[B_IRON_ORE], counts[B_COPPER_ORE], counts[B_AMBER_ORE], counts[B_CRYSTAL_ORE]);
     CHECK(counts[B_SLATE] > cols * 4 && counts[B_GRAVEL] > 0 && counts[B_SAND] > 0,
           "deep slate %ld, gravel %ld, sand %ld", counts[B_SLATE], counts[B_GRAVEL], counts[B_SAND]);
-    CHECK(low >= 2 && high <= WORLD_H - 6 && high - low >= 15, "ground from %d to %d", low, high);
+    CHECK(low >= -1 /* (down a ravine) */ && high <= WORLD_H - 6 && high - low >= 15, "ground from %d to %d", low, high);
     printf("  world 1235 window at %d,%d: ground %d-%d, water %ld, grass %ld, snow %ld, "
            "sand %ld, logs %ld, bricks %ld, cobble %ld, air %ld\n", x0, z0, low, high,
            counts[B_WATER], counts[B_GRASS], counts[B_SNOW], counts[B_SAND], counts[B_LOG],
@@ -1519,7 +1519,7 @@ static void test_worldgen(World *w)
     printf("\n");
 
     /* buildings: some of each kind, over a big enough piece of land */
-    long bricks = 0, cobble = 0, planks = 0, sandstone_up = 0, found[256] = {0};
+    long bricks = 0, cobble = 0, planks = 0, sandstone_up = 0, found[S_END] = {0};
     for (int step = 0; step < 6; step++) {
         world_stream(w, FLOOR(sx) + step * 600 - 1500, FLOOR(sz) + step * 450 - 1200,
                      SLOTS * SLOTS);
@@ -1762,7 +1762,7 @@ static void test_grid(void)
     int own = 1, moved = 1, broken = 1, counted = 1;
     for (int q = 0; q < RECIPE_COUNT; q++) {
         const Recipe *r = &RECIPES[q];
-        uint8_t want[GRID_CELLS];
+        Item want[GRID_CELLS];
         Slot grid[GRID_CELLS] = {{0}}, other[GRID_CELLS] = {{0}};
         recipe_layout(r, want);
         int n = 0;
@@ -1770,7 +1770,7 @@ static void test_grid(void)
             if (want[i]) {
                 const int item = want[i] == RG_ANY_LOG ? B_LOG : want[i] == RG_ANY_WOOL ? ITEM_OF(B_RED_WOOL) : want[i] == RG_ANY_SAND ? B_RED_SAND
                                : want[i] == RG_ANY_PLANKS ? B_DARK_PLANKS : want[i];
-                grid[i].item = other[i / 3 * 3 + 2 - i % 3].item = (uint8_t)item;
+                grid[i].item = other[i / 3 * 3 + 2 - i % 3].item = (Item)item;
                 grid[i].count = other[i / 3 * 3 + 2 - i % 3].count = 1;
                 n++;
             }
@@ -1787,7 +1787,7 @@ static void test_grid(void)
     }
     CHECK(own && moved && broken && counted, "recipes in the grid: own %d, mirrored %d, one wrong %d, counts %d",
           own, moved, broken, counted);
-    Slot column[GRID_CELLS] = {{B_COBBLE, 1, 0, 0, 0}, {0, 0, 0, 0, 0}, {0, 0, 0, 0, 0}, {I_STICK, 1, 0, 0, 0}, {0, 0, 0, 0, 0}, {0, 0, 0, 0, 0}, {I_STICK, 1, 0, 0, 0}};
+    Slot column[GRID_CELLS] = {{.item = B_COBBLE, .count = 1}, {0}, {0}, {.item = I_STICK, .count = 1}, {0}, {0}, {.item = I_STICK, .count = 1}};
     CHECK(grid_match(column) == recipe_for(I_STONE_SPADE), "a spade in the left column too");
     column[6].item = B_COBBLE;
     CHECK(grid_match(column) < 0, "cobble, stick, cobble makes nothing");
@@ -1849,7 +1849,7 @@ static void test_survival(Game *g)
 
     /* the tables: every item has a name, every breakable block can be broken with an iron
      * pick, every item can be had (dropped or made), recipes only use real items */
-    int named = 1, breakable = 1, had[256] = {0};
+    int named = 1, breakable = 1, had[S_END] = {0};
     for (int i = 1; i < I_END; i++)
         if (item_valid(i))
             named &= item_name(i)[0] != 0;
@@ -1860,8 +1860,8 @@ static void test_survival(Game *g)
         for (int x = 0; x < 400; x++)
             had[item_drop(b, x, 30, 7)] = 1;
     }
-    for (int p = 0; p < PLANTS; p++)
-        had[item_drop(S_PLANT + p, 1, 2, 3)] = 1;
+    for (int b = S_PLANT; b < S_END; b++)
+        had[item_drop(b, 1, 2, 3)] = 1;
     had[I_PLANT + PLANT_TUFT] = had[I_PLANT + PLANT_DEAD] = 1;       /* (with shears) */
     int recipes_ok = 1;
     for (int r = 0; r < RECIPE_COUNT; r++) {
@@ -1873,10 +1873,11 @@ static void test_survival(Game *g)
     }
     /* what else there is: out of the furnace, from creatures, from the hoe; the horn and the crown from
      * bags older than 2026-12-24 */
-    static const uint8_t ELSE[] = {I_BEEF, I_PORK, I_MUTTON, I_CHICKEN, I_LEATHER, I_FEATHER, I_STRING, I_SEEDS,
+    static const Item ELSE[] = {I_BEEF, I_PORK, I_MUTTON, I_CHICKEN, I_LEATHER, I_FEATHER, I_STRING, I_SEEDS,
                                    I_BERRIES, I_CROWN, I_HORN, I_POWDER, I_SLIMEBALL, I_BONES, I_EMBER_ROD,
-                                   I_WATER_BUCKET, I_LAVA_BUCKET, I_MILK_BUCKET, I_FISH, I_TREASURE_MAP};
-    for (int i = 0; i < (int)sizeof ELSE; i++)
+                                   I_WATER_BUCKET, I_LAVA_BUCKET, I_MILK_BUCKET, I_FISH, I_TREASURE_MAP,
+                                   I_WEB, I_LICHEN, I_ROOTS /* with shears */};
+    for (int i = 0; i < (int)(sizeof ELSE / sizeof *ELSE); i++)
         had[ELSE[i]] = 1;
     for (int again = 0; again < 2; again++)
         for (int i = 1; i < I_END; i++)
@@ -2246,7 +2247,7 @@ static void test_survival(Game *g)
     g->mode = MODE_CREATIVE;
     g->slot = 2;
     press(g, tab);
-    uint8_t list[256];
+    Item list[I_END];
     const int nb = bag_creative_blocks(list);
     int things = 0;
     for (int i = ITEM_FIRST; i < I_END; i++)
@@ -2260,7 +2261,7 @@ static void test_survival(Game *g)
     press(g, tab);
     int under = 0;
     for (int q = TAB_ALL + 1; q < ALL_TABS; q++) {
-        uint8_t part[256];
+        Item part[I_END];
         const int m = bag_creative_tab(q, part);
         CHECK(m > 8, "tab %d holds %d", q, m);
         under += m;
@@ -2441,7 +2442,7 @@ static void test_blocks(void)
         for (int f = 0; f < 3; f++)
             CHECK(BLOCK_TEX[b][f] < TEX_COUNT, "%s face %d has a texture", n, f);
         CHECK(b == B_GRASS || BLOCK_TEX[b][1] != 0, "%s isn't drawn as grass", n);
-        CHECK((BLOCK_HARDNESS[b] > 0) == !block_liquid((uint8_t)b), "%s has a hardness", n);
+        CHECK((BLOCK_HARDNESS[b] > 0) == (!block_liquid((Block)b) && b != B_BEDROCK), "%s has a hardness", n);
         for (int c = 1; c < b; c++)
             CHECK(memcmp(BLOCK_TEX[b], BLOCK_TEX[c], 3) != 0, "%s looks like %s", n,
                   BLOCK_NAMES[c]);
@@ -2486,7 +2487,7 @@ static void test_doors(void)
     CHECK(world_get(w, x, y, dz) == B_AIR && g.inv[0].count == 2, "no door where only half would fit");
     world_set(w, x, y + 1, dz, B_AIR);
     run(&g, none, 1), run(&g, in, 1), run(&g, none, 1);
-    const uint8_t low = world_get(w, x, y, dz), high = world_get(w, x, y + 1, dz);
+    const Block low = world_get(w, x, y, dz), high = world_get(w, x, y + 1, dz);
     CHECK(shape_door(low) && high == low + 4 && g.inv[0].count == 1 && ((low - S_DOOR) & 3) == SIDE_N,
           "a door of two halves, along your side (%d, %d)", low, high);
     g.player.pitch = 0;
@@ -2560,7 +2561,7 @@ static void test_save(void)
     for (int i = 0; i < 40; i++)
         world_edit(&a.world, sx + i % 7 - 3, 20 + i / 7, sz + 5, (uint8_t)(1 + i % (B_COUNT - 1)));
     world_edit(&a.world, sx, 1, sz, B_AIR);
-    const uint8_t was = world_get(&a.world, sx + 1, 1, sz);
+    const Block was = world_get(&a.world, sx + 1, 1, sz);
     world_edit(&a.world, sx + 1, 1, sz, B_GLASS);
     world_edit(&a.world, sx + 1, 1, sz, was);
     for (int i = 0; i < 300; i++)
@@ -2578,11 +2579,11 @@ static void test_save(void)
     const long len = save_write(&a, buf);
     CHECK(len == size, "save length %ld, expected %ld", len, size);
     SaveInfo info;
-    CHECK(save_check(buf, len, &info) == 0 && info.seed == 777 && info.changes == 342 &&
+    CHECK(save_check(buf, len, &info) == 0 && info.seed == 777 && info.changes == 344 && /* (two of them low down: the Deeps have them too) */
           info.x == a.player.x && info.y == a.player.y && info.z == a.player.z &&
           info.yaw == a.player.yaw && info.pitch == a.player.pitch && info.slot == 5 &&
           info.inv[3].item == B_CHEST && info.inv[3].count == 17 && info.mode == MODE_SURVIVAL &&
-          info.health == 13 && info.version == 8 && info.spawn_z == FIX(44) + 77 &&
+          info.health == 13 && info.version == 9 && info.spawn_z == FIX(44) + 77 &&
           info.day_ms == 412345, "save reads back: seed %u, %ld changes in %ld chunks",
           (unsigned)info.seed, info.changes, info.chunks);
     printf("  save: %ld bytes for %ld changed blocks in %ld chunks\n", len, info.changes,
@@ -2645,7 +2646,7 @@ static void test_save(void)
     CHECK(save_check(odd, len, &info) != 0, "two picks in a slot are refused");
     /* which land: a save from before the wide one has 0 there and keeps its first land, also
      * when saved again; the number after the last is refused */
-    CHECK(buf[122] == LAND_LUSH, "a new world's save says it has the lush land (%d)", buf[122]);
+    CHECK(buf[122] == LAND_NEW, "a new world's save says it has the newest land (%d)", buf[122]);
     for (int land = LAND_FIRST; land <= LAND_KINDS; land++) {
         memcpy(odd, buf, (size_t)len);
         odd[122] = (uint8_t)land;
@@ -2806,7 +2807,7 @@ static void test_save(void)
     /* each picture: many colours, and any number the clock gives picks one of them */
     static uint16_t first[SCREEN_W * SCREEN_H];
     for (int i = 0; i < TITLE_PICTURES; i++) {
-        static uint8_t used[256];
+        static uint8_t used[S_END];
         int n = 0, same = 0;
         memset(used, 0, sizeof used);
         for (int k = 0; k < SCREEN_W * SCREEN_H; k++)
@@ -3846,7 +3847,7 @@ static int lamps_wrong(const Lamps *l, const World *w, int x0, int z0)
     for (int x = 0; x < D; x++)
         for (int z = 0; z < D; z++)
             for (int y = 0; y < WORLD_H; y++) {
-                const uint8_t b = world_get(w, x0 + x - R, y, z0 + z - R);
+                const Block b = world_get(w, x0 + x - R, y, z0 + z - R);
                 want[x][z][y] = (uint8_t)lamp_of(b);
                 open[x][z][y] = block_shaped(b) || !block_firm(b) || b == B_GLASS || b == B_ICE ||
                                 (block_plant(b) && b != B_LOG && b != B_PALE_LOG && b != B_SAVANNA_LOG && b != B_RAIN_LOG && b != B_DARK_LOG);
@@ -3890,11 +3891,11 @@ static void test_lamps(void)
     uint32_t r = 12345;
     int wrong = 0;
     for (int i = 0; i < 300; i++) {
-        static const uint8_t PUT[] = {B_AIR, B_AIR, B_AIR, B_STONE, B_STONE, B_LANTERN, S_TORCH, B_GLASS, B_LAVA, S_FENCE, B_AIR, B_WATER};
+        static const Block PUT[] = {B_AIR, B_AIR, B_AIR, B_STONE, B_STONE, B_LANTERN, S_TORCH, B_GLASS, B_LAVA, S_FENCE, B_AIR, B_WATER};
         for (int k = 0; k < 1 + i % 4; k++) {
             r = r * 1664525u + 1013904223u;
             const int X = x + (int)(r >> 28) - 8, Z = z + (int)(r >> 24 & 15) - 8;
-            world_set(w, X, clampi(w->cols[COL_IDX(X, Z)] + (int)(r >> 20 & 7) - 5, 1, WORLD_H - 1), Z, PUT[(r >> 12 & 255) % sizeof PUT]);
+            world_set(w, X, clampi(w->cols[COL_IDX(X, Z)] + (int)(r >> 20 & 7) - 5, 1, WORLD_H - 1), Z, PUT[(r >> 12 & 255) % (sizeof PUT / sizeof *PUT)]);
         }
         lamps_update(l, w, x, z, 1000);
         while (l->head != l->tail)
@@ -4366,10 +4367,37 @@ static void save_sum(uint8_t *buf, long len)
     uint32_t h = 2166136261u;
     for (int k = 0; k < 4; k++)
         buf[16 + k] = (uint8_t)((uint32_t)len >> (8 * k));
+    for (int i = 0; i < 16 && buf[13] >= '7'; i++)
+        h = (h ^ buf[i]) * 16777619u;
     for (long i = 24; i < len; i++)
         h = (h ^ buf[i]) * 16777619u;
     for (int k = 0; k < 4; k++)
         buf[20 + k] = (uint8_t)(h >> (8 * k));
+}
+
+/* A save turned into one of version 8, in place: its new length. (No block or thing of 2.5 in it.) */
+static long as_8(uint8_t *buf, long len)
+{
+    long from = SAVE_HEAD, to = SAVE_HEAD;
+    for (uint32_t i = 0; i < (buf[124] | (uint32_t)buf[125] << 8); i++) {
+        const int n = buf[from + 8] | buf[from + 9] << 8, realm = buf[from + 10];
+        memmove(buf + to, buf + from, 10);
+        buf[to + 9] = (uint8_t)(n >> 8 | (realm == REALM_HOLLOW ? 0x80 : realm == REALM_EMBER ? 0x40 : 0));
+        memmove(buf + to + 10, buf + from + 11, 3 * (size_t)n);
+        for (int k = 0; k < n; k++)
+            buf[to + 11 + 3 * k] &= 0x3F;
+        from += 11 + 3L * n, to += 10 + 3L * n;
+    }
+    long bag = from + 4;
+    for (int i = 0; i < buf[from]; i++)
+        bag += 12 + 6 * buf[bag + 10];
+    bag += 4 + 4 * buf[bag] + 64 + 2 * (BAG_SLOTS - 24) + 3 * BAG_SLOTS;
+    memmove(buf + to, buf + from, (size_t)(bag - from));
+    memmove(buf + to + bag - from, buf + bag + BAG_SLOTS, (size_t)(len - bag - BAG_SLOTS));
+    len -= from - to + BAG_SLOTS;
+    memcpy(buf, "STRATA WORLD 8\n", 16);
+    save_sum(buf, len);
+    return len;
 }
 
 /* Chests: what the land's hold, opening, moving things without losing any, taking them
@@ -4448,7 +4476,7 @@ static void test_chests(void)
     /* any keys at all: nothing is lost or made */
     uint32_t r = 99;
     const int total = things_in(g->inv) + 10;
-    long hist[256] = {0};
+    long hist[S_END] = {0};
     for (int i = 0; i < BAG_SLOTS; i++)
         hist[g->inv[i].item] += g->inv[i].count;
     for (int i = 0; i < CHEST_SLOTS; i++)
@@ -4463,7 +4491,7 @@ static void test_chests(void)
         k.ok = q / 9 % 3 == 0, k.block_delta = (int)(q / 27 % 5 == 0) - (int)(q / 27 % 5 == 1);
         k.hotbar_delta = q / 135 % 4 == 0;
         press(g, k);
-        long now[256] = {0};
+        long now[S_END] = {0};
         for (int j = 0; j < BAG_SLOTS; j++) {
             const Slot *const t[2] = {&g->inv[j], &g->chests.all[0].s[j < CHEST_SLOTS ? j : 0]};
             for (int e = 0; e < (j < CHEST_SLOTS ? 2 : 1); e++)
@@ -4538,11 +4566,11 @@ static void test_chests(void)
     CHECK(chests_add(&g->chests, REALM_HOLLOW, -300, 7, 12345) == 1, "one in the Hollow");
     g->chests.all[1].s[23].item = I_IRON_PICK, g->chests.all[1].s[23].count = 1;
     worldgen_keep_land(-3, 5);
-    const long len = save_size(g);
+    long len = save_size(g);
     uint8_t *buf = malloc((size_t)len);
     CHECK(save_write(g, buf) == len, "a save's size with chests");
     SaveInfo info;
-    CHECK(save_check(buf, len, &info) == 0 && info.version == 8 && info.chests == 2 && info.areas == 1, "it checks out");
+    CHECK(save_check(buf, len, &info) == 0 && info.version == 9 && info.chests == 2 && info.areas == 1, "it checks out");
     worldgen_free_land();
     CHECK(game_load(&b, buf, len) == 0, "loaded");
     int ax = 0, az = 0;
@@ -4564,6 +4592,8 @@ static void test_chests(void)
         bad += save_check(odd, len - 1 - i, &si) == 0;
     }
     CHECK(!bad, "%d wrong saves were taken", bad);
+    len = as_8(buf, len);
+    CHECK(save_check(buf, len, &info) == 0 && info.version == 8, "the same as version 8");
     memcpy(odd, buf, (size_t)len);
     long two = SAVE_HEAD;                       /* two picks in a slot of the second chest */
     for (uint32_t i = 0; i < (buf[124] | (uint32_t)buf[125] << 8); i++)
@@ -4814,11 +4844,11 @@ static void test_villages(void)
                     for (int x = v.x0; x < v.x0 + 64; x++)
                         for (int z = v.z0; z < v.z0 + 64; z++)
                             for (int y = v.y; y < v.y + 12; y++) {
-                                const uint8_t b = world_get(&w, x, y, z);
+                                const Block b = world_get(&w, x, y, z);
                                 lamps += b == B_LANTERN;
                                 if (b != B_CHEST)
                                     continue;
-                                chests[worldgen_loot(seed, REALM_SURFACE, x, z)]++;
+                                chests[worldgen_loot(seed, REALM_SURFACE, x, y, z)]++;
                                 shut += world_get(&w, x, y + 1, z) != B_AIR || !block_solid(world_get(&w, x, y - 1, z));
                             }
                     CHECK(chests[LOOT_STORE] == 2 && chests[LOOT_FORGE] == 1 && chests[LOOT_HOME] >= 1 && !chests[LOOT_WILD] && !shut,
@@ -5011,7 +5041,7 @@ static void test_turn(void)
 static void hold(Game *g, int item, int n)
 {
     memset(g->inv, 0, sizeof g->inv);
-    g->slot = 0, g->inv[0].item = (uint8_t)item, g->inv[0].count = (uint8_t)n;
+    g->slot = 0, g->inv[0].item = (Item)item, g->inv[0].count = (uint8_t)n;
 }
 
 /* keep the monsters out of a test */
@@ -5401,7 +5431,7 @@ static void test_survival_more(void)
         for (int y = by; y < WORLD_H; y++)
             for (int x = -3; x <= 3; x++)
                 for (int zz = -3; zz <= 3; zz++) {
-                    const uint8_t q = world_get(w, bx + x, y, bz + 2 + zz);
+                    const Block q = world_get(w, bx + x, y, bz + 2 + zz);
                     logs += q == B_LOG || q == B_PALE_LOG || q == B_SAVANNA_LOG || q == B_RAIN_LOG || q == B_DARK_LOG;
                     leaves += item_drop(q, 0, 0, 0) != q && block_plant(q);
                 }
@@ -5706,7 +5736,7 @@ static void test_bow_and_runes(void)
         for (ms[e] = 0; ms[e] < 5000 && world_get(w, bx, by, bz + 2) == B_STONE; ms[e] += 20)
             game_update(&g, &dig, 20);
         for (int i = 0; i < WORN_SLOTS; i++)
-            g.worn[i] = (Slot){.item = (uint8_t)(I_ARMOUR + 4 + i), .count = 1, .enchant = e ? ENCHANT(E_WARDING, 3) : 0};
+            g.worn[i] = (Slot){.item = (Item)(I_ARMOUR + 4 + i), .count = 1, .enchant = e ? ENCHANT(E_WARDING, 3) : 0};
         took[e] = 0;
         for (int i = 0; i < 20; i++) {
             foe_yard(&g, B_GRASS, 0), g.safe_ms = 0;
@@ -5833,7 +5863,7 @@ static void test_steps_and_flying(void)
 static void put_at(Game *g, int dx, int dy, int dz, int b)
 {
     const int x = FLOOR(g->spawn_x) + dx, y = 40 + dy, z = FLOOR(g->spawn_z) + dz;
-    world_edit(&g->world, x, y, z, (uint8_t)b);
+    world_edit(&g->world, x, y, z, (Block)b);
     spark_poke(&g->spark, x, y, z);
 }
 static int got_at(const Game *g, int dx, int dy, int dz)
@@ -6242,13 +6272,13 @@ static void test_lush_land(void)
             for (int qx = x - 1; qx < x + 17; qx++)
                 for (int qz = z - 1; qz < z + 17; qz++)
                     for (int qy = 1; qy < WORLD_H; qy++) {
-                        const uint8_t b = world_get(&w, qx, qy, qz);
+                        const Block b = world_get(&w, qx, qy, qz);
                         ladder += shape_ladder(b) && block_solid(world_get(&w, qx, qy, qz + 1));
                         bed += shape_bed(b);
                         if (b != B_CHEST)
                             continue;
                         chests++, hung += !block_solid(world_get(&w, qx, qy - 1, qz)) || block_solid(world_get(&w, qx, qy + 1, qz));
-                        const int what = worldgen_loot(seed, REALM_SURFACE, qx, qz);
+                        const int what = worldgen_loot(seed, REALM_SURFACE, qx, 40, qz);
                         loot += what == LOOT_TREASURE || what == LOOT_WRECK;
                         Slot s[CHEST_SLOTS];
                         chest_loot(seed, what, qx, qy, qz, s);
@@ -6269,10 +6299,10 @@ static void test_lush_land(void)
             for (int dz = -70; dz <= 70; dz++)
                 for (int y = 1; y < WORLD_H; y++) {
                     const int x = at_x + dx, z = at_z + dz;
-                    const uint8_t b = world_get(&w, x, y, z);
+                    const Block b = world_get(&w, x, y, z);
                     if (!b || !world_loaded(&w, x, z) || !world_loaded(&w, x - 1, z) || !world_loaded(&w, x + 1, z) || !world_loaded(&w, x, z - 1) || !world_loaded(&w, x, z + 1))
                         continue;
-                    const uint8_t under = world_get(&w, x, y - 1, z);
+                    const Block under = world_get(&w, x, y - 1, z);
                     wild += shape_wild(b) || shape_plant(b);
                     layers += b == S_LAYER, loose += (b == S_LAYER || b == B_REEDS) && !(block_solid(under) || under == b);
                     if (b == S_WILD + WILD_TALL)
@@ -6305,10 +6335,10 @@ static void test_shaped_blocks(void)
         for (int k = -4; k <= 4; k++)
             for (int h = -1; h < 6; h++)
                 world_set(w, x + i, y + h, z + k, h < 0 ? B_STONE : B_AIR);
-    static const uint8_t ALL[] = {B_REEDS, B_BERRY_BUSH, B_WHEAT, B_GLASS, B_LANTERN, B_CHEST, B_BELL, B_RUNE_TABLE, S_PANE, S_LAYER,
+    static const Block ALL[] = {B_REEDS, B_BERRY_BUSH, B_WHEAT, B_GLASS, B_LANTERN, B_CHEST, B_BELL, B_RUNE_TABLE, S_PANE, S_LAYER,
                                   S_WILD, S_WILD + 1, S_WILD + 2, S_WILD + 3, S_WILD + 4};
-    for (unsigned k = 0; k < sizeof ALL; k++) {
-        const uint8_t b = ALL[k];
+    for (unsigned k = 0; k < sizeof ALL / sizeof *ALL; k++) {
+        const Block b = ALL[k];
         world_set(w, x, y, z, b);
         CHECK(world_get(w, x, y, z) == b && w->blocks[WIDX(x, y, z)] == B_AIR, "%d is kept as a shape", b);
         ShapePart part[SHAPE_PARTS];
@@ -6349,7 +6379,7 @@ static void test_rich_land(void)
 {
     static World w;
     CHECK(world_alloc(&w) == 0, "a world for the rich land");
-    static const struct { int region; uint8_t need[4]; } R[] = {
+    static const struct { int region; Block need[4]; } R[] = {
         {REGION_MEADOW, {S_PLANT + PLANT_RED, S_PLANT + PLANT_YELLOW, S_PLANT + PLANT_TUFT}},
         {REGION_DARK_WOODS, {B_DARK_LOG, B_DARK_LEAVES, B_TOAD_STEM, S_PLANT + PLANT_TOAD_RED}},
         {REGION_BLOSSOM, {B_BLOSSOM_LEAVES, S_PLANT + PLANT_RED}},
@@ -6373,13 +6403,13 @@ static void test_rich_land(void)
             }
             CHECK(found, "%s is somewhere near", worldgen_region_name(R[k].region));
             worldgen_at(&w, seed, x, z);
-            static long seen[256];
+            static long seen[S_END];
             memset(seen, 0, sizeof seen);
             int hangs = 0, high_lava = 0, dry = 0;
             for (int dx = -70; dx <= 70; dx++)
                 for (int dz = -70; dz <= 70; dz++)
                     for (int y = 0; y < WORLD_H; y++) {
-                        const uint8_t b = world_get(&w, x + dx, y, z + dz);
+                        const Block b = world_get(&w, x + dx, y, z + dz);
                         if (!world_loaded(&w, x + dx, z + dz))
                             break;
                         seen[b]++;
@@ -6401,7 +6431,7 @@ static void test_rich_land(void)
             for (int dx = -70; dx <= 70; dx++)
                 for (int dz = -70; dz <= 70; dz++)
                     for (int y = 0; y < WORLD_H; y++) {
-                        const uint8_t b = world_get(&w, w.spawn_x + dx, y, w.spawn_z + dz);
+                        const Block b = world_get(&w, w.spawn_x + dx, y, w.spawn_z + dz);
                         new_ones += b == B_LAVA || b == B_SPARK_ORE || b == B_GOLD_ORE || b == B_PUMPKIN || shape_plant(b);
                     }
             CHECK(!new_ones, "the wide land has nothing of it (%d)", new_ones);
@@ -6467,7 +6497,7 @@ static void test_ember(void)
           "a piece of its frame broken, a portal is gone (%d %d)", world_get(w, sx - 1, 41, sz + 3), world_get(w, sx, 40, sz + 3));
     /* the land: every kind of ground, lava to its level and no further, the same made twice */
     world_to_realm(w, REALM_EMBER);
-    static long seen[256];
+    static long seen[S_END];
     int forts = 0, high_lava = 0, holes = 0;
     for (int part = 0; part < 6; part++) {
         const int x = part * 300 - 700, z = part * 170 - 400;
@@ -6535,7 +6565,7 @@ static void test_ember(void)
         CHECK(chests == 3 && bricks > 1200 && !shut, "a fortress: %d chests, %d bricks, %d places shut", chests, bricks, shut);
         Slot in[CHEST_SLOTS];
         int things = 0;
-        CHECK(worldgen_loot(w->seed, REALM_EMBER, fx + 4, fz + 4) == LOOT_EMBER, "with the ember world's things");
+        CHECK(worldgen_loot(w->seed, REALM_EMBER, fx + 4, FORT_FLOOR + 1, fz + 4) == LOOT_EMBER, "with the ember world's things");
         chest_loot(w->seed, LOOT_EMBER, fx + 4, FORT_FLOOR + 1, fz + 4, in);
         for (int i = 0; i < CHEST_SLOTS; i++)
             things += in[i].count;
@@ -6707,10 +6737,10 @@ static void test_new_beasts(void)
         worldgen_at(w, w->seed, x, zz);
         player_place(&g.player, w, FIX(x), FIX(world_ground(w, x, zz) + 1), FIX(zz));
         animals_reset(z, 5 + (uint32_t)part);
-        if (part >= 4)                          /* down in the rock */
-            for (int y = 10; y < 30; y++)
-                if (world_get(w, x, y, zz) == B_AIR && world_underground(w, x, y + 1, zz))
-                    g.player.y = FIX(y);
+        for (int k = 0, found = 0; part >= 4 && k < 1600 && !found; k++)       /* down in the rock */
+            for (int y = 10; y < 30 && !found; y++)
+                if (world_get(w, x + k % 40, y, zz + k / 40) == B_AIR && world_underground(w, x + k % 40, y + 1, zz + k / 40))
+                    g.player.x = FIX(x + k % 40), g.player.y = FIX(y), g.player.z = FIX(zz + k / 40), found = 1;
         int most[A_KINDS] = {0};
         for (int f = 0; f < 6000; f++) {
             animals_update(z, w, g.player.x, g.player.y, g.player.z, (f / 200 * DEG(77)) & ANGLE_MASK, 50);
@@ -6830,13 +6860,13 @@ static void test_exploring(void)
     g.hunt = (Hunt){.on = 1, .y = 28, .x = -300, .z = 411, .found = 2};
     const long len = save_write(&g, buf);
     SaveInfo info;
-    CHECK(len == save_size(&g) && save_check(buf, len, &info) == 0 && info.version == 8 && info.boats == 2 && info.seen == 3, "saved");
+    CHECK(len == save_size(&g) && save_check(buf, len, &info) == 0 && info.version == 9 && info.boats == 2 && info.seen == 3, "saved");
     CHECK(game_load(&b, buf, len) == 0 && boats_count(&b.boats) == 2 && b.boats.b[0].x == FIX(12) + 5 && b.boats.b[0].yaw == DEG(200) &&
           b.boats.b[1].realm == REALM_HOLLOW && b.hunt.on && b.hunt.x == -300 && b.hunt.z == 411 && b.hunt.y == 28 && b.hunt.found == 2 &&
           b.explored.n == 3 && !memcmp(b.explored.t, g.explored.t, 3 * sizeof(MapTile)), "and loaded");
     CHECK(save_write(&b, again) == len && !memcmp(buf, again, (size_t)len), "saved again it is the same");
-    /* a version 7 save: the same without the last parts */
-    const long old = len - (4 + 2 * 16) - (4 + 3 * 132) - 16;
+    /* a version 7 save: a version 8 one without the last parts */
+    const long old = as_8(buf, len) - (4 + 2 * 16) - (4 + 3 * 132) - 16;
     memcpy(again, buf, (size_t)old);
     again[13] = '7', again[16] = (uint8_t)old, again[17] = (uint8_t)(old >> 8), again[18] = (uint8_t)(old >> 16), again[19] = 0;
     uint32_t h = 2166136261u;
@@ -7167,7 +7197,7 @@ static void test_fishing(void)
     CHECK(g.fishing.state != FISH_FLIES, "straight up it comes down again");
     fish_reset(&g.fishing);
     /* what there is to catch */
-    int n[256] = {0}, bad = 0;
+    int n[S_END] = {0}, bad = 0;
     for (uint32_t r = 0; r < 100000; r++) {
         int many, wear;
         const int item = fish_catch(r * 2654435761u, &many, &wear);
@@ -7278,11 +7308,345 @@ static void test_hunt(void)
     CHECK(maps_in > 240 && maps_in < 320, "%d of 400 wrecks have a treasure map", maps_in);
 }
 
+/* ---- the Deeps (2.5): under the surface, sharing its lowest layers ---- */
+
+/* somewhere in a cave with room for you at y0 .. y1 of the realm in use: 1, and it is there */
+static int cave_spot(const World *w, int x0, int z0, int y0, int y1, int *px, int *py, int *pz)
+{
+    for (int k = 0; k < 96 * 96; k++) {
+        const int x = x0 + k % 96 - 48, z = z0 + k / 96 - 48;
+        for (int y = y0; y <= y1; y++)
+            if (world_loaded(w, x, z) && world_get(w, x, y, z) == B_AIR && world_get(w, x, y + 1, z) == B_AIR && world_get(w, x, y + 2, z) == B_AIR &&
+                block_solid(world_get(w, x, y - 1, z)) && world_underground(w, x, y + 2, z)) {
+                *px = x, *py = y, *pz = z;
+                return 1;
+            }
+    }
+    return 0;
+}
+
+static void test_deeps(void)
+{
+    static Block low[WORLD_XZ * WORLD_XZ * DEEP_BOTH];
+    static uint8_t buf[600000];
+    static Game g, b;
+    static uint16_t one[SCREEN_W * SCREEN_H], two[SCREEN_W * SCREEN_H];
+    World *const w = &g.world;
+    const Input none = {0};
+    /* in every kind of land the layers both have are the same, block for block */
+    for (int land = LAND_FIRST; land < LAND_KINDS; land++) {
+        CHECK(game_init(&g, 4242u + (uint32_t)land, MODE_CREATIVE) == 0, "a world");
+        worldgen_set_land(land);
+        for (int part = 0; part < 2; part++) {
+            const int x = part * 9000 - 300, z = 100 - part * 5000, x0 = (chunk_of(x) - 4) * CHUNK, z0 = (chunk_of(z) - 4) * CHUNK;
+            int differ = 0, open = 0, deep_open = 0, lava = 0, water = 0, runs = 0, holes = 0;
+            world_to_realm(w, REALM_SURFACE), world_forget_window(w);
+            world_stream(w, x, z, SLOTS * SLOTS);
+            for (int i = 0; i < 128; i++)
+                for (int k = 0; k < 128; k++)
+                    for (int y = 0; y < DEEP_BOTH; y++)
+                        low[(i * 128 + k) * DEEP_BOTH + y] = world_get(w, x0 + i, y, z0 + k);
+            world_to_realm(w, REALM_DEEPS), world_forget_window(w);
+            world_stream(w, x, z, SLOTS * SLOTS);
+            for (int i = 0; i < 128; i++)
+                for (int k = 0; k < 128; k++) {
+                    for (int y = 0; y < DEEP_BOTH; y++) {
+                        const Block at = world_get(w, x0 + i, y + DEEP_UP, z0 + k);
+                        differ += at != low[(i * 128 + k) * DEEP_BOTH + y];
+                        open += at == B_AIR;
+                    }
+                    for (int y = 0; y < DEEP_UP; y++) {
+                        const Block at = world_get(w, x0 + i, y, z0 + k);
+                        deep_open += !block_solid(at), lava += at == B_LAVA, water += at == B_WATER;
+                        /* water stands: rock or water beside it and under it */
+                        if (at == B_WATER && i && k && i < 127 && k < 127)
+                            runs += !(world_get(w, x0 + i + 1, y, z0 + k) != B_AIR && world_get(w, x0 + i - 1, y, z0 + k) != B_AIR &&
+                                      world_get(w, x0 + i, y, z0 + k + 1) != B_AIR && world_get(w, x0 + i, y, z0 + k - 1) != B_AIR &&
+                                      world_get(w, x0 + i, y - 1, z0 + k) != B_AIR);
+                    }
+                    holes += !block_solid(world_get(w, x0 + i, 0, z0 + k));
+                }
+            printf("  land %d: open %d%% of the shared layers, %d%% of the Deeps (%d lava, %d water)\n", land, open * 100 / (128 * 128 * DEEP_BOTH),
+                   deep_open * 100 / (128 * 128 * DEEP_UP), lava, water);
+            CHECK(!runs && !holes, "land %d: lakes run nowhere (%d do), and there is a floor (%d holes)", land, runs, holes);
+            CHECK(!differ, "land %d: the shared layers are the same (%d blocks differ)", land, differ);
+            CHECK(deep_open > 128 * 128 * DEEP_UP / 12 && deep_open < 128 * 128 * DEEP_UP * 2 / 5 && lava > 200, "caves in it");
+        }
+        world_to_realm(w, REALM_SURFACE);
+        game_free(&g);
+    }
+    /* down and up again: a world with a cave that runs through */
+    CHECK(game_init(&g, 777, MODE_CREATIVE) == 0, "a world to go down in");
+    int x = 0, y = 0, z = 0;
+    CHECK(cave_spot(w, FLOOR(g.player.x), FLOOR(g.player.z), 5, 9, &x, &y, &z), "a cave low down");
+    world_stream(w, x, z, SLOTS * SLOTS);
+    world_edit(w, x + 1, y, z, B_CHEST), world_edit(w, x + 1, y, z + 1, B_LANTERN), world_edit(w, x, y - 1, z, B_BRICKS);
+    CHECK(chests_add(&g.chests, REALM_SURFACE, x + 1, y, z) == 0, "with a chest");
+    g.chests.all[0].s[3] = (Slot){.item = I_GOLD, .count = 7};
+    drops_item(&g.drops, I_IRON, 3, FIX(x) + FIX_ONE / 2, FIX(y) + FIX_ONE / 4, FIX(z) + FIX_ONE / 2);
+    boats_put(&g.boats, REALM_SURFACE, FIX(x) + FIX_ONE / 2, FIX(y), FIX(z + 1), 0);
+    player_place(&g.player, w, FIX(x) + FIX_ONE / 2, FIX(y), FIX(z) + FIX_ONE / 2);
+    g.player.yaw = DEG(40);
+    for (int k = 0; k < 40; k++)
+        g.foes.spawn_ms = g.animals.spawn_ms = -100000, game_update(&g, &none, 33);
+    CHECK(w->realm == REALM_SURFACE && FLOOR(g.player.y) == y, "still on the surface's side");
+    /* the picture from there and from the same place in the Deeps */
+    const uint16_t dark = RGB(22, 20, 28);
+    const int looks[6][2] = {{0, 0}, {60, 20}, {130, -30}, {200, 5}, {260, 40}, {320, -15}};
+    for (int scale = 1; scale <= 2; scale++) {
+        int differ[2] = {0, 0};
+        for (int k = 0; k < 6; k++) {
+            g.player.yaw = DEG(looks[k][0]), g.player.pitch = DEG(looks[k][1]);
+            g.target.hit = 0;           /* (game_update looks for it again) */
+            game_draw(&g, one, scale), game_draw(&g, one, scale);
+            game_cross(&g, REALM_DEEPS);
+            game_draw(&g, two, scale), game_draw(&g, two, scale);
+            for (int i = 0; i < SCREEN_W * 200; i++)
+                differ[one[i] == dark || two[i] == dark] += one[i] != two[i];
+            game_cross(&g, REALM_SURFACE);
+        }
+        printf("  crossing at scale %d: %d pixels differ, and %d where one of the two sees past its end\n", scale, differ[0], differ[1]);
+        CHECK(differ[0] < 64 /* (what hangs down from past the end) */, "you don't see it (%d pixels differ)", differ[0]);
+    }
+    CHECK(w->realm == REALM_SURFACE && FLOOR(g.player.y) == y && world_get(w, x + 1, y, z) == B_CHEST, "there and back");
+    /* walking down: into a shaft */
+    for (int k = 1; k < 9; k++)
+        for (int q = y - 1; q >= 0; q--)
+            world_edit(w, x, q, z, B_AIR);
+    int crossed = 0, steps = 0;
+    fix speed = 0;
+    g.player.flying = 0;
+    for (; steps < 200 && !crossed; steps++) {
+        const fix vy = g.player.vy;
+        g.foes.spawn_ms = g.animals.spawn_ms = -100000, game_update(&g, &none, 33);
+        crossed = w->realm == REALM_DEEPS, speed = vy;
+    }
+    CHECK(crossed && g.player.y > FIX(DEEP_UP - 6) && g.player.y < FIX(DEEP_UP + 6) && speed < 0 && g.player.vy < speed, "fell into the Deeps in %d steps, at %d, without a stop", steps,
+          FLOOR(g.player.y));
+    CHECK(world_get(w, x + 1, y + DEEP_UP, z) == B_CHEST && world_get(w, x + 1, y + DEEP_UP, z + 1) == B_LANTERN && world_get(w, x, DEEP_UP, z) == B_AIR,
+          "what you changed is changed here too");
+    CHECK(chests_find(&g.chests, REALM_DEEPS, x + 1, y + DEEP_UP, z) == 0, "it is the same chest");
+    int drops_here = 0, boats_here = 0;
+    for (int i = 0; i < DROPS_MAX; i++)
+        drops_here += g.drops.d[i].alive && g.drops.d[i].realm == REALM_DEEPS;
+    for (int i = 0; i < BOATS_MAX; i++)
+        boats_here += g.boats.b[i].alive && g.boats.b[i].realm == REALM_DEEPS;
+    CHECK(drops_here + (int)inv_count(g.inv, I_IRON) > 0 && boats_here == 1, "what lay about came along (%d, %d)", drops_here, boats_here);
+    CHECK(lamps_at(&g.lamps, w, x + 1, y + DEEP_UP + 1, z + 1) > 10, "the lantern shines here (%d)", lamps_at(&g.lamps, w, x + 1, y + DEEP_UP + 1, z + 1));
+    /* saved there and loaded: the same */
+    world_edit(w, x + 2, 10, z, B_GLASS), world_edit(w, x + 2, DEEP_UP + 3, z, B_GLASS);
+    const long len = save_write(&g, buf);
+    CHECK(len == save_size(&g) && len < (long)sizeof buf && game_load(&b, buf, len) == 0, "saved in the Deeps");
+    CHECK(b.world.realm == REALM_DEEPS && b.player.y == g.player.y && world_get(&b.world, x + 2, 10, z) == B_GLASS && world_get(&b.world, x + 1, y + DEEP_UP, z) == B_CHEST,
+          "and loaded there");
+    CHECK(save_write(&b, buf) == len, "to the same length");
+    game_cross(&b, REALM_SURFACE);
+    CHECK(world_get(&b.world, x + 2, 3, z) == B_GLASS && world_get(&b.world, x + 1, y, z) == B_CHEST, "the surface has the changes of the shared layers");
+    game_free(&b);
+    /* up again, flying */
+    g.player.flying = 1;
+    Input up = {0};
+    up.jump = 1;
+    player_place(&g.player, w, FIX(x) + FIX_ONE / 2, FIX(DEEP_UP + 4), FIX(z) + FIX_ONE / 2);
+    for (int q = DEEP_UP; q < WORLD_H; q++)
+        world_edit(w, x, q, z, B_AIR);
+    g.player.flying = 1;
+    for (steps = 0; steps < 200 && w->realm == REALM_DEEPS; steps++)
+        g.foes.spawn_ms = g.animals.spawn_ms = -100000, game_update(&g, &up, 33);
+    CHECK(w->realm == REALM_SURFACE && g.player.y >= FIX(12) && g.player.y < FIX(14), "and up again in %d steps", steps);
+    /* an older world: what it changed low down is changed in the Deeps too */
+    {
+        World *const o = &b.world;
+        CHECK(game_init(&b, 99, MODE_CREATIVE) == 0, "another");
+        world_remember(o, 5, 7, 9, B_GLASS), world_remember(o, 5, 20, 9, B_GLASS);
+        CHECK(world_twin_edits(o) == 0 && o->realm == REALM_SURFACE, "its changes");
+        world_to_realm(o, REALM_DEEPS);
+        CHECK(world_edited(o, 5, 7 + DEEP_UP, 9) && !world_edited(o, 5, 20, 9) && o->n_edits == 1 && o->edits[0].n == 1, "the low one is in the Deeps");
+        world_to_realm(o, REALM_SURFACE);
+        game_free(&b);
+    }
+    game_free(&g);
+}
+
+/* 2.5: the caves' blocks, and what wakes there */
+static void cave_box(Game *g, int cx, int cz)       /* a dark room of slate, 25 x 8 x 25 */
+{
+    World *const w = &g->world;
+    for (int x = -13; x <= 13; x++)
+        for (int z = -13; z <= 13; z++)
+            for (int y = 19; y < WORLD_H; y++)
+                world_edit(w, cx + x, y, cz + z, y > 28 && y < 33 ? B_SLATE : y > 19 && y < 28 && abs(x) < 13 && abs(z) < 13 ? B_AIR : y < 29 ? B_SLATE : B_AIR);
+}
+
+static void test_lairs(void)
+{
+    static Game g;
+    World *const w = &g.world;
+    const Input none = {0};
+    CHECK(game_init(&g, 777, MODE_SURVIVAL) == 0, "a world");
+    const int cx = FLOOR(g.player.x), cz = FLOOR(g.player.z);
+    cave_box(&g, cx, cz);
+#define STAND(X, Y, Z) player_place(&g.player, w, FIX(X) + FIX_ONE / 2, FIX(Y), FIX(Z) + FIX_ONE / 2)
+#define STEP(IN) (g.foes.spawn_ms = g.animals.spawn_ms = -100000, g.food = 18, game_update(&g, (IN), 33))
+    /* vines: up them with the jump key, slowly down */
+    for (int y = 20; y < 28; y++)
+        world_edit(w, cx, y, cz, S_VINE + (y & 1));
+    STAND(cx, 20, cz);
+    Input up = {0};
+    up.jump = 1;
+    for (int k = 0; k < 60; k++)
+        STEP(&up);
+    CHECK(g.player.y > FIX(23), "up a vine (to %d)", FLOOR(g.player.y));
+    g.player.landed = 0, g.health = 20;
+    for (int k = 0; k < 150; k++)
+        STEP(&none);
+    CHECK(FLOOR(g.player.y) == 20 && g.health == 20, "and down, unhurt (%d, health %d)", FLOOR(g.player.y), g.health);
+    for (int y = 20; y < 28; y++)
+        world_edit(w, cx, y, cz, B_AIR);
+    /* a cobweb slows, and breaks a fall */
+    fix far[2];
+    for (int web = 0; web < 2; web++) {
+        for (int k = 0; k < 4; k++)
+            for (int y = 20; y < 22; y++)
+                world_edit(w, cx, y, cz + k, web ? S_WEB : B_AIR);
+        STAND(cx, 20, cz), g.player.yaw = 0;
+        Input on = {0};
+        on.move_z = 1;
+        for (int k = 0; k < 15; k++)
+            STEP(&on);
+        far[web] = g.player.z - FIX(cz) - FIX_ONE / 2;
+    }
+    CHECK(far[1] > 0 && far[1] < far[0] / 2, "webs hold you (%d of %d)", (int)(far[1] >> 8), (int)(far[0] >> 8));
+    g.health = 20, STAND(cx, 26, cz);
+    for (int k = 0; k < 200; k++)
+        STEP(&none);
+    CHECK(g.health == 20 && FLOOR(g.player.y) == 20, "a fall into them does no harm (%d)", g.health);
+    for (int k = 0; k < 4; k++)
+        for (int y = 20; y < 22; y++)
+            world_edit(w, cx, y, cz + k, B_AIR);
+    /* a spike hurts more than the ground */
+    int lost[2];
+    for (int spike = 0; spike < 2; spike++) {
+        world_edit(w, cx, 20, cz, spike ? S_DRIP + DRIP_TIP : B_AIR);
+        g.health = 20, g.safe_ms = 0, STAND(cx, 25 + spike, cz), g.player.landed = 0;
+        for (int k = 0; k < 80 && g.health == 20; k++)
+            STEP(&none);
+        lost[spike] = 20 - g.health;
+    }
+    CHECK(lost[1] >= lost[0] + 4, "onto dripstone: %d, onto the ground: %d", lost[1], lost[0]);
+    world_edit(w, cx, 20, cz, B_AIR), g.health = 20;
+    /* a cage: they come, not with torches round it, and not when it is gone */
+    for (int lit = 0; lit < 3; lit++) {
+        foes_reset(&g.foes, 5), caves_reset(&g.caves);
+        world_edit(w, cx + 5, 20, cz + 5, lit == 2 ? B_AIR : B_CAGE);
+        world_edit(w, cx + 5, 21, cz + 5, lit == 1 ? S_TORCH : B_AIR);
+        STAND(cx - 8, 20, cz - 8);
+        int most = 0, kind = -1;
+        for (int k = 0; k < 400; k++) {
+            g.health = 20, g.knocked_out = 0, STEP(&none);
+            const int n = foes_count(&g.foes);
+            most = n > most ? n : most;
+            for (int i = 0; i < FOES_MAX && kind < 0; i++)
+                kind = g.foes.f[i].alive ? g.foes.f[i].kind : -1;
+        }
+        CHECK(lit ? !most : most > 0 && most <= FOES_MOST && kind == caves_kind(w, cx + 5, 20, cz + 5), "%s: %d came", lit == 2 ? "no cage" : lit ? "a lit cage" : "a cage", most);
+    }
+    world_edit(w, cx + 5, 21, cz + 5, B_AIR);
+    /* a horn: quiet while you sneak, three cries when you don't, then it comes */
+    foes_reset(&g.foes, 5), caves_reset(&g.caves);
+    world_edit(w, cx, 20, cz + 4, B_MURK_HORN);
+    Input walks = {0};
+    for (int k = 0; k < 500; k++) {
+        walks.sneak = 1, walks.move_x = k / 20 & 1 ? 1 : -1;
+        if (k == 0)
+            STAND(cx, 20, cz);
+        STEP(&walks);
+    }
+    CHECK(!g.caves.cries && !foes_count(&g.foes), "sneaking past it: %d cries", g.caves.cries);
+    int cries = 0, woke = 0;
+    walks.sneak = 0;
+    for (int k = 0; k < 1200 && !woke; k++) {
+        walks.move_x = k / 20 & 1 ? 1 : -1;
+        const int was = g.caves.cries;
+        g.health = 20, STEP(&walks);
+        cries += g.caves.cries > was;
+        for (int i = 0; i < FOES_MAX; i++)
+            woke |= g.foes.f[i].alive && g.foes.f[i].kind == F_STONEGRIM && g.foes.f[i].cross && g.foes.f[i].hp == foe_health(&g.foes.f[i]);
+    }
+    CHECK(cries == HORN_CRIES - 1 && woke, "walking: %d cries, then it comes (%d)", cries, woke);
+    /* it goes by what it hears */
+    Foe *f = &g.foes.f[0];
+    world_edit(w, cx, 20, cz + 4, B_AIR), foes_reset(&g.foes, 5), caves_reset(&g.caves);
+    foes_put(&g.foes, F_STONEGRIM, FIX(cx + 10), FIX(20), FIX(cz + 10), 0), foes_wake(&g.foes, 0);
+    STAND(cx - 6, 20, cz - 6);
+    int heard = 0;
+    for (int k = 0; k < 60; k++)
+        STEP(&none), heard += k > 20 && f->seen;
+    CHECK(!heard, "it doesn't hear you stand");
+    walks.sneak = 0;
+    for (int k = 0; k < 30; k++)
+        walks.move_x = k / 8 & 1 ? 1 : -1, STEP(&walks), heard += f->seen;
+    CHECK(heard, "but it hears you walk");
+    for (int k = 0; k < 1600 && f->alive; k++)
+        STAND(cx - 11, 20, cz - 11), STEP(&none);
+    CHECK(!f->alive, "and goes when all is quiet");
+#undef STAND
+#undef STEP
+    game_free(&g);
+
+    /* what new worlds have down there */
+    CHECK(game_init(&g, 4242, MODE_CREATIVE) == 0, "a world");
+    const int X = FLOOR(g.player.x), Z = FLOOR(g.player.z);
+    int kinds[4] = {0}, place[LOOTS] = {0}, px[LOOTS] = {0}, pz[LOOTS] = {0};
+    for (int i = -40; i < 40; i++)
+        for (int k = -40; k < 40; k++)
+            kinds[worldgen_under(w->seed, X + i * 24, Z + k * 24)]++;
+    printf("  caves of 6400: plain %d, lush %d, dripstone %d, dark %d\n", kinds[0], kinds[1], kinds[2], kinds[3]);
+    CHECK(kinds[0] > 2600 && kinds[1] > 300 && kinds[2] > 300 && kinds[3] > 300, "all kinds of caves, the plain ones most");
+    for (int x = X - 600; x < X + 600; x += 5)
+        for (int z = Z - 600; z < Z + 600; z += 5)
+            for (int wy = -42; wy < 0; wy += 4) {
+                const int l = worldgen_under_place(w->seed, x, wy, z);
+                if (l != LOOT_WILD && (!place[l] || abs(x - X) + abs(z - Z) < abs(px[l] - X) + abs(pz[l] - Z)))
+                    px[l] = x, pz[l] = z;
+                place[l]++;
+            }
+    CHECK(place[LOOT_MINE] && place[LOOT_ROOM] && place[LOOT_CITY], "mines, rooms, a city (%d, %d, %d)", place[LOOT_MINE], place[LOOT_ROOM], place[LOOT_CITY]);
+    world_to_realm(w, REALM_DEEPS);
+    for (int l = LOOT_MINE; l <= LOOT_CITY; l++) {
+        world_forget_window(w), world_stream(w, px[l], pz[l], SLOTS * SLOTS);
+        int chests = 0, cages = 0, built = 0, rails = 0, hung = 0, horns = 0;
+        for (int x = px[l] - 60; x < px[l] + 60; x++)
+            for (int z = pz[l] - 60; z < pz[l] + 60; z++)
+                for (int y = 1; y < DEEP_UP; y++) {
+                    const Block b = world_get(w, x, y, z);
+                    if (b == B_AIR || b == B_SLATE || worldgen_under_place(w->seed, x, y - DEEP_UP, z) != l)
+                        continue;
+                    chests += b == B_CHEST, cages += b == B_CAGE, rails += shape_rail(b), horns += b == B_MURK_HORN;
+                    built += b == B_COBBLE || b == B_MOSSY_BRICKS || b == B_SLATE_BRICKS || b == B_SLATE_TILES || b == B_PLANKS;
+                    hung += (b == B_CHEST || shape_rail(b)) && !block_solid(world_get(w, x, y - 1, z));
+                }
+        printf("  %s: %d chests, %d cages, %d built, %d rails, %d horns\n", l == LOOT_MINE ? "mine" : l == LOOT_ROOM ? "room" : "city", chests, cages, built, rails, horns);
+        CHECK(built > 40 && !hung && (l == LOOT_MINE ? rails > 20 : l == LOOT_ROOM ? cages == 1 && chests > 0 : chests > 1 && horns > 1), "it is all there (%d hang)", hung);
+        Slot in[CHEST_SLOTS];
+        int full = 0, runes = 0;
+        for (int k = 0; k < 60; k++) {
+            chest_loot(w->seed, l, k * 7, 5, k * 13, in);
+            for (int i = 0; i < CHEST_SLOTS; i++)
+                full += in[i].count > 0, runes += in[i].count && in[i].enchant;
+        }
+        CHECK(full > 60 * 2 && (l == LOOT_MINE) == !runes, "with things in its chests (%d, %d with runes)", full, runes);
+    }
+    /* glow squid and newts in the lakes there */
+    world_to_realm(w, REALM_SURFACE);
+    game_free(&g);
+}
+
 static void (*const GROUPS[])(void) = {group_shared, group_places, test_animals, test_far,
                                        test_standing_still, test_save, test_motion, test_outside,
                                        test_sharp_table, test_chests, test_villages, test_dusk, test_foes, test_foes_come,
                                        test_foes_a, test_foes_b, test_kept_animals, test_survival_more,
-                                       test_weather, test_bow_and_runes, test_steps_and_flying, test_sparks, test_texture_pack, test_pack_creatures, test_rich_land, test_lush_land, test_shaped_blocks, test_ember, test_foes_c, test_new_beasts, test_trading, test_light, test_lamps, test_exploring, test_boats, test_map, test_fishing, test_hunt};
+                                       test_weather, test_bow_and_runes, test_steps_and_flying, test_sparks, test_texture_pack, test_pack_creatures, test_rich_land, test_lush_land, test_shaped_blocks, test_ember, test_foes_c, test_new_beasts, test_trading, test_light, test_lamps, test_exploring, test_boats, test_map, test_fishing, test_hunt, test_deeps, test_lairs};
 #define NGROUPS ((int)(sizeof GROUPS / sizeof *GROUPS))
 
 /* test_engine: everything; test_engine <n>: group n alone ("groups": how many there are) */
@@ -7292,6 +7656,7 @@ int main(int argc, char **argv)
         printf("%d\n", NGROUPS);
         return 0;
     }
+    setvbuf(stdout, 0, _IOLBF, 1 << 12);          /* (what it said stays, should it crash) */
     const int only = argc > 1 ? atoi(argv[1]) : -1;
     if (world_alloc(&shared.world)) {
         printf("no memory\n");

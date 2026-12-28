@@ -19,27 +19,27 @@ void spark_poke(Spark *s, int x, int y, int z)
 }
 
 /* A whole block that takes a spark in and hands it on to what touches it. */
-static int conducts(uint8_t b)
+static int conducts(Block b)
 {
     return block_solid(b) && !block_shaped(b) && b != B_GLASS && b != B_SPARK_BLOCK && b != B_KEG;
 }
 
 /* The side a lever, button or torch is fixed to (0 .. 3, or DOWN), -1 for anything else. */
-static int fixed_to(uint8_t b)
+static int fixed_to(Block b)
 {
     const int at = shape_lever(b) ? (b - S_LEVER) % 5 : shape_spark_torch(b) ? (b - S_SPARK_TORCH) % 5 : shape_button(b) ? 1 + ((b - S_BUTTON) & 3) : -1;
     return at < 0 ? -1 : at ? at - 1 : DOWN;
 }
 
-static int switch_on(uint8_t b)
+static int switch_on(Block b)
 {
     return (shape_lever(b) && b - S_LEVER >= 5) || (shape_button(b) && (b - S_BUTTON) & 4) || b == S_PLATE + 1;
 }
-static int torch_on(uint8_t b) { return shape_spark_torch(b) && b - S_SPARK_TORCH < 5; }
-static int repeater_on(uint8_t b) { return shape_repeater(b) && b - S_REPEATER >= 4; }
+static int torch_on(Block b) { return shape_spark_torch(b) && b - S_SPARK_TORCH < 5; }
+static int repeater_on(Block b) { return shape_repeater(b) && b - S_REPEATER >= 4; }
 
 /* Does b give a spark to its neighbour on side d by itself? */
-static int gives(uint8_t b, int d)
+static int gives(Block b, int d)
 {
     return b == B_SPARK_BLOCK || switch_on(b) || (torch_on(b) && fixed_to(b) != d) || (repeater_on(b) && ((b - S_REPEATER) & 3) == d);
 }
@@ -57,7 +57,7 @@ static int held(const World *w, int x, int y, int z, int strong)
 {
     for (int d = 0; d < 6; d++) {
         const int nx = x + SIX[d][0], ny = y + SIX[d][1], nz = z + SIX[d][2];
-        const uint8_t b = world_get(w, nx, ny, nz);
+        const Block b = world_get(w, nx, ny, nz);
         if (!block_shaped(b))
             continue;
         const int back = d ^ 1;                         /* from it to us */
@@ -74,7 +74,7 @@ static int held(const World *w, int x, int y, int z, int strong)
 static int over_side(const World *w, int x, int y, int z, int d)
 {
     const int nx = x + SIX[d][0], ny = y + SIX[d][1], nz = z + SIX[d][2];
-    const uint8_t b = world_get(w, nx, ny, nz);
+    const Block b = world_get(w, nx, ny, nz);
     if (gives(b, d ^ 1))
         return 1;
     if (b == S_WIRE + 1)
@@ -84,7 +84,7 @@ static int over_side(const World *w, int x, int y, int z, int d)
 
 int spark_at(const World *w, int x, int y, int z)
 {
-    const uint8_t b = world_get(w, x, y, z);
+    const Block b = world_get(w, x, y, z);
     for (int d = 0; d < 6; d++)
         if (!(shape_piston(b) && d == piston_way(b)) && over_side(w, x, y, z, d))
             return 1;
@@ -92,7 +92,7 @@ int spark_at(const World *w, int x, int y, int z)
 }
 
 /* ---- the parts near you, and a way to find a wire among them ------------------------------- */
-typedef struct { int32_t x, z; uint8_t y, b, level; } Part;
+typedef struct { int32_t x, z; Block b; uint8_t y, level; } Part;
 static Part part[SPARK_PARTS];
 static int parts;
 #define HASH 1024
@@ -120,7 +120,7 @@ static void collect(const World *w, int px, int pz)
             if (!s->n || !world_loaded(w, cx * CHUNK, cz * CHUNK))
                 continue;
             for (int i = 0; i < s->n && parts < SPARK_PARTS; i++) {
-                const uint8_t b = s->id[i];
+                const Block b = s->id[i];
                 if (!IN_RANGE(b, S_WIRE, S_HEAD - S_WIRE))
                     continue;
                 Part *p = &part[parts];
@@ -145,7 +145,7 @@ static int wires(World *w)
             continue;
         for (int d = 0; d < 6 && !p->level; d++) {
             const int nx = p->x + SIX[d][0], ny = p->y + SIX[d][1], nz = p->z + SIX[d][2];
-            const uint8_t b = world_get(w, nx, ny, nz);
+            const Block b = world_get(w, nx, ny, nz);
             if (gives(b, d ^ 1) || (conducts(b) && held(w, nx, ny, nz, 1)))
                 p->level = SPARK_REACH, queue[n++] = (int16_t)i;
         }
@@ -167,7 +167,7 @@ static int wires(World *w)
     }
     for (int i = 0; i < parts; i++) {
         Part *p = &part[i];
-        const uint8_t be = (uint8_t)(S_WIRE + (p->level > 0));
+        const Block be = (Block)(S_WIRE + (p->level > 0));
         if (shape_wire(p->b) && p->b != be)
             world_edit(w, p->x, p->y, p->z, p->b = be), changed++;
     }
@@ -176,7 +176,7 @@ static int wires(World *w)
 
 /* ---- pistons ------------------------------------------------------------------------------- */
 enum { FREE, BREAKS, MOVES, STOPS };
-static int in_the_way(uint8_t b)
+static int in_the_way(Block b)
 {
     if (!block_firm(b))
         return FREE;
@@ -198,7 +198,7 @@ static void note_moved(Spark *s, int x, int y, int z)
     spark_poke(s, x, y, z);
 }
 
-static int piston(Spark *s, World *w, int x, int y, int z, uint8_t b, int on)
+static int piston(Spark *s, World *w, int x, int y, int z, Block b, int on)
 {
     const int way = piston_way(b), d = way == DIR_UP ? UP : way;
     const int dx = SIX[d][0], dy = SIX[d][1], dz = SIX[d][2];
@@ -206,8 +206,8 @@ static int piston(Spark *s, World *w, int x, int y, int z, uint8_t b, int on)
     if (on == piston_out(b) || !world_loaded(w, hx, hz) || hy >= WORLD_H)
         return 0;
     if (!on) {                                          /* back in, a sticky one with what it holds */
-        world_edit(w, x, y, z, (uint8_t)(b - 5));
-        const uint8_t next = world_get(w, hx + dx, hy + dy, hz + dz);
+        world_edit(w, x, y, z, (Block)(b - 5));
+        const Block next = world_get(w, hx + dx, hy + dy, hz + dz);
         const int pull = piston_sticky(b) && hy + dy < WORLD_H && world_loaded(w, hx + dx, hz + dz) && in_the_way(next) == MOVES;
         world_edit(w, hx, hy, hz, pull ? next : B_AIR);
         if (pull)
@@ -215,7 +215,7 @@ static int piston(Spark *s, World *w, int x, int y, int z, uint8_t b, int on)
         note_moved(s, hx, hy, hz);
         return 2;
     }
-    uint8_t row[SPARK_PUSHES + 1];
+    Block row[SPARK_PUSHES + 1];
     int n = 0;
     for (;; n++) {
         const int cx = hx + n * dx, cy = hy + n * dy, cz = hz + n * dz;
@@ -237,8 +237,8 @@ static int piston(Spark *s, World *w, int x, int y, int z, uint8_t b, int on)
         world_edit(w, hx + k * dx, hy + k * dy, hz + k * dz, row[k - 1]);
         note_moved(s, hx + k * dx, hy + k * dy, hz + k * dz);
     }
-    world_edit(w, hx, hy, hz, (uint8_t)(S_HEAD + way));
-    world_edit(w, x, y, z, (uint8_t)(b + 5));
+    world_edit(w, hx, hy, hz, (Block)(S_HEAD + way));
+    world_edit(w, x, y, z, (Block)(b + 5));
     note_moved(s, hx, hy, hz);
     if (s->out.n_push < 4) {
         s->out.push[s->out.n_push].from = (SparkCell){hx, hy, hz};
@@ -248,11 +248,11 @@ static int piston(Spark *s, World *w, int x, int y, int z, uint8_t b, int on)
 }
 
 /* A door moves only as its spark comes or goes, so that you can still use it by hand. */
-static int door(Spark *s, World *w, int x, int y, int z, uint8_t b)
+static int door(Spark *s, World *w, int x, int y, int z, Block b)
 {
     if ((b - S_DOOR) & 4)
         b = world_get(w, x, --y, z);
-    const uint8_t top = world_get(w, x, y + 1, z);
+    const Block top = world_get(w, x, y + 1, z);
     if (!shape_door(b) || !shape_door(top))
         return 0;
     const uint8_t on = (uint8_t)(spark_at(w, x, y, z) || spark_at(w, x, y + 1, z));
@@ -278,7 +278,7 @@ static int door(Spark *s, World *w, int x, int y, int z, uint8_t b)
 /* What the thing in the cell does about its spark: how many blocks changed. */
 static int does(Spark *s, World *w, int x, int y, int z)
 {
-    const uint8_t b = world_get(w, x, y, z);
+    const Block b = world_get(w, x, y, z);
     if (b == B_LAMP || b == B_LAMP_LIT) {
         const uint8_t be = spark_at(w, x, y, z) ? B_LAMP_LIT : B_LAMP;
         if (be == b)
@@ -300,7 +300,7 @@ static int does(Spark *s, World *w, int x, int y, int z)
     return shape_door(b) ? door(s, w, x, y, z, b) : 0;
 }
 
-static int does_something(uint8_t b)
+static int does_something(Block b)
 {
     return b == B_LAMP || b == B_LAMP_LIT || b == B_KEG || shape_piston(b) || shape_door(b);
 }
@@ -311,7 +311,7 @@ static int around(Spark *s, World *w, int x, int y, int z)
     int changed = 0;
     for (int d = 0; d < 6; d++) {
         const int nx = x + SIX[d][0], ny = y + SIX[d][1], nz = z + SIX[d][2];
-        const uint8_t b = world_get(w, nx, ny, nz);
+        const Block b = world_get(w, nx, ny, nz);
         if (does_something(b))
             changed += does(s, w, nx, ny, nz);
         if (conducts(b))
@@ -348,9 +348,9 @@ static int let_go(Spark *s, World *w)
             continue;
         }
         const SparkCell c = s->held[i].at;
-        const uint8_t b = world_get(w, c.x, c.y, c.z);
+        const Block b = world_get(w, c.x, c.y, c.z);
         if (b == S_PLATE + 1 || (shape_button(b) && switch_on(b))) {
-            world_edit(w, c.x, c.y, c.z, (uint8_t)(b == S_PLATE + 1 ? S_PLATE : b - 4));
+            world_edit(w, c.x, c.y, c.z, (Block)(b == S_PLATE + 1 ? S_PLATE : b - 4));
             spark_poke(s, c.x, c.y, c.z);
             changed++;
         }
@@ -363,7 +363,7 @@ static int step(Spark *s, World *w, const SparkCell *feet, int n_feet, int px, i
 {
     int changed = 0;
     for (int i = 0; i < n_feet; i++) {
-        const uint8_t b = world_get(w, feet[i].x, feet[i].y, feet[i].z);
+        const Block b = world_get(w, feet[i].x, feet[i].y, feet[i].z);
         if (!shape_plate(b) || !hold(s, w, feet[i].x, feet[i].y, feet[i].z))
             continue;
         if (b == S_PLATE)
@@ -374,7 +374,7 @@ static int step(Spark *s, World *w, const SparkCell *feet, int n_feet, int px, i
         return changed;
     collect(w, px, pz);
     /* torches and repeaters answer what the last step left */
-    static uint8_t be[SPARK_PARTS];
+    static Block be[SPARK_PARTS];
     for (int i = 0; i < parts; i++) {
         const Part *p = &part[i];
         be[i] = p->b;
@@ -386,11 +386,11 @@ static int step(Spark *s, World *w, const SparkCell *feet, int n_feet, int px, i
                 hold(s, w, p->x, p->y, p->z);
         } else if (shape_spark_torch(p->b)) {
             const int d = fixed_to(p->b), nx = p->x + SIX[d][0], ny = p->y + SIX[d][1], nz = p->z + SIX[d][2];
-            const uint8_t on = world_get(w, nx, ny, nz);
-            be[i] = (uint8_t)(S_SPARK_TORCH + (p->b - S_SPARK_TORCH) % 5 + (on == B_SPARK_BLOCK || (conducts(on) && held(w, nx, ny, nz, 0)) ? 5 : 0));
+            const Block on = world_get(w, nx, ny, nz);
+            be[i] = (Block)(S_SPARK_TORCH + (p->b - S_SPARK_TORCH) % 5 + (on == B_SPARK_BLOCK || (conducts(on) && held(w, nx, ny, nz, 0)) ? 5 : 0));
         } else if (shape_repeater(p->b)) {
             const int way = (p->b - S_REPEATER) & 3;
-            be[i] = (uint8_t)(S_REPEATER + way + (over_side(w, p->x, p->y, p->z, side_across(way)) ? 4 : 0));
+            be[i] = (Block)(S_REPEATER + way + (over_side(w, p->x, p->y, p->z, side_across(way)) ? 4 : 0));
         }
     }
     int moved = 0;

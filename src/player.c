@@ -56,7 +56,7 @@ static void grow(Extent *e, const fix lo[3], const fix hi[3])
 }
 
 /* the parts of shaped block b, in the cell (bx, by, bz), that the body is in */
-static int in_shape(const World *w, uint8_t b, const int c[3], const fix lo[3], const fix hi[3], Extent *ext)
+static int in_shape(const World *w, Block b, const int c[3], const fix lo[3], const fix hi[3], Extent *ext)
 {
     ShapeBox box[5];
     const int n = shape_bumps(b, world_joins(w, c[0], c[1], c[2], b), box);
@@ -90,7 +90,7 @@ static int box_touches(const World *w, fix x, fix y, fix z, Extent *ext)
             if (world_loaded(w, bx, bz) && world_get(w, bx, y0 - 1, bz) == S_FENCE)
                 hit |= in_shape(w, S_FENCE, (const int[3]){bx, y0 - 1, bz}, lo, hi, ext);
             for (int by = y0; by <= y1; by++) {
-                const uint8_t b = world_get(w, bx, by, bz);
+                const Block b = world_get(w, bx, by, bz);
                 if (block_shaped(b)) {
                     hit |= in_shape(w, b, (const int[3]){bx, by, bz}, lo, hi, ext);
                 } else if (solid(w, bx, by, bz)) {
@@ -108,7 +108,7 @@ static int box_touches(const World *w, fix x, fix y, fix z, Extent *ext)
 
 static int box_hits(const World *w, fix x, fix y, fix z) { return box_touches(w, x, y, z, 0); }
 
-int player_in_shape(const Player *p, const World *w, int bx, int by, int bz, uint8_t b)
+int player_in_shape(const Player *p, const World *w, int bx, int by, int bz, Block b)
 {
     const fix lo[3] = {p->x - P_HALF, p->y, p->z - P_HALF}, hi[3] = {p->x + P_HALF, p->y + P_HEIGHT, p->z + P_HALF};
     return in_shape(w, b, (const int[3]){bx, by, bz}, lo, hi, 0);
@@ -276,11 +276,12 @@ static void step(Player *p, const World *w, const Input *in, int ms)
     fix wz = in->move_z * cy - in->move_x * sy;
     if (in->move_x && in->move_z)
         wx = fmul(wx, FIX_FRAC(7071, 10000)), wz = fmul(wz, FIX_FRAC(7071, 10000));
-    const uint8_t at_feet = world_get(w, FLOOR(p->x), FLOOR(p->y), FLOOR(p->z));
-    p->on_ladder = !p->flying && (shape_ladder(at_feet) ||
-                                  shape_ladder(world_get(w, FLOOR(p->x), FLOOR(p->y + FIX_ONE / 2), FLOOR(p->z))));
+    const Block at_feet = world_get(w, FLOOR(p->x), FLOOR(p->y), FLOOR(p->z));
+    const Block at_knee = world_get(w, FLOOR(p->x), FLOOR(p->y + FIX_ONE / 2), FLOOR(p->z));
+    p->on_ladder = !p->flying && (shape_ladder(at_feet) || shape_ladder(at_knee) || shape_vine(at_feet) || shape_vine(at_knee));
+    const int web = !p->flying && (at_feet == S_WEB || at_knee == S_WEB || world_get(w, FLOOR(p->x), FLOOR(p->y + P_EYE), FLOOR(p->z)) == S_WEB);
     const fix speed = (p->flying ? p->running ? 2 * FLY_SPEED : FLY_SPEED : p->in_water ? SWIM_SPEED : p->slowed ? WALK_SPEED / 4
-                       : p->sneaking ? SNEAK_SPEED : p->running ? RUN_SPEED : WALK_SPEED) * (p->chill_ms || p->in_lava ? 5 : 8) / 8;
+                       : p->sneaking ? SNEAK_SPEED : p->running ? RUN_SPEED : WALK_SPEED) * (web ? 2 : p->chill_ms || p->in_lava ? 5 : 8) / 8;
     p->chill_ms = p->chill_ms > ms ? p->chill_ms - ms : 0;
     const fix acc = fmul(p->flying ? ACC_START : p->in_water ? ACC_SWIM : !p->on_ground ? ACC_AIR
                          : in->move_x || in->move_z ? ACC_START : ACC_STOP, dt);
@@ -307,6 +308,8 @@ static void step(Player *p, const World *w, const Input *in, int ms)
             p->vy = JUMP_SPEED, p->off_ms = EDGE_MS, p->jumped++;
         if (p->on_ladder)               /* down it slowly (sneaking: hold on) */
             p->vy = p->vy < -FIX(3) || in->sneak ? (in->sneak ? 0 : -FIX(3)) : p->vy;
+        if (web)                        /* a cobweb: you hang in it, and sink */
+            p->vy = in->jump ? FIX_FRAC(6, 10) : -FIX_FRAC(6, 10);
     }
 
     const int blocked = walk(p, w, fmul(p->vx, dt), fmul(p->vz, dt)), stop_x = blocked & 1, stop_z = blocked & 2;
@@ -336,10 +339,13 @@ static void step(Player *p, const World *w, const Input *in, int ms)
     /* falls: from the highest point since last on the ground or in water */
     if (p->flying && p->on_ground)
         p->flying = 0;                  /* landed */
-    if (p->in_water || p->flying || p->on_ladder || p->y > p->fall_top || was_on_ground)
+    if (p->in_water || p->flying || p->on_ladder || web || p->y > p->fall_top || was_on_ground)
         p->fall_top = p->y;
     if (p->on_ground && !was_on_ground) {
-        p->landed += p->fall_top - p->y;
+        const fix fell = p->fall_top - p->y;
+        p->landed += fell;
+        if (fell > FIX_ONE && (world_get(w, FLOOR(p->x), FLOOR(p->y - FIX_ONE / 16), FLOOR(p->z)) == S_DRIP + DRIP_TIP || at_feet == S_DRIP + DRIP_TIP))
+            p->landed += fell + FIX(2);     /* onto a spike: twice as far, and two more */
         p->fall_top = p->y;
     }
     p->duck = toward(p->duck, p->sneaking ? SNEAK_DOWN : 0, 3 * dt);

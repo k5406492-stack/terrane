@@ -1,7 +1,7 @@
 #include "items.h"
 #include <string.h>
 
-_Static_assert(B_HELD <= ITEM_FIRST && (int)B_COUNT <= (int)S_LOW, "blocks and items would share numbers");
+_Static_assert(B_HELD <= ITEM_FIRST, "blocks and items would share numbers");
 
 static const char *const NAMES[ICON_COUNT] = {
     "Stick", "Coal", "Amber", "Iron", "Copper", "Crystal",
@@ -27,14 +27,16 @@ static const char *const NAMES[ICON_COUNT] = {
     "Blossom Sapling", "Dark Sapling",
     "Toadstool Stew", "Apple", "Golden Apple", "Pumpkin Pie", "Melon Slice",
     "Boat", "Map", "Compass", "Fishing Rod", "Raw Fish", "Cooked Fish", "Treasure Map",
+    "Pointed Dripstone", "Glow Berries", "Moss Carpet", "Geode Shard", "Crystal Cluster", "Cobweb", "Rail", "Broadleaf",
+    "Glow Lichen", "Hanging Roots",
 };
 _Static_assert((int)I_END < (int)RG_ANY_LOG, "items and groups would share numbers");
 _Static_assert(sizeof(Slot) == 6, "a slot has padding (slots are compared as bytes)");
 
 int item_valid(int i)
 {
-    return (i > B_AIR && i < B_HELD && !block_liquid((uint8_t)i) && i != B_DOOR_TOP && i != B_FURNACE_LIT &&
-            i != B_SOIL && i != B_WET_SOIL) || (i >= ITEM_FIRST && i < I_END);
+    return (i > B_AIR && i < B_HELD && !block_liquid((Block)i) && i != B_DOOR_TOP && i != B_FURNACE_LIT &&
+            i != B_SOIL && i != B_WET_SOIL) || (i >= ITEM_FIRST && i < I_LATE_END) || (i >= I_CUBES_2 && i < I_END);
 }
 
 const char *item_name(int i)
@@ -43,7 +45,7 @@ const char *item_name(int i)
         return BLOCK_NAMES[item_cube(i)];
     if (ICON_OF(i) >= 0)
         return NAMES[ICON_OF(i)];
-    return i >= I_MORE && i < I_LATE ? shape_name((uint8_t)item_shape(i)) : "";
+    return i >= I_MORE && i < I_LATE ? shape_name((Block)item_shape(i)) : "";
 }
 
 int item_tool(int item, int *level)
@@ -98,14 +100,17 @@ int item_shape(int i)
          : i == I_SPARK_DUST ? S_WIRE : i == I_LEVER ? S_LEVER : i == I_BUTTON ? S_BUTTON : i == I_PLATE ? S_PLATE
          : i == I_SPARK_TORCH ? S_SPARK_TORCH : i == I_REPEATER ? S_REPEATER : i == I_PISTON ? S_PISTON
          : i == I_STICKY_PISTON ? S_PISTON + 10 : i == I_BLUE_FLOWER ? S_WILD + WILD_BLUE
-         : i == I_WHITE_FLOWER ? S_WILD + WILD_WHITE : i == I_PANE ? S_PANE : 0;
+         : i == I_WHITE_FLOWER ? S_WILD + WILD_WHITE : i == I_PANE ? S_PANE
+         : i == I_DRIP ? S_DRIP : i == I_GLOW_BERRIES ? S_VINE : i == I_MOSS_CARPET ? S_CARPET : i == I_CLUSTER ? S_CLUSTER
+         : i == I_WEB ? S_WEB : i == I_RAIL ? S_RAIL : i == I_BROADLEAF ? S_BROADLEAF : i == I_LICHEN ? S_LICHEN
+         : i == I_ROOTS ? S_ROOTS : 0;
 }
 
 int item_food(int i)
 {
     switch (i) {
     case I_BEEF: case I_PORK: return 3;
-    case I_MUTTON: case I_CHICKEN: case I_BERRIES: return 2;
+    case I_MUTTON: case I_CHICKEN: case I_BERRIES: case I_GLOW_BERRIES: return 2;
     case I_COOKED_BEEF: case I_COOKED_PORK: return 8;
     case I_COOKED_MUTTON: case I_COOKED_CHICKEN: return 6;
     case I_BREAD: return 5;
@@ -123,7 +128,7 @@ int item_sates(int i)
     switch (i) {
     case I_BEEF: case I_PORK: return 1800;
     case I_MUTTON: case I_CHICKEN: return 1200;
-    case I_BERRIES: return 400;
+    case I_BERRIES: case I_GLOW_BERRIES: return 400;
     case I_COOKED_BEEF: case I_COOKED_PORK: return 12800;
     case I_COOKED_MUTTON: return 9600;
     case I_COOKED_CHICKEN: return 7200;
@@ -167,6 +172,7 @@ int item_smelted(int i)
     case I_BEEF: case I_PORK: case I_MUTTON: case I_CHICKEN: case I_FISH: return i + 1;
     case B_SAND: case B_RED_SAND: return B_GLASS;
     case B_COBBLE: return B_STONE;
+    case ITEM_OF(B_COBBLED_SLATE): return B_SLATE;
     case B_CLAY: return B_CLAY_TILES;
     case B_STONE: return ITEM_OF(B_POLISHED);
     case B_EMBER_ROCK: return B_EMBER_BRICKS;
@@ -255,12 +261,15 @@ int slot_wear(Slot *s, int by, uint32_t rnd)
 /* the shaped ones of 2.0, and saplings */
 static int drop_small(int block, int x, int y, int z)
 {
-    const uint8_t b = (uint8_t)block;
+    const Block b = (Block)block;
     if (shape_wild(b))
         return b == S_WILD + WILD_BLUE ? I_BLUE_FLOWER : b == S_WILD + WILD_WHITE ? I_WHITE_FLOWER
              : ((uint32_t)x * 73856093u ^ (uint32_t)y * 19349663u ^ (uint32_t)z * 83492791u) >> 7 & 3 ? 0 : I_SEEDS;
     if (b == S_PANE || b == S_LAYER)
         return b == S_PANE ? I_PANE : 0;
+    if (b >= S_DRIP)
+        return shape_drip(b) ? I_DRIP : b == S_VINE + 1 ? I_GLOW_BERRIES : b == S_CARPET ? I_MOSS_CARPET : shape_cluster(b) ? I_SHARD
+             : b == S_WEB ? I_STRING : shape_rail(b) ? I_RAIL : b == S_BROADLEAF ? I_BROADLEAF : 0;
     if (shape_plant(b)) {
         if (b == S_PLANT + PLANT_TUFT)               /* now and then the seeds in it */
             return ((uint32_t)x * 73856093u ^ (uint32_t)y * 19349663u ^ (uint32_t)z * 83492791u) >> 7 & 3 ? 0 : I_SEEDS;
@@ -290,6 +299,14 @@ int item_drop(int block, int x, int y, int z)
     case B_DOOR_TOP: return B_DOOR;
     case B_FURNACE_LIT: return B_FURNACE;
     case B_STONE: return B_COBBLE;
+    case B_SLATE: return ITEM_OF(B_COBBLED_SLATE);
+    case B_SLATE_COAL: return I_COAL;
+    case B_SLATE_IRON: return I_RAW_IRON;
+    case B_SLATE_COPPER: return I_RAW_COPPER;
+    case B_SLATE_GOLD: return I_RAW_GOLD;
+    case B_SLATE_SPARK: return I_SPARK_DUST;
+    case B_SLATE_AMBER: return I_AMBER;
+    case B_CAGE: case B_MURK: return 0;
     case B_COAL_ORE: return I_COAL;
     case B_AMBER_ORE: return I_AMBER;
     case B_IRON_ORE: return I_RAW_IRON;
@@ -313,27 +330,30 @@ int item_drop(int block, int x, int y, int z)
         return h % 10 == 0 ? B_FLINT : B_GRAVEL;
     }
     default:
-        return !shape_only((uint8_t)block) ? ITEM_OF(block)
-             : block == S_FENCE ? I_FENCE : shape_torch((uint8_t)block) ? I_TORCH : shape_ladder((uint8_t)block) ? I_LADDER
-             : shape_door((uint8_t)block) ? B_DOOR : shape_bed((uint8_t)block) ? I_BED
-             : shape_slab((uint8_t)block) ? I_SLAB + (block - S_SLAB) % MATS
-             : shape_stairs((uint8_t)block) ? I_STAIRS + (block - S_STAIRS) / 4
-             : shape_wheat((uint8_t)block) ? I_SEEDS : drop_small(block, x, y, z);
+        return !shape_only((Block)block) ? ITEM_OF(block)
+             : block == S_FENCE ? I_FENCE : shape_torch((Block)block) ? I_TORCH : shape_ladder((Block)block) ? I_LADDER
+             : shape_door((Block)block) ? B_DOOR : shape_bed((Block)block) ? I_BED
+             : shape_slab((Block)block) ? I_SLAB + (block - S_SLAB) % MATS
+             : shape_stairs((Block)block) ? I_STAIRS + (block - S_STAIRS) / 4
+             : shape_wheat((Block)block) ? I_SEEDS : drop_small(block, x, y, z);
     }
 }
 
 int item_drop_most(int block, int *least)
 {
-    *least = block == B_SPARK_ORE ? 4 : block == B_MELON ? 3 : 1;
-    return block == B_SPARK_ORE ? 5 : block == B_MELON ? 7 : 1;
+    if (shape_cluster((Block)block))
+        return *least = 4;
+    const int spark = block == B_SPARK_ORE || block == B_SLATE_SPARK, copper = block == B_COPPER_ORE || block == B_SLATE_COPPER;
+    *least = spark ? 4 : block == B_MELON ? 3 : copper ? 2 : 1;
+    return spark || copper ? 5 : block == B_MELON ? 7 : 1;
 }
 
 int block_needs(int block)
 {
     if (IN_RANGE(block, S_WIRE, S_END - S_WIRE))
         return 0;
-    if (shape_only((uint8_t)block))
-        block = shape_like((uint8_t)block);
+    if (shape_only((Block)block))
+        block = shape_like((Block)block);
     switch (block) {
     case B_STONE: case B_COBBLE: case B_COAL_ORE: case B_SANDSTONE: case B_BRICKS:
     case B_MOSSY_BRICKS: case B_CHALK: case B_RED_ROCK: case B_OCHRE_ROCK:
@@ -343,10 +363,13 @@ int block_needs(int block)
     case B_BASALT: case B_MARBLE: case B_SLATE: case B_GLOAM: case B_RUNE_TABLE:
     case B_SPARK_BLOCK: case B_EMBER_ROCK: case B_EMBER_BRICKS: case B_QUARTZ_ORE: case B_QUARTZ: case B_COAL_BLOCK:
     case B_EMBER_MOSS: case B_POLISHED:
+    case B_COBBLED_SLATE: case B_SLATE_BRICKS: case B_SLATE_TILES: case B_SLATE_COAL: case B_DRIPSTONE: case B_GEODE: case B_TUFF: case B_CAGE:
         return 1;
+    case B_SLATE_AMBER: case B_SLATE_COPPER: case B_SLATE_IRON:
     case B_AMBER_ORE: case B_COPPER_ORE: case B_IRON_ORE: case B_IRON_BLOCK:
         return 2;
     case B_CRYSTAL_ORE: case B_UMBRITE_ORE: case B_SPARK_ORE: case B_GOLD_ORE: case B_GOLD_BLOCK: case B_CRYSTAL_BLOCK:
+    case B_SLATE_SPARK: case B_SLATE_GOLD:
         return 3;
     case B_OBSIDIAN:
         return 4;
@@ -363,8 +386,8 @@ int item_pick(int item)
 
 int block_tool(int block)
 {
-    if (shape_only((uint8_t)block))
-        block = shape_like((uint8_t)block);
+    if (shape_only((Block)block))
+        block = shape_like((Block)block);
     if (block_needs(block))
         return TOOL_PICK;
     switch (block) {
@@ -377,6 +400,8 @@ int block_tool(int block)
     case B_CLAY: case B_MUD: case B_PEAT: case B_SCREE: case B_SNOW: case B_PACKED_SNOW:
     case B_PATH: case B_SOIL: case B_WET_SOIL: case B_ASH_SAND: case B_MOULD:
         return TOOL_SPADE;
+    case B_MOSS: case B_MURK: case B_MURK_HORN:
+        return TOOL_HOE;
     default:
         return TOOL_NONE;
     }
@@ -387,12 +412,13 @@ int block_gives(int block, int held) { return item_pick(held) >= block_needs(blo
 int break_ms_rune(int block, int held, int swift)
 {
     const int gives = block_gives(block, held), right = block_tool(block);
-    int hard = block == B_OBSIDIAN ? 1000 : BLOCK_HARDNESS[shape_only((uint8_t)block) ? 0 : block];
-    if (shape_only((uint8_t)block)) {
-        const uint8_t b = (uint8_t)block;
+    int hard = block == B_OBSIDIAN ? 1000 : BLOCK_HARDNESS[shape_only((Block)block) ? 0 : block];
+    if (shape_only((Block)block)) {
+        const Block b = (Block)block;
         hard = shape_portal(b) ? 0 : shape_torch(b) || shape_wheat(b) || shape_sapling(b) || shape_plant(b) || shape_wild(b) || b == S_LAYER || shape_wire(b) ||
                shape_spark_torch(b) || shape_repeater(b) ? 1 : shape_lever(b) || shape_button(b) || shape_plate(b) ? 10
              : shape_piston(b) || shape_head(b) ? 30 : shape_bed(b) ? 4 : shape_ladder(b) ? 8
+             : shape_drip(b) || shape_cluster(b) ? 30 : b == S_WEB ? 80 : shape_rail(b) ? 14 : b == S_CARPET ? 2 : b >= S_VINE ? 1
              : shape_door(b) ? 60 : b == S_PANE ? BLOCK_HARDNESS[B_GLASS] : 40;
     }
     if (!hard)
@@ -443,7 +469,7 @@ static int slots_add(Slot *inv, int slots, int item, int n)
                 const int put = item_stack(item) - s->count < n ? item_stack(item) - s->count : n;
                 if (!s->count)
                     memset(s, 0, sizeof *s);
-                s->item = (uint8_t)item;
+                s->item = (Item)item;
                 s->count = (uint8_t)(s->count + put);
                 n -= put;
             }
@@ -563,6 +589,12 @@ const Recipe RECIPES[] = {
     {I_COBBLE_STAIRS, 4, {B_COBBLE}, {6}, STEPS},
     {I_BRICK_STAIRS, 4, {B_BRICKS}, {6}, STEPS},
     {B_BRICKS, 4, {B_COBBLE}, {4}, 0},
+    {ITEM_OF(B_SLATE_BRICKS), 4, {ITEM_OF(B_COBBLED_SLATE)}, {4}, 0},
+    {ITEM_OF(B_SLATE_TILES), 4, {ITEM_OF(B_SLATE_BRICKS)}, {4}, 0},
+    {ITEM_OF(B_DRIPSTONE), 1, {I_DRIP}, {4}, 0},
+    {ITEM_OF(B_GEODE), 1, {I_SHARD}, {4}, 0},
+    {I_CLUSTER, 1, {I_SHARD}, {3}, " A A A   "},
+    {I_MOSS_CARPET, 3, {ITEM_OF(B_MOSS)}, {2}, "AA       "},
     {B_MOSSY_BRICKS, 2, {B_BRICKS, B_REEDS}, {2, 1}, 0},
     {B_SANDSTONE, 2, {RG_ANY_SAND}, {4}, 0},
     {B_GRASS, 2, {B_DIRT, B_REEDS}, {2, 1}, 0},
@@ -582,6 +614,7 @@ const Recipe RECIPES[] = {
     {B_KEG, 1, {I_POWDER, RG_ANY_SAND}, {5, 4}, "ABABABABA"},
     {I_LIGHTER, 1, {I_IRON, B_FLINT}, {1, 1}, 0},
     {I_BUCKET, 1, {I_IRON}, {3}, "A A A    "},
+    {I_RAIL, 16, {I_IRON, I_STICK}, {6, 1}, "A AABAA A"},
     /* to eat */
     {I_STEW, 1, {I_PLANT + PLANT_TOAD_BROWN, I_PLANT + PLANT_TOAD_RED, RG_ANY_PLANKS}, {1, 1, 1}, 0},
     {I_PIE, 1, {B_PUMPKIN, B_WHEAT, I_BERRIES}, {1, 1, 1}, 0},
@@ -710,9 +743,9 @@ int recipe_can(const Slot *inv, const Recipe *r, int bench)
     return recipe_make_all_parts(after, r, bench) == 0 ? CAN_WITH_PARTS : CAN_NOT;
 }
 
-void recipe_layout(const Recipe *r, uint8_t want[GRID_CELLS])
+void recipe_layout(const Recipe *r, Item want[GRID_CELLS])
 {
-    memset(want, 0, GRID_CELLS);
+    memset(want, 0, GRID_CELLS * sizeof *want);
     if (r->shape) {
         for (int i = 0; i < GRID_CELLS; i++)
             if (r->shape[i] != ' ')
@@ -728,7 +761,7 @@ void recipe_layout(const Recipe *r, uint8_t want[GRID_CELLS])
 }
 
 /* is `want` (nine cells) laid out in the grid, moved by dx, dy and perhaps mirrored? */
-static int laid_out(const Slot *grid, const uint8_t *want, int dx, int dy, int mirror)
+static int laid_out(const Slot *grid, const Item *want, int dx, int dy, int mirror)
 {
     for (int i = 0; i < GRID_CELLS; i++) {
         if (!want[i])
@@ -771,7 +804,7 @@ int grid_match(const Slot *grid)
             any = ok ? q : any;              /* (a wood with boards of its own makes those) */
             continue;
         }
-        uint8_t want[GRID_CELLS];
+        Item want[GRID_CELLS];
         recipe_layout(r, want);
         for (int m = 0; m < 2; m++)
             for (int d = 0; d < 25; d++)

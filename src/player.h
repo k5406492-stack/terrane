@@ -67,4 +67,4 @@ void player_update(Player *p, const World *w, const Input *in, int dt_ms);
 /* Would the body overlap block (bx,by,bz)? Used so you can't build a block inside yourself. */
 int player_overlaps(const Player *p, int bx, int by, int bz);
 /* The same for the parts of shaped block b there that you bump into (shapes.h). */
-int player_in_shape(const Player *p, const World *w, int bx, int by, int bz, uint8_t b);
+int player_in_shape(const Player *p, const World *w, int bx, int by, int bz, Block b);

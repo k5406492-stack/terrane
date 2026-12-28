@@ -1,4 +1,6 @@
 #include "foes.h"
+#include "worldgen.h"
+#include <stdlib.h>
 #include "gait.h"
 #include "items.h"
 #include "textures.h"
@@ -31,7 +33,9 @@ static const struct {
     int16_t wind, rest;                   /* ms: drawing back, and until the next */
     fix walk, run;                        /* blocks a second */
     int turn;                             /* angle steps a second */
-    uint8_t drop, least, most, rare;      /* what it leaves; one time in five `rare` instead */
+    Item drop;                            /* what it leaves ... */
+    uint8_t least, most;
+    Item rare;                            /* ... one time in five this instead */
 } KINDS[F_KINDS] = {
 #define PACE(w, r) FIX_FRAC(w, 10), FIX_FRAC(r, 10)
     [F_ZOMBIE] = {"Zombie", S_BITES, 20, 3, 16, 32, 5, 12, 16, 1, 1, 84, 150, 1, 600, 1100,
@@ -76,7 +80,8 @@ static const struct {
 };
 
 const char *foe_name(int kind) { return KINDS[kind].name; }
-int foe_health(const Foe *f) { return f->small ? 4 : KINDS[f->kind].hp; }
+static int woken(const Foe *f) { return f->kind == F_STONEGRIM && f->cross; }
+int foe_health(const Foe *f) { return f->small ? 4 : KINDS[f->kind].hp * (woken(f) ? 3 : 1); }
 
 static uint32_t rnd(Foes *z)
 {
@@ -147,7 +152,7 @@ int foes_in(const Foes *z, int x, int y, int zz)
 
 static int is_open(const World *w, int x, int y, int z)
 {
-    const uint8_t b = world_get(w, x, y, z);
+    const Block b = world_get(w, x, y, z);
     return !block_solid(b) && !block_door(b);           /* (you walk through doors; they don't) */
 }
 
@@ -452,7 +457,7 @@ static fix on_foot(Foes *z, Foe *f, const World *w, const Prey *you, const Aim *
         if (!f->blink_ms && ((f->mood == M_HUNT && a->d > FIX(4)) || f->mood == M_REST))      /* (or after a blow) */
             blink(z, f, w, you, chips);
     }
-    const int style = KINDS[f->kind].style, bite = f->small ? 1 : KINDS[f->kind].bite;
+    const int style = KINDS[f->kind].style, bite = f->small ? 1 : KINDS[f->kind].bite + (woken(f) ? 5 : 0);
     const fix run = KINDS[f->kind].run;
     f->ms = f->ms > dt ? f->ms - dt : 0;
     if (f->mood == M_ACT) {                         /* in a leap: teeth first */
@@ -481,7 +486,8 @@ static fix on_foot(Foes *z, Foe *f, const World *w, const Prey *you, const Aim *
             const fix fast = fdiv(a->d, FIX_FRAC(45, 100));
             f->mood = M_ACT, f->bitten = 0;
             leap(f, a->to, fast < FIX(3) ? FIX(3) : fast > FIX(8) ? FIX(8) : fast, FIX_FRAC(45, 10));
-        } else if (f->seen && able_to_reach(f, a, FIX_FRAC(5, 16)) && a->off < DEG(65)) {
+        } else if (f->seen && able_to_reach(f, a, FIX_FRAC(5, 16)) && a->off < DEG(65) &&
+                   (!woken(f) || in_view(w, f->x, f->y + tall_of(f) * 3 / 4, f->z, you))) {      /* (it hears you through a wall, no more) */
             if (KINDS[f->kind].weight > 2)
                 hit_you(z, f, bite, FIX(11), FIX_FRAC(65, 10));        /* the stonegrim's */
             else
@@ -531,7 +537,8 @@ static fix on_foot(Foes *z, Foe *f, const World *w, const Prey *you, const Aim *
             f->mood = M_WIND, f->ms = KINDS[f->kind].wind;
         return f->mood == M_WIND ? 0 : run;
     }
-    if (style != S_HOPS && f->seen && able_to_reach(f, a, 0) && a->off < DEG(45)) {      /* (not through a wall) */
+    if (style != S_HOPS && f->seen && able_to_reach(f, a, 0) && a->off < DEG(45) &&
+        (!woken(f) || in_view(w, f->x, f->y + tall_of(f) * 3 / 4, f->z, you))) {      /* (not through a wall) */
         f->mood = M_WIND, f->ms = KINDS[f->kind].wind;
         return 0;
     }
@@ -732,6 +739,8 @@ static void step(Foes *z, Foe *f, const World *w, const Prey *you, Chips *chips,
         f->seen = a.d < FIX(KINDS[f->kind].sees) && size_of(a.dy) < FIX(9) &&
                   (style != S_SWIMS || you->in_water) &&
                   in_view(w, f->x, f->y + tall_of(f) * 3 / 4, f->z, you);
+        if (woken(f))
+            f->seen = (a.d < FIX(24) && !you->quiet) || (a.d < FIX(2) && size_of(a.dy) < FIX(3));
     }
     f->lost_ms = f->seen ? 0 : f->lost_ms < 60000 ? f->lost_ms + dt : 60000;
     const int after = f->lost_ms < FORGET_MS && (f->kind != F_TUSKER || f->cross);
@@ -775,7 +784,7 @@ static void step(Foes *z, Foe *f, const World *w, const Prey *you, Chips *chips,
 /* ---- coming and going ---- */
 
 /* ground of the land itself, not of a house or a street */
-static int wild(uint8_t b)
+static int wild(Block b)
 {
     switch (b) {
     case B_GRASS: case B_DRY_GRASS: case B_DIRT: case B_STONE: case B_SAND: case B_RED_SAND: case B_GRAVEL:
@@ -784,7 +793,8 @@ static int wild(uint8_t b)
     case B_BASALT: case B_MARBLE: case B_FLINT: case B_COAL_ORE: case B_AMBER_ORE: case B_IRON_ORE:
     case B_COPPER_ORE: case B_CRYSTAL_ORE: case B_CINDER: case B_GLOAM: case B_GLOW_MOSS: case B_BONE:
     case B_UMBRITE_ORE: case B_RUIN_BRICKS: case B_EMBER_ROCK: case B_ASH_SAND: case B_EMBER_MOSS: case B_EMBER_BRICKS:
-    case B_SPARK_ORE: case B_GOLD_ORE: case B_QUARTZ_ORE:
+    case B_SPARK_ORE: case B_GOLD_ORE: case B_QUARTZ_ORE: case B_TUFF: case B_DRIPSTONE: case B_MOSS: case B_MURK:
+    case B_SLATE_COAL: case B_SLATE_IRON: case B_SLATE_COPPER: case B_SLATE_GOLD: case B_SLATE_SPARK: case B_SLATE_AMBER:
         return 1;
     default:
         return 0;
@@ -806,7 +816,7 @@ static int in_a_village(const World *w, int x, int z)
 
 #define LIST(...) do { static const uint8_t l[] = {__VA_ARGS__}; return l[r % sizeof l]; } while (0)
 /* who lives on such ground */
-static int kind_for(const World *w, uint8_t ground, int under, int y, uint32_t r)
+static int kind_for(const World *w, Block ground, int under, int y, uint32_t r)
 {
     if (w->realm == REALM_HOLLOW)
         LIST(F_KNIGHT, F_MAGMA, F_KNIGHT, F_MAGMA, F_STONEGRIM, F_WRAITH);
@@ -817,8 +827,8 @@ static int kind_for(const World *w, uint8_t ground, int under, int y, uint32_t r
             LIST(F_TUSKER, F_TUSKER, F_DRIFTER, F_MAGMA, F_TUSKER);
         LIST(F_TUSKER, F_MAGMA, F_DRIFTER, F_TUSKER, F_MAGMA, F_DRIFTER, F_SKELETON);
     }
-    if (under && y < 16)
-        LIST(F_ZOMBIE, F_SKELETON, F_CAVE_SPIDER, F_MAGMA, F_SLIME, F_KNIGHT, F_CAVE_SPIDER, F_STONEGRIM);
+    if (under && (y < 16 || w->realm == REALM_DEEPS))
+        LIST(F_ZOMBIE, F_SKELETON, F_CAVE_SPIDER, F_MAGMA, F_SLIME, F_KNIGHT, F_CAVE_SPIDER, F_SPIDER);
     if (under)
         LIST(F_ZOMBIE, F_SKELETON, F_CAVE_SPIDER, F_SLIME, F_ZOMBIE, F_SKELETON, F_PUFFCAP);
     switch (ground) {
@@ -857,7 +867,7 @@ static void try_water(Foes *z, const World *w, const Prey *you)
 
 static void try_spawn(Foes *z, const World *w, const Prey *you)
 {
-    const int px = FLOOR(you->x), py = FLOOR(you->y), pz = FLOOR(you->z), hollow = w->realm != REALM_SURFACE;      /* (or the ember) */
+    const int px = FLOOR(you->x), py = FLOOR(you->y), pz = FLOOR(you->z), hollow = w->realm == REALM_HOLLOW || w->realm == REALM_EMBER;
     if (you->in_water && !hollow)
         try_water(z, w, you);
     const int below = !hollow && world_underground(w, px, py + 1, pz);
@@ -876,6 +886,8 @@ static void try_spawn(Foes *z, const World *w, const Prey *you)
         const int under = !hollow && world_underground(w, x, y + 1, zz);
         if (under != below)
             continue;
+        if (w->realm == REALM_DEEPS && !w->hand_built && y - DEEP_UP < DARK_TOP && worldgen_under(w->seed, x, zz) == UNDER_DARK)
+            continue;                                   /* (nobody lives in the dark but what the horns call) */
         const int kind = kind_for(w, world_get(w, x, y - 1, zz), under, y, rnd(z) >> 8);
         const fix fx = FIX(x) + FIX_ONE / 2, fz = FIX(zz) + FIX_ONE / 2;
         if (kind == F_DRIFTER) {                        /* up where there is room for it */
@@ -901,6 +913,29 @@ static void try_spawn(Foes *z, const World *w, const Prey *you)
         }
         return;
     }
+}
+
+int foes_near(Foes *z, const World *w, int kind, int x, int y, int zz, int r, Chips *chips)
+{
+    for (int k = 0; k < 24 && foes_count(z) < FOES_MOST; k++) {
+        const int dx = rnd_in(z, -r, r), dz = rnd_in(z, -r, r);
+        if (abs(dx) < 2 && abs(dz) < 2)
+            continue;
+        const int tall = (KINDS[kind].tall * KINDS[kind].size + 255) >> 8, at = foot_at(w, x + dx, zz + dz, y + 2, y - 3, tall < 1 ? 1 : tall, 0);
+        if (at < 0)
+            continue;
+        const int i = foes_put(z, kind, FIX(x + dx) + FIX_ONE / 2, FIX(at), FIX(zz + dz) + FIX_ONE / 2, (int)(rnd(z) & ANGLE_MASK));
+        if (i >= 0)
+            puff(&z->f[i], chips, 8);
+        return i;
+    }
+    return -1;
+}
+
+void foes_wake(Foes *z, int i)
+{
+    z->f[i].cross = 1, z->f[i].hp = foe_health(&z->f[i]);
+    z->f[i].seen = 1, z->f[i].lost_ms = 0;
 }
 
 void foes_update(Foes *z, const World *w, const Prey *you, Chips *chips, int dt)
@@ -938,7 +973,7 @@ void foes_update(Foes *z, const World *w, const Prey *you, Chips *chips, int dt)
             const int x = FLOOR(f->x), y = FLOOR(f->y), zz = FLOOR(f->z);
             const int sun = w->realm == REALM_SURFACE && !you->night && KINDS[f->kind].style != S_SWIMS &&
                             !world_underground(w, x, y + 1, zz);
-            if ((sun && rnd(z) % 4u == 0) || (f->lost_ms > 40000 && (dx > FIX(26) || dz > FIX(26)))) {
+            if ((sun && rnd(z) % 4u == 0) || (f->lost_ms > 40000 && (woken(f) || dx > FIX(26) || dz > FIX(26)))) {
                 f->dying_ms = DYING_MS;
                 puff(f, chips, 4);
                 if (sun && KINDS[f->kind].undead)       /* it goes up in flames */
@@ -1010,7 +1045,7 @@ int foes_strike(Foes *z, int i, int points, fix px, fix pz, Chips *chips, int *i
 
 int foes_barter(Foes *z, int i, int *item, int *n)
 {
-    static const struct { uint8_t item, least, most; } GIVES[] = {
+    static const struct { Item item; uint8_t least, most; } GIVES[] = {
         {I_QUARTZ, 4, 9}, {0, 1, 1}, {I_STRING, 3, 8}, {I_POWDER, 2, 4}, {I_ARROW, 6, 16}, {I_IRON, 2, 5},
         {I_LEATHER, 2, 6}, {I_EMBER_ROD, 1, 1}, {I_COAL, 6, 12}, {I_LIGHTER, 1, 1}, {I_CRYSTAL, 1, 2}, {I_SPARK_DUST, 5, 12}};
     Foe *f = &z->f[i];

@@ -272,6 +272,12 @@ skin("goat/goat", (64, 64), GOAT, {(12, 55): HORN, (23, 52): ragged(fur((190, 17
 SQUID = fur((58, 82, 104), 101, .1)
 skin("squid/squid", (64, 32), SQUID, {(48, 0): rows((14, SQUID), (18, fur((92, 116, 136), 102, .08)))},
      [((0, 0), "front", 0, 8, "............ .bbb....bbb. .bwk....kwb. .bkk....kkb. ............ ....dddd....", letters("b 7e9cb4 w eef4f6 k 141c26 d 2c4058")), ((0, 0), "back", 3, 3, "..aaaa.. .aaaaaa. .aaaaaa. ..aaaa..", letters("a 4a6a88"))])
+GLOW = tones(hexes("1f7f86 2fa39e 58cfb8 a6f2d2"), 105, 3, .35)
+skin("squid/glow_squid", (64, 32), GLOW, {(48, 0): rows((14, GLOW), (18, fur((190, 246, 220), 106, .06)))},
+     [((0, 0), "front", 0, 8, "............ .bbb....bbb. .bwk....kwb. .bkk....kkb. ............ ....dddd....", letters("b 1c6a72 w f4fff8 k 10282c d 1c6a72")), ((0, 0), "back", 3, 3, "..aaaa.. .aaaaaa. .aaaaaa. ..aaaa..", letters("a c8ffe6"))])
+ROSE, GILL = fur((240, 176, 192), 107, .05), fur((206, 74, 112), 108, .1)
+skin("axolotl/axolotl_lucy", (64, 64), ROSE, {(2, 17): ragged(GILL, 109, .4), (3, 37): GILL, (0, 40): GILL, (11, 40): GILL, (2, 19): GILL},
+     [((0, 1), "front", 0, 1, "k......k ........ ..mmmm..", letters("k 2a1c28 m c8748c"))])
 BAT = fur((74, 56, 46), 111, .13)
 skin("bat", (32, 32), BAT, {(1, 15): sides(BAT, front=fur((116, 78, 72), 112, .08)), (8, 15): sides(BAT, front=fur((116, 78, 72), 112, .08)),
                             (12, 0): bands(fur((50, 38, 36), 113, .1), fur((84, 62, 54), 114, .05), 115, 3), (16, 0): ragged(fur((50, 38, 36), 113, .1), 116, .2)},

@@ -19,7 +19,8 @@
  *   in the Hollow (and very deep down):
  *     bone knight     a dark skeleton with a sword
  *     magma slime     a slime with fire in it
- *     stonegrim       slow, tall, plated with umbrite; one blow sends you flying
+ *     stonegrim       slow, tall, plated with umbrite; one blow sends you flying (the murk's horns wake
+ *                     a worse one: blind, it hunts by what it hears, caves.h)
  *   in the Ember (2.0):
  *     cinder wisp     a burning lantern adrift; throws three sparks at a time (the fortresses)
  *     drifter         huge, pale and slow, high over the lava; what it spits bursts
@@ -60,7 +61,7 @@ typedef struct {
     int yaw, want, head;         /* as an animal's */
     uint8_t kind, alive, small;  /* small: half of a slime */
     uint8_t mood, air, seen, bitten, side;
-    uint8_t cross;               /* a tusker: struck, or a friend of one who was */
+    uint8_t cross;               /* a tusker: struck, or a friend of one who was; a stonegrim: woken by the horns */
     int hp;
     int ms;                      /* left of the mood (or until the next shot) */
     int lost_ms, look_ms;        /* since it saw you; until it looks again */
@@ -86,6 +87,7 @@ typedef struct {
     int yaw, in_water;
     int prey;                    /* 0: nobody to hunt (creative, peaceful): they all go */
     int night;
+    int quiet;                   /* you sneak or stand still: what a horn woke doesn't hear you */
 } Prey;
 
 /* What they did to you in the last foes_update. */
@@ -106,6 +108,10 @@ void foes_update(Foes *z, const World *w, const Prey *you, Chips *chips, int dt_
 /* Put one down (tests, pictures, the small slimes); its index, -1 if there is no room. */
 int foes_put(Foes *z, int kind, fix x, fix y, fix zz, int yaw);
 int foes_count(const Foes *z);
+/* One of a kind on the ground within r of (x, y, z), 2 or more off (out of a cage, called by a horn); -1: no place. */
+int foes_near(Foes *z, const World *w, int kind, int x, int y, int zz, int r, Chips *chips);
+/* That stonegrim is a woken one: blind, it goes by what it hears, through any wall; three times as hard. */
+void foes_wake(Foes *z, int i);
 /* A rune of force: thrown back so much more, after foes_strike. */
 void foes_shove(Foes *z, int i, int level);
 /* Does one stand (or fly) in block (x, y, z)? Nothing can be placed there. */

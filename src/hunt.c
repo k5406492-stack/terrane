@@ -66,8 +66,8 @@ int hunt_place(const Game *g, int x, int z, uint32_t seed, int *px, int *py, int
 static int put(World *w, int x, int y, int z, int b)
 {
     if (!world_loaded(w, x, z))
-        return world_remember(w, x, y, z, (uint8_t)b);
-    world_edit(w, x, y, z, (uint8_t)b);
+        return world_remember(w, x, y, z, (Block)b);
+    world_edit(w, x, y, z, (Block)b);
     return 0;
 }
 
@@ -76,15 +76,15 @@ static void lay(Slot s[CHEST_SLOTS], uint32_t *h, int item, int n, int rune)
     int at = (int)((*h = mix(*h + 7)) % CHEST_SLOTS);
     while (s[at].count)
         at = (at + 1) % CHEST_SLOTS;
-    s[at] = (Slot){.item = (uint8_t)item, .count = (uint8_t)n, .enchant = (uint8_t)rune};
+    s[at] = (Slot){.item = (Item)item, .count = (uint8_t)n, .enchant = (uint8_t)rune};
 }
 
 /* Better than any chest you come by. */
 static void fill(uint32_t h, Slot s[CHEST_SLOTS])
 {
-    static const struct { uint8_t item, least, more; } ALL[] = {{I_GOLD, 6, 9}, {I_AMBER, 4, 6}, {I_CRYSTAL, 2, 4},
+    static const struct { Item item; uint8_t least, more; } ALL[] = {{I_GOLD, 6, 9}, {I_AMBER, 4, 6}, {I_CRYSTAL, 2, 4},
                                                                 {I_UMBRITE, 1, 3}, {I_IRON, 5, 8}, {I_GOLD_APPLE, 1, 2}};
-    static const struct { uint8_t item, rune; } BEST[] = {{I_IRON_SWORD, ENCHANT(E_KEEN, 3)}, {I_IRON_PICK, ENCHANT(E_SWIFT, 3)},
+    static const struct { Item item; uint8_t rune; } BEST[] = {{I_IRON_SWORD, ENCHANT(E_KEEN, 3)}, {I_IRON_PICK, ENCHANT(E_SWIFT, 3)},
                                                           {I_BOW, ENCHANT(E_FORCE, 2)}, {I_IRON_PICK, ENCHANT(E_PLENTY, 2)}};
     memset(s, 0, CHEST_SLOTS * sizeof *s);
     for (int i = 0; i < (int)(sizeof ALL / sizeof *ALL); i++) {

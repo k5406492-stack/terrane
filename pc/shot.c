@@ -163,7 +163,7 @@ static int map(uint32_t seed, const char *out, int argc, char **argv)
                     int y = WORLD_H - 1;
                     while (y > 0 && world_get(w, x, y, z) == B_AIR)
                         y--;
-                    uint8_t b = world_get(w, x, y, z);
+                    Block b = world_get(w, x, y, z);
                     const uint16_t *t = TEX_PIXELS[BLOCK_TEX[b][0]];
                     int r = 0, gg = 0, bb = 0;
                     for (int i = 0; i < 256; i++)
@@ -461,10 +461,10 @@ int main(int argc, char **argv)
             return 1;
         shot_time(&g);
         static const Slot bag[BAG_SLOTS] = {
-            {I_STONE_PICK, 1, 0, 0, 0}, {B_COBBLE, 37, 0, 0, 0}, {B_PLANKS, 12, 0, 0, 0}, {I_STICK, 6, 0, 0, 0}, {B_LANTERN, 4, 0, 0, 0},
-            {B_DIRT, 64, 0, 0, 0}, {0, 0, 0, 0, 0}, {B_GLASS, 2, 0, 0, 0},
-            {B_LOG, 9, 0, 0, 0}, {I_COAL, 14, 0, 0, 0}, {I_AMBER, 3, 0, 0, 0}, {B_SAND, 22, 0, 0, 0}, {0, 0, 0, 0, 0}, {I_IRON, 2, 0, 0, 0},
-            {B_DIRT, 18, 0, 0, 0}, {I_WOOD_PICK, 1, 0, 0, 0}, {I_COPPER, 5, 0, 0, 0}, {0, 0, 0, 0, 0}, {I_CRYSTAL, 1, 0, 0, 0}};
+            {.item = I_STONE_PICK, .count = 1}, {.item = B_COBBLE, .count = 37}, {.item = B_PLANKS, .count = 12}, {.item = I_STICK, .count = 6}, {.item = B_LANTERN, .count = 4},
+            {.item = B_DIRT, .count = 64}, {.item = 0}, {.item = B_GLASS, .count = 2},
+            {.item = B_LOG, .count = 9}, {.item = I_COAL, .count = 14}, {.item = I_AMBER, .count = 3}, {.item = B_SAND, .count = 22}, {.item = 0}, {.item = I_IRON, .count = 2},
+            {.item = B_DIRT, .count = 18}, {.item = I_WOOD_PICK, .count = 1}, {.item = I_COPPER, .count = 5}, {.item = 0}, {.item = I_CRYSTAL, .count = 1}};
         if (g.mode == MODE_SURVIVAL)
             for (int i = 0; i < BAG_SLOTS; i++)
                 g.inv[i] = bag[i];

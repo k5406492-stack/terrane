@@ -38,6 +38,6 @@ int lamps_update(Lamps *l, World *w, int x, int z, int cells);
 /* The light in cell (x, y, z), 0 where none is kept. */
 int lamps_at(const Lamps *l, const World *w, int x, int y, int z);
 /* How bright a block shines, 0 to 15. */
-int lamp_of(uint8_t b);
+int lamp_of(Block b);
 
 #endif

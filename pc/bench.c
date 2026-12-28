@@ -153,7 +153,7 @@ int main(int argc, char **argv)
                     for (int h = 0; h < 6; h++)
                         world_edit(&g.world, fx + x, y + h, fz + z, B_AIR);
                     const int edge = x == -4 || x == 4 || z == -5 || z == 5;
-                    world_edit(&g.world, fx + x, y, fz + z, edge ? S_FENCE : (uint8_t)(S_WHEAT + (x + z + 9) % 3));
+                    world_edit(&g.world, fx + x, y, fz + z, edge ? S_FENCE : (Block)(S_WHEAT + (x + z + 9) % 3));
                 }
             for (int k = 0; k < 4; k++)
                 world_edit(&g.world, fx - 4 + 8 * (k & 1), y + 1, fz - 5 + 10 * (k >> 1), S_TORCH);

@@ -376,6 +376,129 @@ def daisy(petal, heart, seed, tall):
     return px
 
 
+# --- 2.5: under the ground ---
+DRIP = [(98, 74, 60), (120, 94, 78), (140, 112, 94), (166, 138, 116)]
+
+
+def drip(tip, down):
+    """Pointed dripstone: the wider part, and the last of it with its point."""
+    px, rnd = blank(), random.Random(31 + tip)
+    for y in range(16):
+        k = y if down else 15 - y                   # from where it grows out
+        half = (4.2 - k * .27) if tip else 5.6 - k * .09
+        if tip and k > 13:
+            half = .6 if k == 14 else 0
+        lo, hi = round(7.5 - half + .5), round(7.5 + half)
+        for x in range(lo, hi + 1):
+            t = 3 if x == lo else 0 if x == hi else 2 if x < 7 else 1
+            px[y][x] = DRIP[max(0, min(3, t - (rnd.random() < .22) + (rnd.random() < .12)))]
+        if k % 5 == 3 and half > 1.5:
+            for x in range(lo, hi + 1):
+                px[y][x] = DRIP[0 if x > 7 else 1]
+    return px
+
+
+def vine(lit):
+    px, rnd = blank(), random.Random(41)
+    pal = [(48, 72, 26), (68, 98, 34), (92, 126, 46), (118, 152, 60)]
+    for x0, sway in ((4, 0), (8, 2), (11, 1)):
+        for y in range(16):
+            x = x0 + ((y + sway) // 3) % 2
+            px[y][x] = pal[1 if y % 3 else 0]
+            if (y + x0) % 4 < 2:
+                for q in ((x - 1, x - 2) if (y // 4 + x0) % 2 else (x + 1, x + 2)):
+                    if 0 <= q < 16 and rnd.random() < .85:
+                        px[y][q] = pal[2 if q % 2 else 3]
+    if lit:
+        for x, y in ((3, 5), (9, 2), (11, 9), (6, 11)):
+            for j, r in enumerate(["ab", "bc"]):
+                for i, c in enumerate(r):
+                    px[y + j][x + i] = {"a": (255, 238, 150), "b": (250, 182, 62), "c": (206, 120, 30)}[c]
+            px[y - 1][x] = pal[0]
+    return px
+
+
+def cobweb():
+    px = blank()
+    a, b = (236, 238, 240), (196, 200, 206)
+    for k in range(16):
+        px[k][k] = px[k][15 - k] = a
+        px[k][7 if k < 8 else 8] = px[7 if k < 8 else 8][k] = b
+    for r in (3, 6):
+        for t in range(-r, r + 1):
+            bend = r - (abs(t) * (r - abs(t))) // (r + 1) // 2
+            for x, y in ((7 + t, 7 - bend), (8 + t, 8 + bend), (7 - bend, 7 + t), (8 + bend, 8 + t)):
+                if 0 <= x < 16 and 0 <= y < 16:
+                    px[y][x] = b if (x + y) % 3 else a
+    return px
+
+
+def rail():
+    px = blank()
+    for y in (1, 5, 9, 13):
+        for x in range(1, 15):
+            px[y][x], px[y + 1][x] = WOOD[2 if (x * 3 + y) % 5 else 1], WOOD[0]
+    for y in range(16):
+        for x, c in ((2, (214, 214, 218)), (3, (142, 142, 148)), (12, (214, 214, 218)), (13, (142, 142, 148))):
+            px[y][x] = c
+    return px
+
+
+def broadleaf():
+    """From above: one wide leaf, notched where its stem comes in."""
+    px, pal = blank(), [(60, 92, 34), (82, 122, 44), (104, 148, 54), (132, 176, 72)]
+    for y in range(16):
+        for x in range(16):
+            dx, dy = x - 7.5, y - 7.5
+            if abs(dx) + abs(dy) > 12.5 or max(abs(dx), abs(dy)) > 7.6 or (y > 11 and abs(dx) < (y - 10) * .5):
+                continue
+            edge = abs(dx) + abs(dy) > 11 or max(abs(dx), abs(dy)) > 7
+            rib = abs(dx) < 1 or (abs(abs(dx) - (12 - y) * .9) < .6 and y < 12)
+            px[y][x] = pal[0 if edge else 3 if rib else 2 if (x * 5 + y * 3) % 7 < 4 else 1]
+    return px
+
+
+def lichen():
+    px, rnd = blank(), random.Random(57)
+    pal = [(78, 96, 88), (112, 134, 120), (146, 172, 150), (188, 210, 184)]
+    for x0, y0, r in ((3, 3, 3), (10, 4, 4), (6, 10, 4), (13, 12, 3), (1, 13, 2)):
+        for y in range(16):
+            for x in range(16):
+                d = abs(x - x0) + abs(y - y0) + rnd.random() * 1.6
+                if d < r + 1 and rnd.random() < .86:
+                    px[y][x] = pal[3 if d < 1.3 else 2 if d < r - .6 else rnd.choice([0, 1])]
+    return px
+
+
+def roots():
+    px, rnd = blank(), random.Random(61)
+    pal = [(104, 70, 48), (138, 96, 66), (170, 126, 90)]
+    for x0 in (2, 5, 7, 10, 13):
+        x = x0
+        for y in range(rnd.randrange(8, 16)):
+            px[y][x] = pal[2 if y < 2 else rnd.choice([0, 1, 1])]
+            if y % 3 == 2:
+                x = max(0, min(15, x + rnd.choice([-1, 0, 1])))
+                px[y][x] = pal[1]
+    for x in range(1, 15):
+        if x % 4:
+            px[0][x] = pal[1]
+    return px
+
+
+def cluster():
+    """Crystals grown out of the rock, for the slot and the hand."""
+    px = blank()
+    pal = {"d": (84, 56, 142), "m": (128, 94, 194), "l": (168, 132, 228), "w": (226, 206, 255)}
+    rows = ["................", "................", ".......w........", "......wlm.......", "......wlm...w...", "...w..wlm..wlm..",
+            "..wlm.wlm..wlm..", "..wlm.wlmd.wlmd.", "..wlmdwlmd.wlmd.", "...wlmwlmdwlmd..", ".w.wlmwlmdwlmd.w", "wlm.wlwlmdlmd.wm",
+            "wlmmwlwlmdlmdwlm", ".wlmdwwlmdlmdlmd", "..dmddmlmddmdmd.", "...dddddddddd..."]
+    for y, r in enumerate(rows):
+        for x, c in enumerate(r):
+            px[y][x] = pal.get(c)
+    return px
+
+
 SPRITES = {
     "ORB": orb(), "TORCH": torch(), "FLAME": flame(), "LADDER": ladder(), "BED_HEAD": bed_top(True), "BED_FOOT": bed_top(False),
     "BED_SIDE_HEAD": bed_side(True), "BED_SIDE": bed_side(False),
@@ -394,6 +517,8 @@ SPRITES = {
     "WHEAT_RIPE": wheat(3), "REEDS": reeds(), "BERRY_BUSH": berry_bush(), "GLASS": glass(), "LANTERN": lantern(),
     "LANTERN_TOP": lantern_top(), "LANTERN_ITEM": lantern(True), "BELL_ITEM": bell_item(),
     "PORTAL": swirl(), "SPARK_TORCH": spark_torch(1), "SPARK_TORCH_OFF": spark_torch(0),
+    "DRIP_TIP": drip(1, 0), "DRIP": drip(0, 0), "DRIP_TIP_DOWN": drip(1, 1), "DRIP_DOWN": drip(0, 1), "VINE": vine(0), "VINE_LIT": vine(1),
+    "WEB": cobweb(), "RAIL": rail(), "BROADLEAF": broadleaf(), "LICHEN": lichen(), "ROOTS": roots(), "CLUSTER": cluster(),
 }
 
 
