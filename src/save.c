@@ -6,7 +6,8 @@
  * others keep theirs, so old saves and older builds read them right; one saved is left out */
 #define KIND_GONE 2
 
-static const char MAGIC[16] = "STRATA WORLD 7\n";   /* and its 0 byte */
+static const char MAGIC[16] = "STRATA WORLD 8\n";   /* and its 0 byte */
+static const char MAGIC_7[16] = "STRATA WORLD 7\n";
 static const char MAGIC_6[16] = "STRATA WORLD 6\n";
 static const char MAGIC_5[16] = "STRATA WORLD 5\n";
 static const char MAGIC_4[16] = "STRATA WORLD 4\n";
@@ -67,6 +68,10 @@ static int chest_was(int slot) { return slot / 8 * 9 + slot % 8; }
 #define OVEN_BYTES (24 + 6 * OVEN_SLOTS)
 #define KEPT_BYTES 20
 #define DROP_BYTES 22
+/* and version 8 */
+#define BOAT_BYTES 16
+#define TILE_BYTES (4 + 4 * MAP_TILE_CELLS)
+#define HUNT_BYTES 16
 
 static int filled(const Chest *c)
 {
@@ -90,7 +95,8 @@ long save_size(const Game *g)
         n += 12 + 6L * filled(&g->chests.all[i]);
     n += 8 + 4L * worldgen_kept_land();
     return n + MORE + 2 * (BAG_SLOTS - HEAD_SLOTS) + 3 * BAG_SLOTS + 6 * WORN_SLOTS + 4 + (long)OVEN_BYTES * g->furnaces.n +
-           4 + (long)KEPT_BYTES * animals_kept(&g->animals) + 4 + (long)DROP_BYTES * drops_count(&g->drops);
+           4 + (long)KEPT_BYTES * animals_kept(&g->animals) + 4 + (long)DROP_BYTES * drops_count(&g->drops) +
+           4 + (long)BOAT_BYTES * boats_count(&g->boats) + 4 + (long)TILE_BYTES * g->explored.n + HUNT_BYTES;
 }
 
 static void put_slot(uint8_t *p, const Slot *s)
@@ -228,6 +234,26 @@ long save_write(const Game *g, uint8_t *buf)
         buf[at + 20] = d->realm, buf[at + 21] = 0;
         at += DROP_BYTES;
     }
+    put32(buf + at, (uint32_t)boats_count(&g->boats)), at += 4;
+    for (int i = 0; i < BOATS_MAX; i++) {
+        const Boat *b = &g->boats.b[i];
+        if (!b->alive)
+            continue;
+        put32(buf + at, (uint32_t)b->x), put32(buf + at + 4, (uint32_t)b->y), put32(buf + at + 8, (uint32_t)b->z);
+        put16(buf + at + 12, (unsigned)(b->yaw & ANGLE_MASK)), buf[at + 14] = b->realm, buf[at + 15] = 0;
+        at += BOAT_BYTES;
+    }
+    put32(buf + at, (uint32_t)g->explored.n), at += 4;
+    for (int i = 0; i < g->explored.n; i++, at += TILE_BYTES) {
+        const MapTile *t = &g->explored.t[i];
+        put16(buf + at, (unsigned)(t->tx & 0xFFFF)), put16(buf + at + 2, (unsigned)(t->tz & 0xFFFF));
+        for (int k = 0; k < MAP_TILE_CELLS; k++)
+            put32(buf + at + 4 + 4 * k, t->row[k]);
+    }
+    memset(buf + at, 0, HUNT_BYTES);
+    if (g->hunt.on)
+        buf[at] = 1, buf[at + 1] = g->hunt.y, put32(buf + at + 4, (uint32_t)g->hunt.x), put32(buf + at + 8, (uint32_t)g->hunt.z);
+    put32(buf + at + 12, (uint32_t)g->hunt.found), at += HUNT_BYTES;
     put32(buf + 16, (uint32_t)at);
     put32(buf + 20, check_of(buf, at));
     return at;
@@ -243,8 +269,11 @@ static int position_ok(fix x, fix y, fix z)
  * the version */
 static long head_of(const uint8_t *buf, long len, int *version)
 {
-    *version = 7;
+    *version = 8;
     if (len >= SAVE_HEAD && !memcmp(buf, MAGIC, 16))
+        return SAVE_HEAD;
+    *version = 7;
+    if (len >= SAVE_HEAD && !memcmp(buf, MAGIC_7, 16))
         return SAVE_HEAD;
     *version = 6;
     if (len >= SAVE_HEAD && !memcmp(buf, MAGIC_6, 16))
@@ -420,6 +449,52 @@ static int the_rest(const uint8_t *buf, long len, long *at, SaveInfo *s, Game *g
     return 0;
 }
 
+/* What version 8 has after that, from at on; given g, it goes there. */
+static int the_late(const uint8_t *buf, long len, long *at, SaveInfo *s, Game *g)
+{
+    long p = *at;
+    if (p + 4 > len)
+        return -1;
+    s->boats = (long)get32(buf + p), p += 4;
+    if (s->boats < 0 || s->boats > BOATS_MAX || s->boats > (len - p) / BOAT_BYTES)
+        return -1;
+    for (long i = 0; i < s->boats; i++, p += BOAT_BYTES) {
+        const fix x = (fix)get32(buf + p), y = (fix)get32(buf + p + 4), z = (fix)get32(buf + p + 8);
+        if (!position_ok(x, y, z) || get16(buf + p + 12) > ANGLE_MASK || buf[p + 14] >= REALMS || buf[p + 15])
+            return -1;
+        if (g && boats_put(&g->boats, buf[p + 14], x, y, z, (int)get16(buf + p + 12)) < 0)
+            return -1;
+    }
+    if (p + 4 > len)
+        return -1;
+    s->seen = (long)get32(buf + p), p += 4;
+    if (s->seen < 0 || s->seen > MAP_TILES_MOST || s->seen > (len - p) / TILE_BYTES)
+        return -1;
+    for (long i = 0; i < s->seen; i++, p += TILE_BYTES) {
+        const int tx = (int16_t)get16(buf + p), tz = (int16_t)get16(buf + p + 2);
+        if (tx < -(32768 >> MAP_TILE_LOG) || tx >= 32768 >> MAP_TILE_LOG || tz < -(32768 >> MAP_TILE_LOG) || tz >= 32768 >> MAP_TILE_LOG)
+            return -1;
+        for (long k = 0; k < i; k++)            /* each only once */
+            if (!memcmp(buf + p, buf + p - (k + 1) * TILE_BYTES, 4))
+                return -1;
+        if (g) {
+            if (explored_see(&g->explored, tx * (1 << MAP_TILE_LOG), tz * (1 << MAP_TILE_LOG)) < 0)
+                return -1;
+            for (int k = 0; k < MAP_TILE_CELLS; k++)
+                g->explored.t[g->explored.n - 1].row[k] = get32(buf + p + 4 + 4 * k);
+        }
+    }
+    if (p + HUNT_BYTES > len)
+        return -1;
+    const int32_t x = (int32_t)get32(buf + p + 4), z = (int32_t)get32(buf + p + 8), found = (int32_t)get32(buf + p + 12);
+    if (buf[p] > 1 || buf[p + 2] || buf[p + 3] || found < 0 || !place_ok(x, z, buf[p + 1], 0) || (!buf[p] && (buf[p + 1] || x || z)))
+        return -1;
+    if (g)
+        g->hunt = (Hunt){.on = buf[p], .y = buf[p + 1], .x = x, .z = z, .found = found};
+    *at = p + HUNT_BYTES;
+    return 0;
+}
+
 int save_check(const uint8_t *buf, long len, SaveInfo *info)
 {
     int version;
@@ -501,6 +576,8 @@ int save_check(const uint8_t *buf, long len, SaveInfo *info)
         return -1;
     if (s.version >= 5 && the_rest(buf, len, &at, &s, 0))
         return -1;
+    if (s.version >= 8 && the_late(buf, len, &at, &s, 0))
+        return -1;
     if (at != len)
         return -1;
     *info = s;
@@ -531,6 +608,19 @@ int save_put_rest(Game *g, const uint8_t *buf, long len)
     for (long i = 0; i < s.chunks; i++)
         at += 10 + 3L * (long)count_of(get16(buf + at + 8));
     return chests_and_areas(buf, len, &at, &s, 0) || the_rest(buf, len, &at, &s, g) ? -1 : 0;
+}
+
+int save_put_late(Game *g, const uint8_t *buf, long len)
+{
+    SaveInfo s;
+    if (save_check(buf, len, &s))
+        return -1;
+    if (s.version < 8)
+        return 0;
+    long at = SAVE_HEAD;
+    for (long i = 0; i < s.chunks; i++)
+        at += 10 + 3L * (long)count_of(get16(buf + at + 8));
+    return chests_and_areas(buf, len, &at, &s, 0) || the_rest(buf, len, &at, &s, 0) || the_late(buf, len, &at, &s, g) ? -1 : 0;
 }
 
 int save_put_changes(World *w, const uint8_t *buf, long len)

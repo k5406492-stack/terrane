@@ -20,7 +20,7 @@ typedef struct {
 } Chests;
 
 /* what kind of place a chest of the land stands in, for what it holds */
-enum { LOOT_WILD, LOOT_HOME, LOOT_STORE, LOOT_FORGE, LOOT_HOLLOW, LOOT_EMBER, LOOT_TREASURE, LOOTS };
+enum { LOOT_WILD, LOOT_HOME, LOOT_STORE, LOOT_FORGE, LOOT_HOLLOW, LOOT_EMBER, LOOT_TREASURE, LOOT_WRECK, LOOTS };
 void chest_loot(uint32_t seed, int loot, int x, int y, int z, Slot s[CHEST_SLOTS]);
 
 /* Which one stands there: its number, -1 if none is kept. */

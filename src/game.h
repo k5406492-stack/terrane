@@ -26,6 +26,10 @@
 #include "weather.h"
 #include "arrows.h"
 #include "spark.h"
+#include "boat.h"
+#include "map.h"
+#include "fish.h"
+#include "hunt.h"
 
 #define SKIP_RATE 20u          /* ... this many times as fast: 3 s of it */
 #define SKIP_TIME_MS 60000u   /* creative: the time key moves the day on a minute */
@@ -61,7 +65,7 @@ enum { CAM_EYES, CAM_BEHIND, CAM_FRONT, CAMS };
 /* What the folk trade (bag.c): so many things each, each so often, and again after a while. */
 enum { TRADES = 6, TRADE_MOST = 8, TRADE_AGAIN_MS = 600000 };
 
-typedef struct {
+typedef struct Game {
     World world;
     Player player;
     int mode;                 /* MODE_SURVIVAL or MODE_CREATIVE */
@@ -162,6 +166,15 @@ typedef struct {
     int view_straight;        /* it is going straight behind you: no room over the shoulder */
     fix aim;                  /* how far off what you look at is (REACH: nothing near) */
     You you;                  /* how you look from outside (you.h) */
+    /* 2.4 */
+    Boats boats;              /* (boat.h; saved) */
+    Explored explored;        /* where you have been, for the map (map.h; saved) */
+    int map_open;             /* MAP_*: its screen is up, and you stand still */
+    int map_drawn;            /* it is in the buffer already, as map_key says */
+    uint32_t map_shown;
+    int map_x, map_z, map_zoom;    /* the middle of it, and how far out: the map's own */
+    Fishing fishing;          /* (fish.h) */
+    Hunt hunt;                /* buried treasure (hunt.h; saved) */
 } Game;
 
 #define RIFT_MS 2000
@@ -178,6 +191,12 @@ int game_held(const Game *g);
 /* Wake up again at the spawn point after being knocked out, keeping the bag. The world
  * is made again round it if it's out of the window (about a second, like a load). */
 void game_wake(Game *g);
+/* One of what you hold is used up (survival); it wears by so much; a random number. */
+void game_use_one(Game *g);
+void game_wear_held(Game *g, int by);
+uint32_t game_rnd(Game *g);
+/* The first liquid you look at, before any block: 1 and its place. */
+int game_liquid_seen(const Game *g, int *x, int *y, int *z);
 /* Show a short message over the hotbar. */
 void game_note(Game *g, const char *s);
 /* Go through the rift now: to the Hollow from the surface, or back to the ring you came

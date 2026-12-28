@@ -9,7 +9,7 @@
 #define PITCH_MAX DEG(88)
 
 /* What the player asked for this frame; each platform fills it from its own keys. */
-typedef struct {
+typedef struct Input {
     int move_x, move_z;      /* -1, 0, 1: strafe left/right, back/forward */
     int jump;                /* held */
     int sneak;               /* held: slowly, and over no edge (flying: down; on a ladder: hold on) */

@@ -36,7 +36,7 @@ int bag_creative_tab(int tab, uint8_t *out)
     for (int b = B_AIR + 1; b < I_END; b++) {
         if (!item_valid(b))
             continue;
-        const int of = item_food(b) ? TAB_FOOD : item_life(b) || item_tool(b, &level) || item_worn(b) || b == I_ARROW ? TAB_TOOLS
+        const int of = item_food(b) ? TAB_FOOD : item_life(b) || item_tool(b, &level) || item_worn(b) || b == I_ARROW || (b >= I_BOAT && b <= I_COMPASS) || b == I_TREASURE_MAP ? TAB_TOOLS
                      : item_is_block(b) ? TAB_BLOCKS : TAB_REST;
         if (tab == TAB_ALL || tab == of)
             out[n++] = (uint8_t)b;

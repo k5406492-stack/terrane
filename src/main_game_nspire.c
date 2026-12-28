@@ -154,7 +154,7 @@ static int pause_menu(int *scale, unsigned *saved_changes)
     int held = ~0, world = 1, result = -1;    /* keys down on arrival: already pressed */
     while (result < 0) {
         if (world) {
-            game.bag_drawn = 0;           /* (the Tab screen may be under the menu) */
+            game.bag_drawn = game.map_drawn = 0;      /* (the Tab screen may be under the menu) */
             game_draw_plain(&game, fb, *scale);
             pause_dim(fb);
             world = 0;
@@ -365,7 +365,7 @@ int main(int argc, char **argv)
         Input in = {0};
         /* keys that act once per press: the bag, and moving about in it */
         if (pressed(isKeyPressed(KEY_NSPIRE_ESC), 1, &keys_held)) {
-            if (!game.bag_open)
+            if (!game.bag_open && !game.map_open)
                 break;
             in.back = 1;
         }
@@ -416,7 +416,7 @@ int main(int argc, char **argv)
                 break;                    /* save and quit: as Esc does */
             menu_was = 1, keys_held = ~0;
             still_forget(&still);         /* the menu is on the screen: draw the view again */
-            game.bag_drawn = 0;
+            game.bag_drawn = game.map_drawn = 0;
             frame_start = clock_us(), frame_rtc = clock_rtc();   /* the pause isn't a frame */
             continue;
         }
@@ -432,7 +432,7 @@ int main(int argc, char **argv)
         uint32_t key[GAME_KEYS];
         game_picture_keys(&game, scale, key);
 #ifndef NO_STAND_STILL
-        const int plain = !game.bag_open && !game.knocked_out && !game.travelling;
+        const int plain = !game.bag_open && !game.map_open && !game.knocked_out && !game.travelling;
 #else
         const int plain = 0;
 #endif
@@ -533,7 +533,7 @@ int main(int argc, char **argv)
         if (game.changes != saved_changes && now - saved_at >= AUTOSAVE_S) {
             save_world("autosave");
             saved_changes = game.changes, saved_at = clock_rtc();
-            game.out_drawn = game.bag_drawn = 0;     /* the notice covered those screens */
+            game.out_drawn = game.bag_drawn = game.map_drawn = 0;     /* the notice covered those screens */
             still_forget(&still);        /* and the view */
             frame_start = clock_us(), frame_rtc = clock_rtc();   /* not a slow frame */
         }

@@ -23,5 +23,5 @@ static inline const uint16_t *item_icon(int item)
     default: break;
     }
     return item == B_DOOR ? ICON_PIXELS[ICON_COUNT]
-         : item >= ITEM_FIRST && item < I_CUBES ? ICON_PIXELS[item - ITEM_FIRST] : 0;
+         : ICON_OF(item) >= 0 ? ICON_PIXELS[ICON_OF(item)] : 0;
 }

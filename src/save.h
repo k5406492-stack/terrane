@@ -3,8 +3,9 @@
  * check number over the whole file means a damaged or foreign file is refused, never
  * half-read.
  *
- * Version 7 (written now, 2.0; version 6 is the same without the ember world and the later items):
- *   0   "STRATA WORLD 7\n" and a 0 byte
+ * Version 8 (written now, 2.4; version 7 is the same without its last three parts, version 6 also without the
+ * ember world and the later items):
+ *   0   "STRATA WORLD 8\n" and a 0 byte
  *   16  length of the whole file          (all numbers 4 bytes, lowest byte first,
  *   20  check: FNV-1a of bytes 0 to 15 (from version 7) and 24 to the end         unless said otherwise)
  *   24  seed
@@ -29,7 +30,7 @@
  *   then the number of areas without villages (4 bytes), and per area: x, z (2 bytes each,
  *       signed; an area is 64 x 64 blocks): where you had built before there were villages
  *
- *   Versions 5 to 7 have more after that (a slot is 6 bytes: item, count, wear (2), enchantment, 0; an
+ *   Versions 5 to 8 have more after that (a slot is 6 bytes: item, count, wear (2), enchantment, 0; an
  *   empty one all 0), in this order:
  *       64 bytes: food, of 20; a 0 byte; how well fed (2); tiredness (2); 1 if there is a bed
  *           to wake in, its realm; its x, y, z (4 each); experience (4); weather: 1 if it
@@ -43,6 +44,10 @@
  *           it is shorn, 0, how long it is still a baby, ms (4)
  *       the number of things on the ground (4), and per thing: x, y, z (4 each), its slot,
  *           experience (2), realm, 0
+ *       (from version 8) the number of boats (4), and per boat: x, y, z (4 each), which way (2), realm, 0
+ *       the number of pieces of map seen (4), and per piece of 512 x 512 blocks: x, z (2 each, signed), then
+ *           32 rows of 32 bits (4 each), a bit per 16 x 16 blocks
+ *       16 bytes: 1 if a treasure lies buried, its y, 0, 0, its x, z (4 each), how many were found (4)
  *   and in its chests a filled slot has 6 bytes: slot, item, count, wear (2), enchantment.
  *   Changed blocks may have numbers from B_SHAPED on (shapes.h).
  * Version 5 (between releases) is still read: its bag had 24 slots, the first 8 of them the hotbar, its chests
@@ -94,6 +99,7 @@ typedef struct {
     int xp, raining, weather_ms;
     Slot worn[WORN_SLOTS];
     long furnaces, kept, drops;
+    long boats, seen;         /* version 8 */
 } SaveInfo;
 
 /* Check a whole save: 0 and fills info if it is right in every part, -1 if not. */
@@ -104,3 +110,5 @@ int save_put_changes(World *w, const uint8_t *buf, long len);
 int save_put_chests(Chests *c, const uint8_t *buf, long len);
 /* And its furnaces, your animals and what lies on the ground (version 5), into g. */
 int save_put_rest(Game *g, const uint8_t *buf, long len);
+/* And its boats, what is seen of the map and the treasure (version 8). */
+int save_put_late(Game *g, const uint8_t *buf, long len);

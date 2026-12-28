@@ -39,9 +39,15 @@ enum {
     /* shapes that came later */
     I_MORE = I_CUBES + B_COUNT - B_CUBES,
     I_BLUE_FLOWER = I_MORE, I_WHITE_FLOWER, I_PANE,
+    /* 2.4: things again, for exploring */
+    I_LATE,
+    I_BOAT = I_LATE, I_MAP, I_COMPASS, I_ROD, I_FISH, I_COOKED_FISH, I_TREASURE_MAP,
     I_END
 };
-#define ICON_COUNT (I_CUBES - ITEM_FIRST)
+/* the things with a name and a picture of their own: I_STICK .., then I_LATE .. */
+#define ICON_COUNT (I_CUBES - ITEM_FIRST + I_END - I_LATE)
+#define ICON_ITEM(n) ((n) < I_CUBES - ITEM_FIRST ? ITEM_FIRST + (n) : I_LATE + (n) - (I_CUBES - ITEM_FIRST))
+#define ICON_OF(i) ((i) >= ITEM_FIRST && (i) < I_CUBES ? (i) - ITEM_FIRST : (i) >= I_LATE && (i) < I_END ? (i) - I_LATE + I_CUBES - ITEM_FIRST : -1)
 /* The item a block is held as, and the block an item is put down as (0: it is no cube). */
 #define ITEM_OF(b) ((b) < B_CUBES ? (int)(b) : I_CUBES + (int)(b) - B_CUBES)
 static inline int item_cube(int i) { return i < B_HELD ? i : i >= I_CUBES && i < I_MORE ? i - I_CUBES + B_CUBES : 0; }

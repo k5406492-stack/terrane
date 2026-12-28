@@ -1875,7 +1875,7 @@ static void test_survival(Game *g)
      * bags older than 2026-12-24 */
     static const uint8_t ELSE[] = {I_BEEF, I_PORK, I_MUTTON, I_CHICKEN, I_LEATHER, I_FEATHER, I_STRING, I_SEEDS,
                                    I_BERRIES, I_CROWN, I_HORN, I_POWDER, I_SLIMEBALL, I_BONES, I_EMBER_ROD,
-                                   I_WATER_BUCKET, I_LAVA_BUCKET, I_MILK_BUCKET};
+                                   I_WATER_BUCKET, I_LAVA_BUCKET, I_MILK_BUCKET, I_FISH, I_TREASURE_MAP};
     for (int i = 0; i < (int)sizeof ELSE; i++)
         had[ELSE[i]] = 1;
     for (int again = 0; again < 2; again++)
@@ -1883,7 +1883,8 @@ static void test_survival(Game *g)
             if (had[i] && item_smelted(i))
                 had[item_smelted(i)] = 1;
     int all_had = 1;
-    for (int i = ITEM_FIRST; i < I_CUBES; i++) {
+    for (int n = 0; n < ICON_COUNT; n++) {
+        const int i = ICON_ITEM(n);
         if (!had[i])
             printf("  %s can't be had\n", item_name(i));
         all_had &= had[i];
@@ -2581,7 +2582,7 @@ static void test_save(void)
           info.x == a.player.x && info.y == a.player.y && info.z == a.player.z &&
           info.yaw == a.player.yaw && info.pitch == a.player.pitch && info.slot == 5 &&
           info.inv[3].item == B_CHEST && info.inv[3].count == 17 && info.mode == MODE_SURVIVAL &&
-          info.health == 13 && info.version == 7 && info.spawn_z == FIX(44) + 77 &&
+          info.health == 13 && info.version == 8 && info.spawn_z == FIX(44) + 77 &&
           info.day_ms == 412345, "save reads back: seed %u, %ld changes in %ld chunks",
           (unsigned)info.seed, info.changes, info.chunks);
     printf("  save: %ld bytes for %ld changed blocks in %ld chunks\n", len, info.changes,
@@ -2846,12 +2847,14 @@ static void test_save(void)
         flat += item_icon(b) != 0;
     CHECK(flat == 6 && item_icon(B_DOOR) && item_icon(B_REEDS) && item_icon(B_LANTERN) && !item_icon(0) && !item_icon(B_CHEST),
           "only a few blocks have a picture (%d)", flat);
-    for (int i = I_MORE; i < I_END; i++)
+    for (int i = I_MORE; i < I_LATE; i++)
         CHECK(item_icon(i) && item_shape(i) && item_name(i)[0] && item_drop(item_shape(i), 1, 2, 3) == i, "shape %d has a picture and a name", i);
     for (int i = I_CUBES; i < I_MORE; i++)
         CHECK(!item_icon(i) && item_cube(i) == i - I_CUBES + B_CUBES && ITEM_OF(item_cube(i)) == i, "cube %d is drawn as one", i);
-    for (int i = ITEM_FIRST; i < I_CUBES; i++)
-        CHECK(item_icon(i) && item_icon(i) != item_icon(B_DOOR), "thing %d has its own picture", i);
+    for (int n = 0; n < ICON_COUNT; n++) {
+        const int i = ICON_ITEM(n);
+        CHECK(ICON_OF(i) == n && item_icon(i) == ICON_PIXELS[n] && item_name(i)[0], "thing %d has its own picture", i);
+    }
     /* a new world: you look where it is open, not at a wall in front of your nose */
     static const uint32_t SEEDS[] = {605544043, 777, 4242, 1, 2, 3};
     int open = 0;
@@ -4539,7 +4542,7 @@ static void test_chests(void)
     uint8_t *buf = malloc((size_t)len);
     CHECK(save_write(g, buf) == len, "a save's size with chests");
     SaveInfo info;
-    CHECK(save_check(buf, len, &info) == 0 && info.version == 7 && info.chests == 2 && info.areas == 1, "it checks out");
+    CHECK(save_check(buf, len, &info) == 0 && info.version == 8 && info.chests == 2 && info.areas == 1, "it checks out");
     worldgen_free_land();
     CHECK(game_load(&b, buf, len) == 0, "loaded");
     int ax = 0, az = 0;
@@ -4616,21 +4619,21 @@ static void test_chests(void)
     game_free(&b);
 
     /* a version 5 save (between releases): 24 slots in the bag, and a day half as long */
-    const long rest = c5 + 8;
+    const long rest = c5 + 8, l7 = len - 24 - 16 * boats_count(&g->boats) - 132 * g->explored.n;      /* (without version 8's last parts) */
     memcpy(odd, buf, (size_t)rest + 64);
     memcpy(odd, "STRATA WORLD 5\n", 16);
     memcpy(odd + rest + 64, buf + rest + 64 + 24, 72);
-    memcpy(odd + rest + 64 + 72, buf + rest + 64 + 24 + 108, (size_t)(len - rest - 64 - 24 - 108));
+    memcpy(odd + rest + 64 + 72, buf + rest + 64 + 24 + 108, (size_t)(l7 - rest - 64 - 24 - 108));
     const uint32_t noon = 123456;
     for (int k = 0; k < 4; k++)
         odd[112 + k] = (uint8_t)(noon >> (8 * k));
-    save_sum(odd, len - 60);
-    CHECK(save_check(odd, len - 60, &info) == 0 && info.version == 5 && info.day_ms == 2 * noon, "a version 5 save checks out");
-    CHECK(game_load(&b, odd, len - 60) == 0 && !moved_wrong(&b, g) && b.food == g->food && b.xp == g->xp && b.slot == g->slot,
+    save_sum(odd, l7 - 60);
+    CHECK(save_check(odd, l7 - 60, &info) == 0 && info.version == 5 && info.day_ms == 2 * noon, "a version 5 save checks out");
+    CHECK(game_load(&b, odd, l7 - 60) == 0 && !moved_wrong(&b, g) && b.food == g->food && b.xp == g->xp && b.slot == g->slot,
           "and loads, its bag and chests in their new rows (%d)", moved_wrong(&b, g));
     odd[49] = 8;
-    save_sum(odd, len - 60);
-    CHECK(save_check(odd, len - 60, &info) != 0, "it had no ninth slot to pick");
+    save_sum(odd, l7 - 60);
+    CHECK(save_check(odd, l7 - 60, &info) != 0, "it had no ninth slot to pick");
     game_free(&b);
     free(odd), free(buf);
 
@@ -6246,7 +6249,7 @@ static void test_lush_land(void)
                             continue;
                         chests++, hung += !block_solid(world_get(&w, qx, qy - 1, qz)) || block_solid(world_get(&w, qx, qy + 1, qz));
                         const int what = worldgen_loot(seed, REALM_SURFACE, qx, qz);
-                        loot += what == LOOT_TREASURE;
+                        loot += what == LOOT_TREASURE || what == LOOT_WRECK;
                         Slot s[CHEST_SLOTS];
                         chest_loot(seed, what, qx, qy, qz, s);
                         int n = 0;
@@ -6795,11 +6798,491 @@ static void test_trading(void)
     game_free(&g);
 }
 
+/* 2.4: the new things, and what version 8 of the save keeps of them. */
+static void test_exploring(void)
+{
+    static Game g, b;
+    static uint8_t buf[400000], again[400000];
+    CHECK(game_init(&g, 777, MODE_SURVIVAL) == 0, "a world to explore");
+    CHECK(item_stack(I_BOAT) == 1 && item_stack(I_MAP) == 1 && item_stack(I_FISH) == STACK_MAX && item_life(I_ROD) == 64 &&
+          item_smelted(I_FISH) == I_COOKED_FISH && item_food(I_COOKED_FISH) > item_food(I_FISH) && !item_cube(I_BOAT) && !item_shape(I_ROD),
+          "what the new things are");
+    /* how they are made */
+    static const struct { uint8_t item; const char *lay; uint8_t of[2]; } MADE[] = {
+        {I_BOAT, "A AAAA   ", {B_PLANKS, 0}}, {I_ROD, "  A ABA B", {I_STICK, I_STRING}},
+        {I_COMPASS, " A ABA A ", {I_IRON, I_SPARK_DUST}}, {I_MAP, "AAAABAAAA", {B_REEDS, I_COMPASS}}};
+    for (int k = 0; k < 4; k++) {
+        Slot grid[GRID_CELLS];
+        memset(grid, 0, sizeof grid);
+        for (int i = 0; i < GRID_CELLS; i++)
+            if (MADE[k].lay[i] != ' ')
+                grid[i].item = MADE[k].of[MADE[k].lay[i] - 'A'], grid[i].count = 1;
+        const int q = grid_match(grid);
+        CHECK(q >= 0 && RECIPES[q].item == MADE[k].item && !recipe_small(&RECIPES[q]), "a %s is made at a workbench", item_name(MADE[k].item));
+    }
+    /* boats, pieces of map and the treasure go through a save */
+    CHECK(boats_put(&g.boats, REALM_SURFACE, FIX(12) + 5, FIX(30), FIX(-40), DEG(200)) == 0 &&
+          boats_put(&g.boats, REALM_HOLLOW, FIX(-9), FIX(9), FIX(3), 0) == 1, "two boats");
+    explored_free(&g.explored);
+    CHECK(explored_see(&g.explored, -1, -1) == 1 && explored_see(&g.explored, -16, -16) == 0 && explored_see(&g.explored, 0, 0) == 1 &&
+          explored_see(&g.explored, 30000, -30000) == 1 && g.explored.n == 3 && explored_at(&g.explored, -5, -9) &&
+          !explored_at(&g.explored, -17, -1) && !explored_at(&g.explored, 5000, 5000), "pieces seen");
+    g.hunt = (Hunt){.on = 1, .y = 28, .x = -300, .z = 411, .found = 2};
+    const long len = save_write(&g, buf);
+    SaveInfo info;
+    CHECK(len == save_size(&g) && save_check(buf, len, &info) == 0 && info.version == 8 && info.boats == 2 && info.seen == 3, "saved");
+    CHECK(game_load(&b, buf, len) == 0 && boats_count(&b.boats) == 2 && b.boats.b[0].x == FIX(12) + 5 && b.boats.b[0].yaw == DEG(200) &&
+          b.boats.b[1].realm == REALM_HOLLOW && b.hunt.on && b.hunt.x == -300 && b.hunt.z == 411 && b.hunt.y == 28 && b.hunt.found == 2 &&
+          b.explored.n == 3 && !memcmp(b.explored.t, g.explored.t, 3 * sizeof(MapTile)), "and loaded");
+    CHECK(save_write(&b, again) == len && !memcmp(buf, again, (size_t)len), "saved again it is the same");
+    /* a version 7 save: the same without the last parts */
+    const long old = len - (4 + 2 * 16) - (4 + 3 * 132) - 16;
+    memcpy(again, buf, (size_t)old);
+    again[13] = '7', again[16] = (uint8_t)old, again[17] = (uint8_t)(old >> 8), again[18] = (uint8_t)(old >> 16), again[19] = 0;
+    uint32_t h = 2166136261u;
+    for (int i = 0; i < 16; i++)
+        h = (h ^ again[i]) * 16777619u;
+    for (long i = 24; i < old; i++)
+        h = (h ^ again[i]) * 16777619u;
+    for (int i = 0; i < 4; i++)
+        again[20 + i] = (uint8_t)(h >> 8 * i);
+    game_free(&b);
+    CHECK(game_load(&b, again, old) == 0 && !boats_count(&b.boats) && !b.explored.n && !b.hunt.on, "a version 7 save still loads");
+    game_free(&b);
+    /* every tile there is room for, and no more */
+    int more = 0;
+    for (int i = 0; i < MAP_TILES_MOST + 9; i++)
+        more += explored_see(&g.explored, (i % 40) * 512, (3 + i / 40) * 512) < 0;
+    CHECK(g.explored.n == MAP_TILES_MOST && more == 12, "the map stops growing at %d (%d refused)", g.explored.n, more);
+    game_free(&g);
+    CHECK(!g.explored.n && !g.explored.t, "and is given back");
+}
+
+static int far_off_of(int dx, int dz)
+{
+    int r = 0;
+    while ((r + 1) * (r + 1) <= dx * dx + dz * dz)
+        r++;
+    return r;
+}
+
+/* 2.4, the boat: over deep water, off its edge, along a bank, through a save. */
+static void sea(Game *g, int depth)
+{
+    world_clear(&g->world);
+    flat_world(&g->world);
+    for (int x = 0; x < WORLD_XZ; x++)
+        for (int z = 0; z < WORLD_XZ; z++)
+            world_set(&g->world, x, 11, z, B_STONE);
+    for (int x = 32; x < 64; x++)
+        for (int z = 40; z < 80; z++)
+            for (int y = 11; y > 11 - depth; y--)
+                world_set(&g->world, x, y, z, B_WATER);
+}
+
+static void test_boats(void)
+{
+    static Game g, b;
+    static uint8_t buf[400000];
+    const Input none = {0};
+    CHECK(game_init(&g, 2718, MODE_SURVIVAL) == 0, "a world for boats");
+    for (int depth = 1; depth <= 7; depth += 3) {
+        sea(&g, depth);
+        boats_reset(&g.boats);
+        const int i = boats_put(&g.boats, REALM_SURFACE, FIX(48), FIX(12) + FIX_ONE / 2, FIX(60), 0);
+        calm(&g, none, 60);
+        CHECK(g.boats.b[i].y > FIX(12) - FIX_ONE / 8 && g.boats.b[i].y < FIX(12), "on water %d deep it floats (%d)", depth, g.boats.b[i].y);
+        g.boats.b[i].y = FIX(30);
+        calm(&g, none, 80);
+        CHECK(g.boats.b[i].y > FIX(12) - FIX_ONE / 8 && g.boats.b[i].y < FIX(12), "dropped on it, it floats (%d)", g.boats.b[i].y);
+        g.boats.b[i].y = FIX(12) - FIX(depth) / 2;
+        calm(&g, none, 80);
+        CHECK(g.boats.b[i].y > FIX(12) - FIX_ONE / 8 && g.boats.b[i].y < FIX(12), "under it, it comes up (%d)", g.boats.b[i].y);
+    }
+    /* put there by hand from the bank, and got into */
+    boats_reset(&g.boats);
+    player_place(&g.player, &g.world, FIX(48) + FIX_ONE / 2, FIX(12), FIX(39) - FIX_ONE / 4);
+    g.player.yaw = 0, g.player.pitch = -DEG(35);
+    hold(&g, I_BOAT, 1);
+    press_ok(&g);
+    CHECK(boats_count(&g.boats) == 1 && !g.inv[g.slot].count, "Enter puts the boat on the water (%s)", g.note_ms > 0 ? g.note : "");
+    calm(&g, none, 1);
+    CHECK(g.boats.at == 0, "and it can be aimed at");
+    press_ok(&g);
+    CHECK(g.boats.riding == 0, "Enter gets in");
+    /* rowing: a soft start, twice as fast as running, a long glide */
+    Input row = {0};
+    row.move_z = 1;
+    const int tired = g.tired, food = g.food;
+    fix z0 = g.player.z;
+    calm(&g, row, 8);
+    const fix first = g.player.z - z0;
+    calm(&g, row, 50);
+    z0 = g.player.z;
+    calm(&g, row, 10);
+    const fix fast = g.player.z - z0;
+    CHECK(first < fast / 2 && fast > FIX_FRAC(6, 10) * 4, "rowing: %d.%02d blocks at first, then %d.%02d in as long", first >> 16,
+          (first & 0xFFFF) * 100 >> 16, fast >> 16, (fast & 0xFFFF) * 100 >> 16);
+    CHECK(g.tired == tired && g.food == food && !g.player.in_water && !g.player.head_in_water && g.air_ms == AIR_MS, "sitting is no work, and dry");
+    z0 = g.player.z;
+    calm(&g, none, 10);
+    CHECK(g.player.z - z0 > FIX_ONE / 2, "it glides on");
+    /* onto the far bank: it stops there, and slides along it */
+    calm(&g, row, 250);
+    const fix at_bank = g.boats.b[0].z;
+    CHECK(at_bank < FIX(80) && at_bank > FIX(77) && g.boats.b[0].y < FIX(12), "the bank stops it (%d)", at_bank >> 16);
+    g.boats.b[0].yaw = g.player.yaw = DEG(60);
+    const fix x0 = g.player.x;
+    calm(&g, row, 40);
+    CHECK((g.player.x - x0 > FIX(3) || x0 - g.player.x > FIX(3)), "and it slides along (%d)", (g.player.x - x0) >> 16);
+    /* turning: the view with it */
+    Input turn = {0};
+    turn.turn_x = -1;
+    const int off = (g.player.yaw - g.boats.b[0].yaw) & ANGLE_MASK, y0 = g.boats.b[0].yaw;
+    calm(&g, turn, 15);
+    CHECK(((g.player.yaw - g.boats.b[0].yaw) & ANGLE_MASK) == off && g.boats.b[0].yaw != y0, "it turns, and you with it");
+    calm(&g, none, 200);
+    static uint16_t fb[SCREEN_W * SCREEN_H];
+    uint32_t k0[GAME_KEYS], k1[GAME_KEYS];
+    game_picture_keys(&g, 1, k0);
+    calm(&g, none, 3);
+    game_picture_keys(&g, 1, k1);
+    CHECK(g.boats.b[0].row == 0 && !g.boats.b[0].vx && !g.boats.b[0].vz && k0[KEY_CAMERA] == k1[KEY_CAMERA] && k0[KEY_ANIMALS] == k1[KEY_ANIMALS] &&
+          k0[KEY_HUD] == k1[KEY_HUD], "left alone it lies still");
+    for (int v = 0; v < CAMS; v++)
+        game_draw(&g, fb, 1), game_next_view(&g), calm(&g, none, 12);
+    /* saved in it, loaded in it (the sea was never dug: what is round the boat is put in the save) */
+    for (int dx = -2; dx <= 2; dx++)
+        for (int dz = -2; dz <= 2; dz++)
+            for (int y = 9; y <= 15; y++)
+                world_remember(&g.world, FLOOR(g.boats.b[0].x) + dx, y, FLOOR(g.boats.b[0].z) + dz, y < 12 ? B_WATER : B_AIR);
+    const long len = save_write(&g, buf);
+    CHECK(game_load(&b, buf, len) == 0 && b.boats.riding == 0 && b.player.x == b.boats.b[0].x && b.player.y == g.player.y, "a save puts you back in it");
+    game_free(&b);
+    /* out of it: onto the land, not into the wall or the water */
+    Input down = {0};
+    down.sneak = 1;
+    calm(&g, down, 1);
+    CHECK(g.boats.riding < 0 && !g.player.in_water && g.player.y == FIX(12), "Shift steps out onto the bank (%d)", g.player.y >> 16);
+    calm(&g, none, 40);
+    CHECK(g.boats.b[0].alive && !g.boats.b[0].vx, "the boat stays");
+    /* far from land: into the water */
+    g.boats.b[0].x = FIX(48), g.boats.b[0].z = FIX(60), g.boats.riding = 0;
+    calm(&g, none, 2);
+    calm(&g, down, 2);
+    CHECK(g.boats.riding < 0 && g.player.in_water, "or into the water when there is none near");
+    /* the water runs out from under it: it falls, no further than the ground, and you unhurt */
+    sea(&g, 7);
+    g.boats.b[0].x = FIX(48), g.boats.b[0].z = FIX(60), g.boats.b[0].y = FIX(12) - FIX_ONE / 16, g.boats.riding = 0;
+    calm(&g, none, 2);
+    const int health = g.health;
+    for (int x = 32; x < 64; x++)
+        for (int z = 40; z < 80; z++)
+            for (int y = 5; y <= 11; y++)
+                world_set(&g.world, x, y, z, B_AIR);
+    calm(&g, none, 60);
+    CHECK(g.boats.b[0].y == FIX(5) && g.boats.riding == 0 && g.health == health, "without water it lies on the ground (%d)", g.boats.b[0].y >> 16);
+    z0 = g.boats.b[0].z;
+    calm(&g, row, 25);
+    CHECK(g.boats.b[0].z - z0 < FIX(2), "and hardly moves there");
+    for (int x = 32; x < 64; x++)
+        for (int z = 40; z < 80; z++)
+            world_set(&g.world, x, 4, z, B_ICE);
+    z0 = g.boats.b[0].z;
+    calm(&g, row, 25);
+    CHECK(g.boats.b[0].z - z0 > FIX(2), "but over ice it flies (%d)", (g.boats.b[0].z - z0) >> 16);
+    boats_leave(&g);
+    /* broken: three blows, not one long one; it can be picked up */
+    sea(&g, 3);
+    boats_reset(&g.boats), drops_reset(&g.drops, 3);
+    player_place(&g.player, &g.world, FIX(48) + FIX_ONE / 2, FIX(12), FIX(39) - FIX_ONE / 4);
+    g.player.yaw = 0, g.player.pitch = -DEG(35);
+    boats_put(&g.boats, REALM_SURFACE, FIX(48) + FIX_ONE / 2, FIX(12), FIX(41), 0);
+    calm(&g, none, 12);
+    Input hit = {0};
+    hit.break_held = 1;
+    calm(&g, hit, 2);
+    CHECK(g.boats.b[0].alive && g.boats.b[0].hits == 1, "one blow doesn't break it");
+    calm(&g, hit, 25);
+    int lies = 0;
+    for (int i = 0; i < DROPS_MAX; i++)
+        lies += g.drops.d[i].alive && g.drops.d[i].s.item == I_BOAT;
+    CHECK(!g.boats.b[0].alive && lies + inv_count(g.inv, I_BOAT) == 1, "three do, and there is the boat again");
+    /* no water there: it says so and stays in your hand */
+    hold(&g, I_BOAT, 1);
+    g.player.yaw = DEG(180);
+    calm(&g, none, 12);
+    press_ok(&g);
+    CHECK(!boats_count(&g.boats) && g.inv[g.slot].count == 1 && g.note_ms > 0 && strstr(g.note, "water"), "on land: \"%s\"", g.note);
+    /* one too many: the first put there goes, but never yours */
+    for (int i = 0; i < BOATS_MAX; i++)
+        boats_put(&g.boats, REALM_SURFACE, FIX(40 + i), FIX(12), FIX(60), 0);
+    g.boats.riding = 0;
+    const int new = boats_put(&g.boats, REALM_SURFACE, FIX(50), FIX(12), FIX(70), 0);
+    CHECK(new == 1 && boats_count(&g.boats) == BOATS_MAX, "the oldest empty one gives way (%d)", new);
+    game_free(&g);
+}
+
+/* 2.4, the map: marks where you have been, whatever you carry; is drawn in parts, then stays. */
+static void test_map(void)
+{
+    static Game g;
+    static uint16_t fb[SCREEN_W * SCREEN_H], again[SCREEN_W * SCREEN_H];
+    const Input none = {0};
+    CHECK(game_init(&g, 4242, MODE_SURVIVAL) == 0, "a world for the map");
+    calm(&g, none, 1);
+    const int px = FLOOR(g.player.x), pz = FLOOR(g.player.z);
+    CHECK(explored_at(&g.explored, px, pz) && explored_at(&g.explored, px - 60, pz) && !explored_at(&g.explored, px + 100, pz), "what is round you is seen, map or no map");
+    const unsigned seen = g.explored.seen;
+    calm(&g, none, 5);
+    CHECK(g.explored.seen == seen, "once");
+    hold(&g, I_MAP, 1);
+    press_ok(&g);
+    CHECK(g.map_open == MAP_LAND && !game_bag_still(&g), "Enter opens the map");
+    int frames = 0;
+    while (!game_bag_still(&g) && frames < 200)
+        game_draw(&g, fb, 1), frames++;
+    CHECK(frames > 3 && frames < 60, "it is all drawn after %d frames", frames);
+    memcpy(again, fb, sizeof fb);
+    g.map_drawn = 0;
+    game_draw(&g, fb, 1);
+    CHECK(!memcmp(again, fb, sizeof fb), "drawn again it is the same");
+    int blue = 0, other = 0;
+    for (int i = 0; i < SCREEN_W * SCREEN_H; i++)
+        blue += (fb[i] & 31) > (fb[i] >> 11) + 4, other += (fb[i] >> 5 & 63) > 2 * (fb[i] & 31) + 8;
+    CHECK(blue + other > 2000, "there is land and water on it (%d, %d)", other, blue);
+    /* over it: what was drawn stays, only the rest is made; it ends where it began */
+    Input right = {0}, left = {0}, out = {0}, back = {0};
+    right.nav_x = 1, left.nav_x = -1, out.hotbar_delta = -1, back.back = 1;
+    for (int k = 0; k < 9; k++)
+        game_update(&g, &right, 40), game_draw(&g, fb, 1);
+    for (int k = 0; k < 9; k++)
+        game_update(&g, &left, 40), game_draw(&g, fb, 1);
+    for (int k = 0; k < 100 && !game_bag_still(&g); k++)
+        game_draw(&g, fb, 1);
+    CHECK(!memcmp(again, fb, sizeof fb), "there and back again it is the same");
+    for (int k = 0; k < 6; k++)
+        game_update(&g, &out, 40);
+    CHECK(g.map_zoom == 3, "minus shows more of it");
+    for (int k = 0; k < 100 && !game_bag_still(&g); k++)
+        game_draw(&g, fb, 1);
+    CHECK(g.player.x >> 16 == px && g.player.z >> 16 == pz, "you stand still meanwhile");
+    game_update(&g, &back, 40);
+    CHECK(!g.map_open, "Esc closes it");
+    /* far from everything, and at the edge of the world */
+    g.map_open = MAP_LAND, g.map_x = -29999, g.map_z = 29999, g.map_drawn = 0;
+    game_draw(&g, fb, 1);
+    for (int k = 0; k < 300; k++)
+        game_update(&g, &right, 40);
+    CHECK(g.map_x < WORLD_LIMIT, "it ends where the world does");
+    game_draw(&g, fb, 1);
+    g.map_open = MAP_SHUT;
+    /* the compass: the needle points at the start as seen from where you look */
+    hold(&g, I_COMPASS, 1);
+    player_place(&g.player, &g.world, g.spawn_x, g.player.y + FIX(8), g.spawn_z - FIX(20));      /* north of it */
+    g.player.yaw = 0;
+    CHECK(map_hud_key(&g) == 1, "straight ahead (%d)", (int)map_hud_key(&g));
+    g.player.yaw = DEG(90);
+    const int west = (int)map_hud_key(&g) - 1;
+    CHECK(west == 48, "looking east it is on the right hand's other side (%d of 64)", west);
+    press_ok(&g);
+    CHECK(g.note_ms > 0 && strstr(g.note, "south"), "Enter tells: \"%s\"", g.note);
+    hold(&g, B_DIRT, 1);
+    CHECK(!map_hud_key(&g), "without one there is none");
+    /* not in the Hollow */
+    hold(&g, I_MAP, 1);
+    g.world.realm = REALM_HOLLOW;
+    map_use(&g, I_MAP);
+    CHECK(!g.map_open && strstr(g.note, "surface"), "in the Hollow it says \"%s\"", g.note);
+    g.world.realm = REALM_SURFACE;
+    game_free(&g);
+}
+
+/* 2.4, fishing: thrown a good way out, a wait, a bite, a catch that comes to you. */
+static void test_fishing(void)
+{
+    static Game g;
+    const Input none = {0};
+    CHECK(game_init(&g, 31337, MODE_SURVIVAL) == 0, "a world to fish in");
+    sea(&g, 4);
+    player_place(&g.player, &g.world, FIX(48) + FIX_ONE / 2, FIX(12), FIX(39) - FIX_ONE / 4);
+    g.player.yaw = 0, g.player.pitch = -DEG(4);
+    hold(&g, I_ROD, 1);
+    calm(&g, none, 5);
+    press_ok(&g);
+    CHECK(g.fishing.state == FISH_FLIES, "Enter throws the float");
+    calm(&g, none, 45);
+    CHECK(g.fishing.state == FISH_WAITS && g.fishing.y == FIX(12) && g.fishing.z - g.player.z > FIX(5), "it floats %d blocks out",
+          (g.fishing.z - g.player.z) >> 16);
+    CHECK(g.fishing.ms > 2000 && g.fishing.ms <= 20000, "a wait of %d ms", g.fishing.ms);
+    /* too early: nothing */
+    press_ok(&g);
+    CHECK(g.fishing.state == FISH_IN && !inv_count(g.inv, I_FISH) && !g.inv[g.slot].wear, "too early: only the float");
+    int caught = 0, late = 0;
+    for (int turn = 0; turn < 12; turn++) {
+        drops_reset(&g.drops, (uint32_t)turn);
+        memset(g.inv, 0, sizeof g.inv);
+        hold(&g, I_ROD, 1);
+        calm(&g, none, 6);
+        press_ok(&g);
+        int f = 0;
+        while (g.fishing.state != FISH_BITES && f++ < 700)
+            calm(&g, none, 1);
+        if (g.fishing.state != FISH_BITES)
+            break;
+        if (turn == 11) {
+            calm(&g, none, 40);
+            late = g.fishing.state == FISH_WAITS && g.fishing.ms > 1000;
+            press_ok(&g);
+            break;
+        }
+        press_ok(&g);
+        calm(&g, none, 60);
+        int things = 0;
+        for (int i = 0; i < BAG_SLOTS; i++)
+            things += g.inv[i].count && i != g.slot;
+        caught += things > 0;
+        CHECK(g.inv[g.slot].wear == 1, "the rod wears");
+    }
+    CHECK(caught == 11, "11 bites, %d catches in the bag", caught);
+    CHECK(late, "too late: it waits for the next");
+    /* on land it lies, and comes back; it comes in when you put the rod away or walk off */
+    g.player.yaw = DEG(180);
+    calm(&g, none, 6);
+    press_ok(&g);
+    calm(&g, none, 60);
+    CHECK(g.fishing.state == FISH_LIES && g.fishing.y > FIX(12) && g.fishing.y < FIX(12) + FIX_ONE / 4, "on land it lies (%d)", g.fishing.state);
+    press_ok(&g);
+    CHECK(g.fishing.state == FISH_IN, "and is pulled back");
+    press_ok(&g);
+    Input other = {0};
+    other.hotbar_slot = 4;
+    calm(&g, other, 1), calm(&g, none, 1);
+    CHECK(g.fishing.state == FISH_IN, "another slot: the line is in");
+    other.hotbar_slot = 1;
+    calm(&g, other, 6);
+    g.player.pitch = DEG(80);
+    press_ok(&g);
+    calm(&g, none, 120);
+    CHECK(g.fishing.state != FISH_FLIES, "straight up it comes down again");
+    fish_reset(&g.fishing);
+    /* what there is to catch */
+    int n[256] = {0}, bad = 0;
+    for (uint32_t r = 0; r < 100000; r++) {
+        int many, wear;
+        const int item = fish_catch(r * 2654435761u, &many, &wear);
+        n[item]++;
+        bad += !item_valid(item) || many < 1 || many > item_stack(item) || (wear && wear >= item_life(item)) || wear < 0;
+    }
+    CHECK(!bad && n[I_FISH] > 84000 && n[I_FISH] < 86000 && n[I_TREASURE_MAP] > 800 && n[I_TREASURE_MAP] < 1200 && n[I_BOW] && n[I_CRYSTAL],
+          "of 100000: %d fish, %d treasure maps, %d wrong", n[I_FISH], n[I_TREASURE_MAP], bad);
+    game_free(&g);
+}
+
+/* 2.4, buried treasure: on every kind of land, a dry shore where nothing stands, and a chest there. */
+static void test_hunt(void)
+{
+    static Game g, b;
+    static uint8_t buf[600000];
+    const Input none = {0};
+    static const int KINDS[] = {LAND_FIRST, LAND_WIDE, LAND_RICH, LAND_LUSH};
+    CHECK(game_init(&g, 424242, MODE_SURVIVAL) == 0, "a world for a treasure hunt");
+    const int was = worldgen_land_kind();
+    const uint32_t seed = g.world.seed;
+    int found = 0, asked = 0, wrong = 0;
+    for (int k = 0; k < 4; k++) {
+        worldgen_set_land(KINDS[k]);
+        for (int s = 0; s < 40; s++, asked++) {
+            g.world.seed = 1000u + (uint32_t)s * 7919u;
+            const int px = (s * 613) % 4000 - 2000, pz = (s * 977) % 4000 - 2000;
+            int x, y, z;
+            if (!hunt_place(&g, px, pz, (uint32_t)s, &x, &y, &z))
+                continue;
+            found++;
+            int kind, sx, sy, sz, wet = 0;
+            const int d = far_off_of(x - px, z - pz);
+            for (int dz = -5; dz <= 5; dz++)
+                for (int dx = -5; dx <= 5; dx++)
+                    wet += worldgen_height(g.world.seed, x + dx, z + dz) < SEA_LEVEL;
+            wrong += worldgen_height(g.world.seed, x, z) != y || y < SEA_LEVEL || !wet || d < HUNT_NEAR - 2 || d > 2 * HUNT_FAR + 2 ||
+                     village_at(g.world.seed, x, z) || (worldgen_site(g.world.seed, x >> 6, z >> 6, &kind, &sx, &sy, &sz) && x >= sx && x < sx + 12 && z >= sz && z < sz + 12);
+        }
+    }
+    CHECK(found >= asked * 9 / 10 && !wrong, "a shore found from %d of %d places, %d wrong", found, asked, wrong);
+    g.world.seed = seed;
+    worldgen_set_land(was);
+    /* a map in the hand: it chooses, buries and shows; what lies there survives a save and the walk */
+    memset(g.inv, 0, sizeof g.inv);
+    hold(&g, I_TREASURE_MAP, 1);
+    g.inv[7] = (Slot){.item = I_TREASURE_MAP, .count = 1};
+    press_ok(&g);
+    CHECK(g.map_open == MAP_TREASURE && g.hunt.on && g.map_x == g.hunt.x && g.map_z == g.hunt.z, "Enter: the treasure map opens on its place");
+    static uint16_t fb[SCREEN_W * SCREEN_H];
+    for (int k = 0; k < 100 && !game_bag_still(&g); k++)
+        game_draw(&g, fb, 1);
+    CHECK(fb[(14 + 98) * SCREEN_W + 14 + 146] == RGB(196, 34, 24), "with a cross at it");
+    g.map_open = MAP_SHUT;
+    const Hunt one = g.hunt;
+    press_ok(&g);
+    CHECK(g.hunt.x == one.x && g.hunt.z == one.z && g.chests.n == 1, "looking again changes nothing");
+    g.map_open = MAP_SHUT;
+    const long len = save_write(&g, buf);
+    CHECK(len < (long)sizeof buf && game_load(&b, buf, len) == 0 && b.hunt.on && b.hunt.x == one.x, "saved and loaded");
+    world_stream(&b.world, one.x, one.z, SLOTS * SLOTS);
+    const int top = world_ground(&b.world, one.x, one.z);
+    CHECK(world_get(&b.world, one.x, one.y, one.z) == B_CHEST && top > one.y && top <= one.y + 12, "it lies %d under the ground", top - one.y);
+    /* over it: a word; dug down to and opened: the treasure */
+    player_place(&b.player, &b.world, FIX(one.x) + FIX_ONE / 2, FIX(top + 1), FIX(one.z) + FIX_ONE / 2);
+    calm(&b, none, 1);
+    CHECK(b.note_ms > 0 && strstr(b.note, "right here"), "over it: \"%s\"", b.note_ms > 0 ? b.note : "");
+    for (int y = one.y + 1; y < WORLD_H; y++)
+        world_edit(&b.world, one.x, y, one.z, B_AIR);
+    player_place(&b.player, &b.world, FIX(one.x) + FIX_ONE / 2, FIX(one.y + 1), FIX(one.z) + FIX_ONE / 2);
+    b.player.pitch = -DEG(85);
+    hold(&b, 0, 0);
+    calm(&b, none, 10);
+    const int maps = inv_count(b.inv, I_TREASURE_MAP), xp = b.xp;
+    press_ok(&b);
+    CHECK(b.bag_open && b.chest >= 0 && !b.hunt.on && b.hunt.found == 1 && b.note_ms > 0 && strstr(b.note, "treasure") && b.xp > xp,
+          "opened: \"%s\"", b.note_ms > 0 ? b.note : "");
+    CHECK(maps - inv_count(b.inv, I_TREASURE_MAP) == (maps > 0), "its map is used up");
+    int gold = 0;
+    for (int i = 0; i < CHEST_SLOTS; i++) {
+        const Slot *s = &b.chests.all[b.chest].s[i];
+        gold += s->count && s->item == I_GOLD ? s->count : 0;
+        CHECK(!s->count || (item_valid(s->item) && s->count <= item_stack(s->item) && (!s->enchant || enchant_valid(s->item, s->enchant))), "slot %d is right", i);
+    }
+    CHECK(gold >= 6, "with gold in it (%d)", gold);
+    b.bag_open = 0;
+    /* another map: another place */
+    hold(&b, I_TREASURE_MAP, 1);
+    b.player.pitch = DEG(60);
+    press_ok(&b);
+    CHECK(b.hunt.on && (b.hunt.x != one.x || b.hunt.z != one.z) && b.hunt.found == 1, "the next map leads somewhere else");
+    b.map_open = MAP_SHUT;
+    /* and with nowhere to bury it nothing opens; in the Hollow neither */
+    b.hunt.on = 0, b.world.realm = REALM_HOLLOW;
+    hunt_use(&b, I_TREASURE_MAP);
+    CHECK(!b.map_open && !b.hunt.on && strstr(b.note, "surface"), "in the Hollow: \"%s\"", b.note);
+    b.world.realm = REALM_SURFACE;
+    game_free(&b);
+    game_free(&g);
+    /* the wrecks' chests: a map in most of them */
+    int maps_in = 0;
+    for (int i = 0; i < 400; i++) {
+        Slot in[CHEST_SLOTS];
+        chest_loot(5, LOOT_WRECK, i * 31, 25, i * 17, in);
+        for (int k = 0; k < CHEST_SLOTS; k++)
+            maps_in += in[k].count && in[k].item == I_TREASURE_MAP;
+    }
+    CHECK(maps_in > 240 && maps_in < 320, "%d of 400 wrecks have a treasure map", maps_in);
+}
+
 static void (*const GROUPS[])(void) = {group_shared, group_places, test_animals, test_far,
                                        test_standing_still, test_save, test_motion, test_outside,
                                        test_sharp_table, test_chests, test_villages, test_dusk, test_foes, test_foes_come,
                                        test_foes_a, test_foes_b, test_kept_animals, test_survival_more,
-                                       test_weather, test_bow_and_runes, test_steps_and_flying, test_sparks, test_texture_pack, test_pack_creatures, test_rich_land, test_lush_land, test_shaped_blocks, test_ember, test_foes_c, test_new_beasts, test_trading, test_light, test_lamps};
+                                       test_weather, test_bow_and_runes, test_steps_and_flying, test_sparks, test_texture_pack, test_pack_creatures, test_rich_land, test_lush_land, test_shaped_blocks, test_ember, test_foes_c, test_new_beasts, test_trading, test_light, test_lamps, test_exploring, test_boats, test_map, test_fishing, test_hunt};
 #define NGROUPS ((int)(sizeof GROUPS / sizeof *GROUPS))
 
 /* test_engine: everything; test_engine <n>: group n alone ("groups": how many there are) */

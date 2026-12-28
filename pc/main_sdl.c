@@ -279,8 +279,8 @@ int main(int argc, char **argv)
                 running = 0;
             else if (e.type == SDL_KEYDOWN && !e.key.repeat) {
                 SDL_Keycode k = e.key.keysym.sym;
-                if (game.bag_open || game.knocked_out) {   /* the Tab screen's keys */
-                    if (k == SDLK_ESCAPE && game.bag_open) in.back = 1;
+                if (game.bag_open || game.map_open || game.knocked_out) {   /* the Tab screen's keys */
+                    if (k == SDLK_ESCAPE && (game.bag_open || game.map_open)) in.back = 1;
                     else if (k == SDLK_ESCAPE) running = 0;
                     else if (k == SDLK_TAB) in.bag = 1;
                     else if (k == SDLK_RETURN || k == SDLK_KP_ENTER) in.ok = 1;
@@ -320,7 +320,7 @@ int main(int argc, char **argv)
                 else if (k == SDLK_MINUS || k == SDLK_KP_MINUS) in.hotbar_delta = -1;
                 else if (k == SDLK_e || k == SDLK_RIGHTBRACKET) in.block_delta = 1;
                 else if (k == SDLK_q || k == SDLK_LEFTBRACKET) in.block_delta = -1;
-            } else if (e.type == SDL_MOUSEBUTTONDOWN && !mouse_look && !game.bag_open) {
+            } else if (e.type == SDL_MOUSEBUTTONDOWN && !mouse_look && !game.bag_open && !game.map_open) {
                 mouse_look = 1;
                 SDL_SetRelativeMouseMode(SDL_TRUE);
             } else if (e.type == SDL_MOUSEBUTTONDOWN && mouse_look && e.button.button == SDL_BUTTON_RIGHT) {

@@ -171,9 +171,9 @@ typedef struct {{
                                   * always a sixteenth of a block */
 }} Skin;
 extern const Skin SKIN[SKINS];
-/* two more, made as they are needed: the side and the top of the block in your hand (you.c) */
-enum {{ SK_HELD = SKINS, SK_HELD_TOP, SKINS_ALL }};
-extern Skin skin_held[2];
+/* three more, made as they are needed: the side and the top of the block in your hand, and planks (you.c) */
+enum {{ SK_HELD = SKINS, SK_HELD_TOP, SK_PLANK, SKINS_ALL }};
+extern Skin skin_held[3];
 static inline const Skin *skin_of(int i) {{ return i < SKINS ? &SKIN[i] : &skin_held[i - SKINS]; }}
 
 #endif

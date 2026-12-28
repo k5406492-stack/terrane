@@ -38,7 +38,7 @@ static uint16_t *place_of(int kind, const char *name)
                 return SPRITE_PIXELS[i];
     if (kind == PIC_ITEM) {
         for (int i = 0; i < ICON_COUNT; i++)
-            if (same(item_name(ITEM_FIRST + i), name, 32))
+            if (same(item_name(ICON_ITEM(i)), name, 32))
                 return ICON_PIXELS[i];
         if (same(name, "DOOR", 32))
             return ICON_PIXELS[ICON_COUNT];

@@ -63,6 +63,10 @@ OF = {
     "STEW": ((60, 38, 20), (206, 150, 104), (164, 108, 68), (118, 80, 46)),
     "HORN": ((70, 60, 44), (250, 244, 224), (222, 210, 178), (172, 156, 122)),
     "IRONBAR": ((54, 54, 58), (252, 252, 252), (212, 212, 216), (142, 142, 150)),
+    "BOARDS": ((58, 40, 18), (190, 152, 94), (158, 122, 70), (118, 88, 48)),
+    "PAPER": ((92, 70, 40), (246, 232, 196), (226, 206, 160), (190, 164, 114)),
+    "RAW_FISH": ((44, 62, 78), (206, 224, 226), (140, 172, 184), (92, 122, 140)),
+    "COOKED_FISH": ((84, 48, 22), (246, 206, 144), (214, 156, 92), (166, 110, 58)),
     "GOLD": ((112, 68, 12), (255, 240, 150), (248, 200, 62), (204, 144, 32)),
 }
 HEADS_ALL = {**HEADS, **OF}
@@ -912,6 +916,110 @@ REPEATER = """
 ................
 ................"""
 
+# --- 2.4: for exploring
+BOAT = """
+................
+................
+................
+................
+................
+.oo..........oo.
+.oXoooooooooXYo.
+.oXZeeeeeeeeZYo.
+.oYXXXXXXXXXYZo.
+.oYYYYYYYYYYYZo.
+..oZZZZZZZZZZo..
+..oYXXXYYYYYZo..
+...oYYYYYYYZo...
+....oZZZZZZo....
+.....oooooo.....
+................"""
+MAP = """
+................
+..oooooooooooo..
+.oXXYYXYYYXYYZo.
+.oXTTTYYYYKKKZo.
+..oTTTTYYKKKZo..
+..oYTTTYYYKKZo..
+.oXYYTYYYYYKKZo.
+.oYYYYYTTYYYKZo.
+.oYKKYTTTTYYYZo.
+..oKKKYTTTTYZo..
+..oKKKKYTTYYZo..
+.oXYKKYYYYYYYZo.
+.oYYYYYYYYYYZZo.
+.oZZZZZZZZZZZZo.
+..oooooooooooo..
+................"""
+COMPASS = """
+................
+.....oooooo.....
+...ooXXXXXXoo...
+..oXXXoooooYYo..
+..oXoo8888PqYo..
+.oXXo8888PPqoYo.
+.oXo8888PPq88oZo
+.oXo888PPq888oZo
+.oXo888997888oZo
+.oXo88999788DoZo
+.oYYo99978DDoZo.
+..oYoo778DDoZo..
+..oYYYoooooZZo..
+...ooZZZZZZoo...
+.....oooooo.....
+................"""
+RODDEN = """
+................
+.............ee.
+............ewWe
+...........ewWl.
+..........ewWe.l
+.........ewWe..l
+........ewWe...l
+.......ewWe....l
+......ewWe.....l
+.....ewWe......l
+....ewWe.......l
+...e9We........l
+..e99e.......P.l
+.ewWe........q9.
+.eWe............
+..e............."""
+FISH = """
+................
+................
+.........ooo....
+.......ooXYYo...
+......oXXXYYYo..
+.....oXXXYYYYo..
+....oXXYYYYkYo..
+....oXYYYYYYYo..
+...oXXYYYYZZo...
+.o.oXYYYYYZo....
+oYooXYYYZZo.....
+oYYoYYZZoo......
+.oYYYoooZo......
+..oYYYoooo......
+.oZZZo..........
+..ooo..........."""
+HUNTMAP = """
+................
+..oooooooooooo..
+.oXXYYXYYYXYYZo.
+.oXYYYYYYYYKKZo.
+..oYkkYYYYKKZo..
+..oYYYkYYYYKZo..
+.oXYYYYkYPYYPZo.
+.oYYYYYYYqPPqZo.
+.oYTTYYkYYPPYZo.
+..oTTTYYYPqqPo..
+..oTTYYYYqYYqo..
+.oXYYYYYYYYYYZo.
+.oYYYYYYYYYYZZo.
+.oZZZZZZZZZZZZo.
+..oooooooooooo..
+................"""
+
 ICONS = [  # in the order of src/items.h, from I_STICK; (its map, what its head is of)
     ("STICK", STICK, None), ("COAL", COAL, None), ("AMBER", AMBER, None), ("IRON", INGOT, "IRONBAR"),
     ("COPPER", INGOT, "COPPER"), ("CRYSTAL", CRYSTAL, None), ("WOOD_PICK", PICK, "WOOD"),
@@ -954,6 +1062,9 @@ ICONS = [  # in the order of src/items.h, from I_STICK; (its map, what its head 
     ("SAPLING_BLOSSOM", "sprite SAPLING_BLOSSOM", None), ("SAPLING_DARK", "sprite SAPLING_DARK", None),
     ("STEW", BOWL, "STEW"), ("APPLE", FRUIT, "APPLE"), ("GOLD_APPLE", FRUIT, "GOLD"), ("PIE", PIE, "PIE"),
     ("MELON_SLICE", SLICE, "MELON"),
+    # 2.4 (from I_LATE)
+    ("BOAT", BOAT, "BOARDS"), ("MAP", MAP, "PAPER"), ("COMPASS", COMPASS, "IRONBAR"), ("ROD", RODDEN, None),
+    ("RAW_FISH", FISH, "RAW_FISH"), ("COOKED_FISH", FISH, "COOKED_FISH"), ("TREASURE_MAP", HUNTMAP, "PAPER"),
 ]
 BLOCKS = [("DOOR", DOOR, None)]    # after them: blocks shown by a picture (icons.h, item_icon)
 

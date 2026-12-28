@@ -26,6 +26,9 @@ static const Loot LOOT[LOOTS][LOOT_MAX] = {
                     {I_QUARTZ, 2, 8, 60}, {I_BONES, 1, 4, 50}, {I_UMBRITE, 1, 2, 30}, {I_GOLD_APPLE, 1, 1, 25}, {I_POWDER, 1, 5, 40}},
     [LOOT_TREASURE] = {{I_GOLD, 2, 7, 100}, {I_BONES, 2, 6, 80}, {I_IRON, 1, 5, 80}, {I_AMBER, 1, 4, 50}, {I_CRYSTAL, 1, 3, 35},
                        {I_POWDER, 1, 6, 50}, {I_COAL, 2, 8, 50}, {B_OBSIDIAN, 1, 3, 20}, {I_GOLD_APPLE, 1, 1, 15}, {I_LIGHTER, 1, 1, 15}},
+    [LOOT_WRECK] = {{I_GOLD, 2, 7, 100}, {I_BONES, 2, 6, 80}, {I_IRON, 1, 5, 80}, {I_AMBER, 1, 4, 50}, {I_CRYSTAL, 1, 3, 35},
+                    {I_POWDER, 1, 6, 50}, {I_COAL, 2, 8, 50}, {B_OBSIDIAN, 1, 3, 20}, {I_GOLD_APPLE, 1, 1, 15}, {I_LIGHTER, 1, 1, 15},
+                    {I_TREASURE_MAP, 1, 1, 70}, {I_COMPASS, 1, 1, 30}},
 };
 
 static uint32_t roll(uint32_t *h)

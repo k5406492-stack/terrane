@@ -7,6 +7,8 @@ A first-person 3D block-building game for the TI-Nspire CX II calculator, writte
 
 | | |
 |---|---|
+| ![Rowing a boat](docs/boat.png) | ![Fishing: bubbles come to the float](docs/fishing.png) |
+| ![The map, with a lot of the world seen](docs/map.png) | ![A treasure map: the cross is where to dig](docs/treasure_map.png) |
 | ![A village, with its iron guard](docs/village.png) | ![Goats in a blossom grove](docs/blossom.png) |
 | ![A desert pyramid](docs/pyramid.png) | ![A temple in the rainforest](docs/jungle_temple.png) |
 | ![A raiders' outpost](docs/outpost.png) | ![A broken gate and its chest](docs/broken_gate.png) |
@@ -45,6 +47,9 @@ picture; shown at twice the calculator's 320 x 240.)
   away, and "Monsters: OFF" in the options stops them. A puffcap's burst breaks blocks. Make a sword
   before the first night: bare hands hardly hold them off.
 - Tools and swords of wood, stone, iron and umbrite, a recipe book, a 2 x 2 grid in the bag and 3 x 3 at a workbench, and chests.
+- Boats to row over the sea, and a map that fills in as you walk: it shows the villages you have found, your bed
+  and where you started. A compass points back there.
+- Fishing with a rod, and treasure maps (look in wrecks) that lead to a chest buried under a shore.
 - Animals to feed, villagers who go about their work and go home at night, a twenty-minute day.
 - A second world below, the Hollow: stand in a ring of eight rift stones for two seconds.
 - A third one, the Ember: build a frame of obsidian (4 wide, 5 high), light it with a lighter and
@@ -79,6 +84,8 @@ unplug the cable and turn the calculator off and on.
 | Shift, held | sneak: slowly, and never over an edge; down while flying; hold on to a ladder |
 | 5 | jump, swim up, climb; in creative, twice quickly to fly and again to stop |
 | Enter | place a block; use a door, bed, chest, lever, workbench, furnace or rune table; trade with a villager; feed, milk or shear an animal; put on armour |
+| Enter, with a boat, rod or map | put the boat on water, and again to get in; throw the line, and pull it in when the float dips; look at the map |
+| 8 4 6 2, in a boat | row and steer; Shift gets out |
 | Enter, held | eat; draw the bow (let go to shoot) |
 | Shift + Enter | place a block against a chest |
 | + and - | next and previous slot |

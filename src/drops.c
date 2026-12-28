@@ -66,6 +66,14 @@ void drops_thing(Drops *q, const Slot *s, fix x, fix y, fix z)
     }
 }
 
+void drops_toss(Drops *q, const Slot *s, fix x, fix y, fix z, fix dx, fix dy, fix dz)
+{
+    Drop *d = one(q, x, y, z);
+    d->s = *s;
+    /* in the air for 0.8 s: as fast up as brings it there */
+    d->vx = dx * 5 / 4, d->vz = dz * 5 / 4, d->vy = dy * 5 / 4 + FALL * 2 / 5;
+}
+
 void drops_item(Drops *q, int item, int n, fix x, fix y, fix z)
 {
     while (item && n > 0) {

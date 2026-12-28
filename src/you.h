@@ -13,8 +13,11 @@ typedef struct {
     int yaw;                 /* the body's; the head looks where you look */
     int air, swim;           /* how much it is in the air, or swimming: 0 .. 256 */
     int paddle;              /* where in a stroke */
+    int sits, seat_yaw, row; /* in a boat (boat.h): which way it points, and where the oars are */
 } You;
 
+/* The skins made from the pictures of blocks (skins.h): once, after a texture pack is in. */
+void you_skins(void);
 void you_reset(You *y, const Player *p);
 void you_update(You *y, const Player *p, int dt_ms);
 /* The boxes, in the order to draw them for a camera at cam (RBox.same); hurt: tinted red. */

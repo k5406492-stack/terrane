@@ -2941,6 +2941,6 @@ int worldgen_loot(uint32_t seed, int realm, int x, int z)
     const int plot = v ? village_plot(v, x, z) : -1;
     Site s;
     if (land_kind >= LAND_LUSH && !v && site_in(seed, x >> SITE_LOG, z >> SITE_LOG, &s) && s.kind >= SITE_PYRAMID && s.kind != SITE_SNOW_HUT)
-        return LOOT_TREASURE;
+        return s.kind == SITE_WRECK ? LOOT_WRECK : LOOT_TREASURE;
     return plot == PLOT_STORE ? LOOT_STORE : plot == PLOT_FORGE ? LOOT_FORGE : plot >= 0 ? LOOT_HOME : LOOT_WILD;
 }

@@ -26,6 +26,7 @@ static const char *const NAMES[ICON_COUNT] = {
     "Red Flower", "Yellow Flower", "Grass Tuft", "Brown Toadstool", "Red Toadstool", "Dead Bush",
     "Blossom Sapling", "Dark Sapling",
     "Toadstool Stew", "Apple", "Golden Apple", "Pumpkin Pie", "Melon Slice",
+    "Boat", "Map", "Compass", "Fishing Rod", "Raw Fish", "Cooked Fish", "Treasure Map",
 };
 _Static_assert((int)I_END < (int)RG_ANY_LOG, "items and groups would share numbers");
 _Static_assert(sizeof(Slot) == 6, "a slot has padding (slots are compared as bytes)");
@@ -40,9 +41,9 @@ const char *item_name(int i)
 {
     if (item_is_block(i))
         return BLOCK_NAMES[item_cube(i)];
-    if (i >= ITEM_FIRST && i < I_CUBES)
-        return NAMES[i - ITEM_FIRST];
-    return i >= I_MORE && i < I_END ? shape_name((uint8_t)item_shape(i)) : "";
+    if (ICON_OF(i) >= 0)
+        return NAMES[ICON_OF(i)];
+    return i >= I_MORE && i < I_LATE ? shape_name((uint8_t)item_shape(i)) : "";
 }
 
 int item_tool(int item, int *level)
@@ -79,7 +80,8 @@ int item_blow_ms(int item)
 
 int item_stack(int i)
 {
-    return i == I_BUCKET ? 16 : item_life(i) || item_leaves(i) || i == I_BED || i == I_HORN || i == I_CROWN || i == I_STEW ? 1 : STACK_MAX;
+    return i == I_BUCKET ? 16 : item_life(i) || item_leaves(i) || i == I_BED || i == I_HORN || i == I_CROWN || i == I_STEW ||
+           i == I_BOAT || i == I_MAP || i == I_TREASURE_MAP ? 1 : STACK_MAX;
 }
 
 int item_leaves(int i) { return i >= I_WATER_BUCKET && i <= I_MILK_BUCKET ? I_BUCKET : 0; }
@@ -110,7 +112,8 @@ int item_food(int i)
     case I_STEW: return 6;
     case I_APPLE: case I_GOLD_APPLE: return 4;
     case I_PIE: return 8;
-    case I_MELON_SLICE: return 2;
+    case I_MELON_SLICE: case I_FISH: return 2;
+    case I_COOKED_FISH: return 5;
     default: return 0;
     }
 }
@@ -130,6 +133,8 @@ int item_sates(int i)
     case I_GOLD_APPLE: return 9600;
     case I_PIE: return 4800;
     case I_MELON_SLICE: return 1200;
+    case I_FISH: return 400;
+    case I_COOKED_FISH: return 6000;
     default: return 0;
     }
 }
@@ -151,7 +156,7 @@ int item_life(int i)
         return TOOLS[level];
     if (item_worn(i) && i != I_CROWN)          /* (the crown lasts for ever) */
         return WORN[(i - I_ARMOUR) % 4] * OF[(i - I_ARMOUR) / 4];
-    return i == I_SHEARS ? 238 : i == I_BOW ? 384 : i == I_LIGHTER ? 64 : 0;
+    return i == I_SHEARS ? 238 : i == I_BOW ? 384 : i == I_LIGHTER || i == I_ROD ? 64 : 0;
 }
 
 int item_smelted(int i)
@@ -159,7 +164,7 @@ int item_smelted(int i)
     switch (i) {
     case I_RAW_IRON: return I_IRON;
     case I_RAW_COPPER: return I_COPPER;
-    case I_BEEF: case I_PORK: case I_MUTTON: case I_CHICKEN: return i + 1;
+    case I_BEEF: case I_PORK: case I_MUTTON: case I_CHICKEN: case I_FISH: return i + 1;
     case B_SAND: case B_RED_SAND: return B_GLASS;
     case B_COBBLE: return B_STONE;
     case B_CLAY: return B_CLAY_TILES;
@@ -183,6 +188,8 @@ int item_burns(int i)
     case B_LOG: case B_PALE_LOG: case B_SAVANNA_LOG: case B_RAIN_LOG: case B_PLANKS: case B_DARK_PLANKS:
     case B_SAVANNA_PLANKS: case B_CHEST: case B_WORKBENCH: case B_BOOKSHELF: case I_STAIRS: case I_FENCE: case I_LADDER: return 15000;
     case I_SLAB: return 7500;
+    case I_BOAT: return 60000;
+    case I_ROD: return 15000;
     case I_STICK: case I_SAPLING: case I_PINE_SAPLING: case I_PALE_SAPLING: case I_SAVANNA_SAPLING:
     case I_RAIN_SAPLING: case I_BLOSSOM_SAPLING: case I_DARK_SAPLING: case I_PLANT + PLANT_DEAD: return 5000;
     default: return 0;
@@ -524,6 +531,11 @@ const Recipe RECIPES[] = {
     {I_IRON_SWORD, 1, {I_IRON, I_STICK}, {2, 1}, SWORD},
     {I_UMBRITE_SWORD, 1, {I_UMBRITE, I_STICK}, {2, 1}, SWORD},
     {I_BOW, 1, {I_STICK, I_STRING}, {3, 3}, " ABA B AB"},
+    /* to find your way, and on the water */
+    {I_BOAT, 1, {RG_ANY_PLANKS}, {5}, "A AAAA   "},
+    {I_ROD, 1, {I_STICK, I_STRING}, {3, 2}, "  A ABA B"},
+    {I_COMPASS, 1, {I_IRON, I_SPARK_DUST}, {4, 1}, " A ABA A "},
+    {I_MAP, 1, {B_REEDS, I_COMPASS}, {8, 1}, "AAAABAAAA"},
     /* to eat, to wear, to live with */
     {I_BREAD, 1, {B_WHEAT}, {3}, "AAA      "},
     {I_BED, 1, {RG_ANY_WOOL, RG_ANY_PLANKS}, {3, 3}, "AAABBB   "},

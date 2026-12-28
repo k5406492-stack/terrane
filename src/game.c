@@ -82,6 +82,9 @@ static void game_reset(Game *g, int mode)
     g->burn_ms = g->burn_rest = g->heal_ms = g->portal_ms = 0;
     g->peaceful = 0, g->foe_at = -1, g->strike_ms = g->safe_ms = g->foe_ms = 0;
     chips_reset(&g->chips);
+    boats_reset(&g->boats), fish_reset(&g->fishing);
+    memset(&g->hunt, 0, sizeof g->hunt);
+    g->map_open = g->map_drawn = 0;
     g->clock_off = 0;
 }
 
@@ -110,6 +113,7 @@ int game_load(Game *g, const uint8_t *buf, long len)
     if (world_alloc(&g->world))
         return -2;
     memset(&g->chests, 0, sizeof g->chests), memset(&g->furnaces, 0, sizeof g->furnaces);
+    memset(&g->explored, 0, sizeof g->explored);
     worldgen_free_land();
     worldgen_set_land(s.land);          /* the land it was made with */
     world_to_realm(&g->world, s.realm); /* its changes are the ones in use */
@@ -132,7 +136,7 @@ int game_load(Game *g, const uint8_t *buf, long len)
     g->food = s.food, g->sated = s.sated, g->tired = s.tired, g->xp = s.xp;
     g->has_bed = s.has_bed, g->bed_realm = s.bed_realm, g->bed_x = s.bed_x, g->bed_y = s.bed_y, g->bed_z = s.bed_z;
     g->raining = s.raining, g->weather_ms = s.weather_ms, g->weather.level = s.raining ? 256 : 0;
-    if (save_put_rest(g, buf, len)) {
+    if (save_put_rest(g, buf, len) || save_put_late(g, buf, len)) {
         game_free(g);
         return -2;
     }
@@ -144,6 +148,7 @@ int game_load(Game *g, const uint8_t *buf, long len)
     g->has_ring = s.has_ring, g->ring_x = s.ring_x, g->ring_y = s.ring_y, g->ring_z = s.ring_z;
     hand_reset(&g->hand, &g->player, game_held(g));
     you_reset(&g->you, &g->player);
+    boats_loaded(g);
     g->rift_armed = 0;                  /* loaded standing in a ring: step out first */
     render_set_realm(g->world.realm);
     render_set_day(day_light(g->day_ms, RENDER_LIGHTS), day_sun(g->day_ms), 1);
@@ -190,6 +195,7 @@ int game_init(Game *g, uint32_t seed, int mode)
     if (world_alloc(&g->world))
         return -1;
     memset(&g->chests, 0, sizeof g->chests), memset(&g->furnaces, 0, sizeof g->furnaces);
+    memset(&g->explored, 0, sizeof g->explored);
     worldgen_free_land();
     worldgen_set_land(LAND_NEW);
     worldgen(&g->world, seed);
@@ -213,6 +219,7 @@ void game_free(Game *g)
 {
     world_free(&g->world);
     lamps_free(&g->lamps);
+    explored_free(&g->explored);
     chests_free(&g->chests);
     furnaces_free(&g->furnaces);
 }
@@ -257,6 +264,7 @@ static void go_to(Game *g, int realm, int x, int z)
 
 void game_wake(Game *g)
 {
+    boats_leave(g);
     fix x = g->spawn_x, y = g->spawn_y, z = g->spawn_z;
     int by_bed = 0;
     if (g->has_bed) {
@@ -328,6 +336,7 @@ static int hollow_arrival(World *w, int x, int z)
 /* Arrived in the realm in use at (px, py, pz). */
 static void arrive(Game *g, fix px, fix py, fix pz, int yaw)
 {
+    boats_leave(g);
     player_place(&g->player, &g->world, px, py, pz);
     g->player.yaw = yaw;
     render_set_realm(g->world.realm);
@@ -617,6 +626,7 @@ static void find_target(Game *g)
     g->foe_at = foes_pick(&g->foes, c.x, c.y, c.z, fx, fy, fz, g->aim < STRIKE_REACH ? g->aim : STRIKE_REACH, &fd);
     if (g->foe_at >= 0)
         g->aim = fd, g->target.hit = 0, g->animal_at = -1;
+    boats_aim(g);
 }
 
 /* Coming into a village: its name. */
@@ -642,6 +652,9 @@ static void use_one(Game *g)
         memset(s, 0, sizeof *s);
 }
 
+void game_use_one(Game *g) { use_one(g); }
+uint32_t game_rnd(Game *g) { return rnd(g); }
+
 /* What you hold wears; when it breaks, it says so. */
 static void wear_held(Game *g, int by)
 {
@@ -653,6 +666,7 @@ static void wear_held(Game *g, int by)
     snprintf(note, sizeof note, "Your %s broke", item_name(item));
     game_note(g, note);
 }
+void game_wear_held(Game *g, int by) { wear_held(g, by); }
 
 /* Things lie down in the middle of block (x, y, z). */
 static void spill(Game *g, int item, int n, int x, int y, int z)
@@ -1185,6 +1199,7 @@ static void open_chest(Game *g)
     }
     g->chest = i, g->chest_moved = 0;
     g->bag_open = 1, g->bag_cur = BAG_AT_CHEST, g->bag_held = -1, g->bag_drawn = 0, g->note_ms = 0;
+    hunt_opened(g, t->x, t->y, t->z);
     hand_do(&g->hand, HAND_PUT);
 }
 
@@ -1192,6 +1207,8 @@ static void open_chest(Game *g)
  * is gone). */
 static void empty_out(Game *g, int block, int x, int y, int z)
 {
+    if (block == B_CHEST)
+        hunt_opened(g, x, y, z);
     if (block == B_CHEST) {
         Slot s[CHEST_SLOTS];
         game_chest_things(g, x, y, z, s);
@@ -1702,6 +1719,8 @@ static int liquid_seen(const Game *g, int *x, int *y, int *z)
     return 0;
 }
 
+int game_liquid_seen(const Game *g, int *x, int *y, int *z) { return liquid_seen(g, x, y, z); }
+
 /* What you hold turned into something else: a bucket filled or emptied. */
 static void held_becomes(Game *g, int item)
 {
@@ -1894,16 +1913,20 @@ static void place(Game *g, const Input *in, int dt)
     const int item = game_held(g), press = in->place_held && !g->use_held;
     int eats = 0;
     /* at a chest, a door, a bed .. Enter uses it; with Shift it puts a block against it */
-    if ((g->draw_ms || g->animal_at >= 0 || !t->hit || in->sneak) && bow(g, in, press, dt)) {
+    if (g->boats.at < 0 && (g->draw_ms || g->animal_at >= 0 || !t->hit || in->sneak) && bow(g, in, press, dt)) {
         ;
     } else if (g->animal_at >= 0) {
         ;                               /* (act_on_animal saw to it) */
+    } else if (press && in->ok && g->boats.riding < 0 && boats_use(g, item)) {
+        g->place_wait = ACT_REPEAT_MS;
     } else if (t->hit && !in->sneak && in->place_held && use_block(g, press && in->ok)) {
         g->place_wait = ACT_REPEAT_MS;
     } else if (in->place_held && item_food(item) && g->mode == MODE_SURVIVAL) {
         eat(g, item, dt), eats = 1;
     } else if (item == I_BOW && !g->draw_ms) {
         bow(g, in, press, dt);
+    } else if (press && in->ok && (map_use(g, item) || fish_use(g, item) || hunt_use(g, item))) {
+        g->place_wait = ACT_REPEAT_MS;
     } else if (press && item == I_HORN) {
         blow_horn(g);
     } else if (press && item_worn(item) && g->mode == MODE_SURVIVAL) {
@@ -1984,6 +2007,10 @@ void game_update(Game *g, const Input *in, int dt_ms)
         g->frame++;
         return;
     }
+    if (g->map_open) {
+        map_keys(g, in);
+        in = &none;                     /* (the keys were for the map) */
+    }
     if (in->bag) {
         if (g->bag_open)
             bag_close(g);
@@ -2003,7 +2030,12 @@ void game_update(Game *g, const Input *in, int dt_ms)
     g->player.can_fly = g->mode == MODE_CREATIVE;
     g->player.slowed = g->eat_ms > 0 || g->draw_ms > 0;
     g->player.hungry = g->mode == MODE_SURVIVAL && g->food <= FOOD_RUNS;
-    player_update(&g->player, &g->world, move, dt_ms);
+    if (!boats_ride(g, move, dt_ms))
+        player_update(&g->player, &g->world, move, dt_ms);
+    boats_update(g, dt_ms);
+    fish_update(g, dt_ms);
+    if (g->world.realm == REALM_SURFACE)
+        map_walked(g), hunt_update(g);
     if (move->view)
         game_next_view(g);
     view_update(g, dt_ms);
@@ -2126,7 +2158,9 @@ void game_update(Game *g, const Input *in, int dt_ms)
         act_on_animal(g, move);
     g->scare_held = g->animal_at >= 0 && move->break_held;
     swing(g, move);
-    if (g->mode == MODE_SURVIVAL) {
+    if (boats_struck(g, move)) {
+        ;
+    } else if (g->mode == MODE_SURVIVAL) {
         break_survival(g, move, dt_ms);
     } else {
         /* creative: holding break acts at once, then again every ACT_REPEAT_MS */
@@ -2254,6 +2288,7 @@ static void draw_hud(Game *g, uint16_t *fb)
     } else {
         hand_draw(fb, &g->hand);
     }
+    map_hud(g, fb);
     if (aim)                             /* the view turned inside out, so it shows on anything */
         for (int k = -4; k <= 4; k++)
             for (int up = 0; up < 2; up++) {
@@ -2412,7 +2447,7 @@ static int animal_shows(const Game *g, const Camera *c, int i)
 }
 
 /* All that is drawn as boxes: the animals, the chips in the air, and you from outside. */
-#define GAME_BOXES (ANIMALS_MAX * ANIMAL_BOXES + FOES_BOXES + ARROWS_MAX + CHIPS_MAX + YOU_BOXES)
+#define GAME_BOXES (ANIMALS_MAX * ANIMAL_BOXES + FOES_BOXES + ARROWS_MAX + CHIPS_MAX + YOU_BOXES + BOATS_BOXES + FISH_BOXES)
 static int game_boxes(const Game *g, const Camera *eye, int out_of_you, RBox *out)
 {
     const Camera *outside = out_of_you ? eye : 0;
@@ -2424,9 +2459,10 @@ static int game_boxes(const Game *g, const Camera *eye, int out_of_you, RBox *ou
     n += foes_boxes(&g->foes, ANIMALS_MAX + 1, out + n, FOES_BOXES);
     n += arrows_boxes(&g->arrows, out + n, ARROWS_MAX);
     n += chips_boxes(&g->chips, out + n, CHIPS_MAX);
-    if (outside)
-        n += you_boxes(&g->you, &g->player, &g->hand, g->hurt_ms > 0, &g->world, outside,
-                       out + n, YOU_BOXES);
+    n += boats_boxes(g, eye, out + n, BOATS_BOXES);
+    n += fish_boxes(g, eye, outside != 0, out + n, FISH_BOXES);
+    if (outside || g->boats.riding >= 0)
+        n += boats_yours(g, eye, outside != 0, out + n, YOU_BOXES + BOAT_BOXES);
     return n;
 }
 
@@ -2521,7 +2557,7 @@ void game_picture_keys(const Game *g, int scale, uint32_t key[GAME_KEYS])
     MIX(g->show_info), MIX(g->rift_ms), MIX(g->hurt_ms > 0 ? 1 + g->hurt_from : 0);
     MIX(g->player.chill_ms ? 1 + g->chill_by : 0), MIX(g->hud_off);
     MIX(g->foe_ms > 0 ? 1 + g->foe_kind + g->foe_hp * 16 : 0);
-    MIX(g->draw_ms);
+    MIX(g->draw_ms), MIX(map_hud_key(g));
     MIX(g->break_at), MIX(g->break_done), MIX(g->break_need), MIX(outside ? (uint32_t)g->aim : hand_key(&g->hand));
     key[KEY_HUD] = h;
     /* the daylight, once the tables are all built for it (game_light_idle) */
@@ -2580,6 +2616,8 @@ static int32_t view_setup(Game *g, Camera *c)
 
 int game_bag_still(const Game *g)
 {
+    if (g->map_open && !g->knocked_out)
+        return g->map_drawn && g->map_shown == map_key(g);
     return g->bag_open && !g->knocked_out && g->bag_drawn && g->bag_shown == bag_key(g);
 }
 
@@ -2587,6 +2625,14 @@ void game_draw(Game *g, uint16_t *fb, int scale)
 {
     if (game_bag_still(g))
         return;
+    if (g->map_open && !g->knocked_out) {
+        g->map_drawn = map_draw(g, fb);
+        if (g->map_drawn)
+            g->map_shown = map_key(g);
+        g->bag_drawn = 0;
+        return;
+    }
+    g->map_drawn = 0;
     if (g->bag_open && !g->knocked_out) {
         /* the view once, dimmed and kept, and the Tab screen over it; after that only that, when
          * something in it changes */

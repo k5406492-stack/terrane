@@ -28,11 +28,16 @@ void you_reset(You *y, const Player *p)
 {
     y->yaw = p->yaw;
     y->air = y->swim = y->paddle = 0;
+    y->sits = 0;
 }
 
 void you_update(You *y, const Player *p, int dt_ms)
 {
     const int ms = dt_ms > 250 ? 250 : dt_ms;
+    if (y->sits) {
+        y->yaw = y->seat_yaw, y->air = y->swim = y->paddle = 0;
+        return;
+    }
     /* the body turns the way you go (half way round for a sidestep), and is pulled along
      * when the head has turned far from it */
     const fix s = fsin(p->yaw), c = fcos(p->yaw);
@@ -145,7 +150,7 @@ static Rgb average(const uint16_t *t)
 
 /* A block's 16 x 16 picture as a skin: the five colours that stand nearest to all of its
  * own, and which of them each texel is. */
-Skin skin_held[2];
+Skin skin_held[3];
 
 static void as_skin(Skin *s, const uint16_t *t)
 {
@@ -195,6 +200,12 @@ static void as_skin(Skin *s, const uint16_t *t)
     s->far = 7, s->w = s->h = 16;
 }
 
+void you_skins(void)
+{
+    as_skin(&skin_held[SK_PLANK - SKINS], TEX_PIXELS[TEX_PLANKS]);
+    skin_held[SK_PLANK - SKINS].far = 12, skin_held[SK_PLANK - SKINS].w = skin_held[SK_PLANK - SKINS].h = 0;
+}
+
 /* What the hand holds, at the end of the right arm (y down along it, z the way it points). */
 static void held(Boxes *o, const Joint *arm, const Camera *cam, int item)
 {
@@ -221,6 +232,8 @@ static void held(Boxes *o, const Joint *arm, const Camera *cam, int item)
         add(o, arm, 4, -25, 21, 12, 1, 12, plain, SK_HELD_TOP, SK_HELD);
         if (!over)
             add(o, arm, 4, -37, 21, 12, 12, 12, plain, SK_HELD, 0);
+    } else if (item == I_ROD) {
+        add(o, arm, 0, -38, 30, 2, 2, 34, WOOD, SK_FUR, 0);
     } else if (tool != TOOL_NONE || item == I_STICK) {
         static const Rgb HEAD[5] = {{144, 110, 56}, {144, 110, 56}, {134, 134, 136},
                                     {218, 218, 222}, {82, 220, 204}};
@@ -327,12 +340,14 @@ int you_boxes(const You *y, const Player *p, const Hand *h, int hurt, const Worl
     int stride = (int)(fmul(amp, fsin(p->step_phase)) * DEG(34) >> 16);
     const int kick = (int)((int64_t)fsin(2 * y->paddle) * DEG(20) >> 16) * y->swim / 256;
     const int stroke = (int)((int64_t)fsin(y->paddle) * DEG(55) >> 16) * y->swim / 256;
-    const int l_leg = stride + kick + DEG(24) * y->air / 256;
-    const int r_leg = -stride - kick - DEG(16) * y->air / 256;
+    const int l_leg = y->sits ? DEG(82) : stride + kick + DEG(24) * y->air / 256;
+    const int r_leg = y->sits ? DEG(82) : -stride - kick - DEG(16) * y->air / 256;
     int l_arm = -stride + stroke + DEG(34) * y->swim / 256 + DEG(26) * y->air / 256;
     int r_arm = stride - stroke + DEG(34) * y->swim / 256 + DEG(26) * y->air / 256;
-    const int item = h->item;
-    if (item)
+    if (y->sits)                         /* the hands at the oars */
+        l_arm = r_arm = DEG(48) + (int)((int64_t)fsin(y->row) * DEG(16) >> 16);
+    const int item = y->sits && h->item != I_ROD ? 0 : h->item;      /* (the oars take both hands) */
+    if (item && !y->sits)
         r_arm = r_arm / 2 + DEG(22);
     r_arm += DEG(lifted(h));
     if (h->draw)                         /* the bow held out, the other hand at the string */

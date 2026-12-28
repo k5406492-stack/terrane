@@ -26,6 +26,8 @@ typedef struct {
 void drops_reset(Drops *q, uint32_t seed);
 /* Lay a stack down at (x, y, z): it jumps a little. Joins one of the same lying near. */
 void drops_thing(Drops *q, const Slot *s, fix x, fix y, fix z);
+/* The same, thrown so that it comes down (dx, dy, dz) further on. */
+void drops_toss(Drops *q, const Slot *s, fix x, fix y, fix z, fix dx, fix dy, fix dz);
 void drops_item(Drops *q, int item, int n, fix x, fix y, fix z);
 void drops_xp(Drops *q, int points, fix x, fix y, fix z);
 int drops_count(const Drops *q);
