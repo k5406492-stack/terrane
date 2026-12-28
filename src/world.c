@@ -344,16 +344,31 @@ const uint8_t BLOCK_HARDNESS[B_COUNT] = {
     [B_POLISHED] = 30,
 };
 
+uintptr_t world_lay_from;
+int world_lay[WORLD_MAPS] = {[MAP_BLOCKS] = 768, [MAP_COLS] = 32, [MAP_GAP_LO] = 32, [MAP_GAP_HI] = 32, [MAP_TOPS] = 768, 1024, 32};
+
+void *cache_place(void *room, uintptr_t from, int lay)
+{
+    const uintptr_t to = (from + (uintptr_t)lay) & (CACHE_WAY - 32);     /* (whole cache lines) */
+    return (uint8_t *)room + ((to - (uintptr_t)room) & (CACHE_WAY - 1));
+}
+
+static uint8_t *map_alloc(World *w, int i, uint32_t size)
+{
+    w->had[i] = calloc(size + CACHE_WAY - 1, 1);
+    return w->had[i] ? cache_place(w->had[i], world_lay_from, world_lay[i]) : 0;
+}
+
 int world_alloc(World *w)
 {
     memset(w->shapes, 0, sizeof w->shapes);
     w->shapes_made = 0;
-    int ok = (w->blocks = calloc(WORLD_VOLUME, 1)) != 0;
+    int ok = (w->blocks = map_alloc(w, MAP_BLOCKS, WORLD_VOLUME)) != 0;
     for (int i = 0; i < TOP_LEVELS; i++)
-        ok &= (w->tops[i] = calloc(TOP_SIZE(i), 1)) != 0;
-    ok &= (w->gap_lo = calloc(TOP_SIZE(TOP_LEVELS - 1), 1)) != 0;
-    ok &= (w->gap_hi = calloc(TOP_SIZE(TOP_LEVELS - 1), 1)) != 0;
-    ok &= (w->cols = calloc(WORLD_XZ * WORLD_XZ, 1)) != 0;
+        ok &= (w->tops[i] = map_alloc(w, MAP_TOPS + i, TOP_SIZE(i))) != 0;
+    ok &= (w->gap_lo = map_alloc(w, MAP_GAP_LO, TOP_SIZE(TOP_LEVELS - 1))) != 0;
+    ok &= (w->gap_hi = map_alloc(w, MAP_GAP_HI, TOP_SIZE(TOP_LEVELS - 1))) != 0;
+    ok &= (w->cols = map_alloc(w, MAP_COLS, WORLD_XZ * WORLD_XZ)) != 0;
     w->top = 0;
     w->seed = 0;
     for (int i = 0; i < SLOTS; i++)
@@ -615,19 +630,14 @@ void world_free(World *w)
         w->edits = 0;
         w->cap_edits = 0;
     }
-    free(w->blocks);
-    w->blocks = 0;
-    for (int i = 0; i < TOP_LEVELS; i++) {
-        free(w->tops[i]);
+    for (int i = 0; i < WORLD_MAPS; i++)
+        free(w->had[i]), w->had[i] = 0;
+    for (int i = 0; i < TOP_LEVELS; i++)
         w->tops[i] = 0;
-    }
-    free(w->gap_lo), free(w->gap_hi);
-    w->gap_lo = w->gap_hi = 0;
-    free(w->cols);
-    w->cols = 0;
+    w->blocks = w->gap_lo = w->gap_hi = w->cols = 0;
 }
 
-/* 1 + the highest block's y in column (x, z); 0 if all air. Columns start on 64-byte boundaries (calloc'd, WIDX), so they are read 4 blocks at a
+/* 1 + the highest block's y in column (x, z); 0 if all air. Columns start on 32-byte boundaries (map_alloc, WIDX), so they are read 4 blocks at a
  * time from the top; the highest non-air byte of a word is its highest block (little
  * endian). */
 typedef uint32_t __attribute__((may_alias)) word4;

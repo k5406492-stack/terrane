@@ -135,6 +135,12 @@ extern unsigned render_far_behind;
  * memory, say), or 0: back in their own. Between frames. */
 unsigned render_hot_size(void);
 void render_hot(void *to);
+/* The same, at the right place for the data cache in room, which has CACHE_WAY bytes more. */
+void render_hot_in(void *room);
+/* The renderer's own tables, for world_lay_from; and how far past it (world.h, CACHE_WAY) the
+ * stack and the hot tables are put. */
+uintptr_t render_place(void);
+extern int render_lay_stack, render_lay_hot;
 /* For the benchmark: 0 draws the far land whole, 1 only looks for the sky it would fill,
  * 2 walks it too but puts nothing on the screen. */
 extern int render_far_part;

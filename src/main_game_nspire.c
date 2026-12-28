@@ -249,11 +249,12 @@ int main(int argc, char **argv)
         glog_close(&glog, 0, "the screen wouldn't start");
         return 1;
     }
+    world_lay_from = render_place();
     {   /* the picture and the renderer's small tables in the fast on-chip memory */
         uint8_t *const chip = onchip_start();
-        if (chip && SCREEN_W * SCREEN_H * 2 + render_hot_size() <= ONCHIP_BYTES) {
+        if (chip && SCREEN_W * SCREEN_H * 2 + render_hot_size() + CACHE_WAY <= ONCHIP_BYTES) {
             screen_draw_in((uint16_t *)(void *)chip);
-            render_hot(chip + SCREEN_W * SCREEN_H * 2);
+            render_hot_in(chip + SCREEN_W * SCREEN_H * 2);
         }
         glog_line(&glog, 0, "%s", onchip_info());
     }

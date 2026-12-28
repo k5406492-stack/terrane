@@ -73,6 +73,10 @@ ifneq ($(strip $(VARIANT)),)
 BENCH_VAR_O = build/nspire/render_var.o
 build/nspire/main_bench_nspire.o: NSP_CFLAGS += -DBENCH_VARIANT='"$(VNAME)"'
 endif
+# make build/terrane_bench.tns LAYOUT=1: only the trial of places in the data cache
+ifneq ($(strip $(LAYOUT)),)
+build/nspire/main_bench_nspire.o: NSP_CFLAGS += -DBENCH_LAYOUT
+endif
 build/nspire/main_bench_nspire.o: build/variant.txt
 build/nspire/render_var.o: src/render.c $(HDRS) build/variant.txt
 	@mkdir -p $(@D)

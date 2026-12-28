@@ -157,7 +157,7 @@ static void onchip_trial(const Camera *c)
     screen_start();
     for (int round = 0; round < 2; round++)
         for (int way = 0; way < 3; way++) {
-            render_hot(way ? chip + sizeof fb_own : 0);
+            way ? render_hot_in(chip + sizeof fb_own) : render_hot(0);
             screen_draw_in(way == 2 ? (uint16_t *)(void *)chip : 0);
             uint16_t *const buf = screen_buffer();
             for (int v = 0; v < 4; v++) {
@@ -376,7 +376,7 @@ static void slide_trial(void)
     static const struct { int yaw, pitch, up; } LOOK[] = {{45, -9, 0}, {277, 0, 0}, {135, -12, 0}, {225, -12, 0}, {45, -25, 18}, {225, -25, 18}};
     enum { N = (int)(sizeof LOOK / sizeof *LOOK) };
     uint8_t *const chip = (uint8_t *)(void *)fb;
-    if (fb == fb_own || sizeof fb_own + render_hot_size() + (STEPS - 1) * STEP > ONCHIP_BYTES)
+    if (fb == fb_own || sizeof fb_own + render_hot_size() + CACHE_WAY + (STEPS - 1) * STEP > ONCHIP_BYTES)
         return;
     const fix x = game.player.x, y = game.player.y, z = game.player.z;
     uint32_t us[STEPS] = {0};
@@ -402,8 +402,78 @@ static void slide_trial(void)
               (unsigned)(uintptr_t)&game, (unsigned)(uintptr_t)game.world.blocks, (unsigned)(uintptr_t)line);
     game.player.x = x, game.player.y = y, game.player.z = z;
     render_hot(0);
-    render_hot(chip + sizeof fb_own);
+    render_hot_in(chip + sizeof fb_own);
 }
+
+#ifdef BENCH_LAYOUT
+/* make ... LAYOUT=1: which places in the data cache are quickest.
+ * The same views from many spots, for where the player stands moves the world's blocks through the
+ * cache too; the places that count are the best on average. One thing is slid at a time and left
+ * where it was quickest. */
+static uint32_t layout_time(void)
+{
+    static const struct { int8_t x, z, up; int16_t yaw, pitch; } FROM[] = {{0, 0, 0, 45, -9}, {5, 3, 0, 135, -12}, {-7, 9, 1, 225, -12},
+        {11, -6, 0, 277, 0}, {-3, 14, 6, 45, -25}, {8, 21, 2, 315, -8}, {-12, -11, 12, 180, -20}, {2, -19, 0, 90, -5}};
+    const fix x = game.player.x, y = game.player.y, z = game.player.z;
+    uint32_t us = 0;
+    for (int v = 0; v < (int)(sizeof FROM / sizeof *FROM); v++) {
+        const Camera c = look(x + FIX(FROM[v].x), y + FIX(FROM[v].up), z + FIX(FROM[v].z), FROM[v].yaw, FROM[v].pitch);
+        render_world(fb, &game.world, &c, 2, -1);
+        const uint32_t a = clock_us();
+        render_world(fb, &game.world, &c, 2, -1);
+        us += clock_us() - a;
+    }
+    game.player.x = x, game.player.y = y, game.player.z = z;
+    return us / (uint32_t)(sizeof FROM / sizeof *FROM);
+}
+
+static void layout_put(int what, int lay)
+{
+    World *const w = &game.world;
+    if (what == 0) {
+        render_lay_stack = lay;
+    } else if (what == 1) {
+        render_lay_hot = lay;
+        render_hot(0);                     /* (they would overlap themselves) */
+        render_hot_in((uint8_t *)(void *)fb + sizeof fb_own);
+    } else {
+        const int i = what - 2;
+        uint8_t **const map = i == MAP_BLOCKS ? &w->blocks : i == MAP_COLS ? &w->cols : i == MAP_GAP_LO ? &w->gap_lo
+                            : i == MAP_GAP_HI ? &w->gap_hi : &w->tops[i - MAP_TOPS];
+        uint8_t *const to = cache_place(w->had[i], world_lay_from, world_lay[i] = lay);
+        memmove(to, *map, i == MAP_BLOCKS ? WORLD_VOLUME : i == MAP_COLS ? WORLD_XZ * WORLD_XZ
+                        : i >= MAP_TOPS ? TOP_SIZE(i - MAP_TOPS) : TOP_SIZE(TOP_LEVELS - 1));
+        *map = to;
+    }
+}
+
+static void layout_trial(void)
+{
+    static const struct { int what; const char *name; } DO[] = {{0, "stack"}, {1, "hot tables"}, {2 + MAP_TOPS, "tops 16"}, {3 + MAP_TOPS, "tops 8"},
+        {4 + MAP_TOPS, "tops 4"}, {2 + MAP_COLS, "columns"}, {2 + MAP_BLOCKS, "blocks"}, {0, "stack again"}, {1, "hot tables again"}};
+    int at[2 + WORLD_MAPS] = {render_lay_stack, render_lay_hot};
+    memcpy(at + 2, world_lay, sizeof world_lay);
+    glog_line(&glog, clock_ms(), "layout: from %08x, code %08x, game %08x; as it is %u us a frame", (unsigned)world_lay_from,
+              (unsigned)(uintptr_t)render_world, (unsigned)(uintptr_t)&game, (unsigned)layout_time());
+    for (int d = 0; d < (int)(sizeof DO / sizeof *DO) && !esc(); d++) {
+        char line[160];
+        int n = 0, best = 0;
+        uint32_t least = ~0u, us;
+        for (int k = 0; k < CACHE_WAY / 128; k++) {
+            layout_put(DO[d].what, k * 128);
+            n += snprintf(line + n, sizeof line - (size_t)n, " %u", (unsigned)(us = layout_time()));
+            if (us < least)
+                least = us, best = k * 128;
+        }
+        /* (blocks and columns: where you stand moves them as well, so they stay) */
+        const int keep = DO[d].what == 2 + MAP_BLOCKS || DO[d].what == 2 + MAP_COLS ? at[DO[d].what] : best;
+        layout_put(DO[d].what, at[DO[d].what] = keep);
+        glog_line(&glog, clock_ms(), "layout, %s at 0, 128 ..:%s; best %d, kept %d", DO[d].name, line, best, keep);
+        glog_flush(&glog);
+    }
+    glog_line(&glog, clock_ms(), "layout at the end: %u us a frame", (unsigned)layout_time());
+}
+#endif
 
 int main(int argc, char **argv)
 {
@@ -423,6 +493,7 @@ int main(int argc, char **argv)
         return 1;
     }
     message("BENCHMARK", "MAKING THE WORLD");
+    world_lay_from = render_place();
     uint32_t t_world = clock_us();
     glog_line(&glog, clock_ms(), "memory: %u KB to be had before the world", memory_left());
     if (game_init(&game, SEED, MODE_CREATIVE)) {
@@ -473,6 +544,11 @@ int main(int argc, char **argv)
         const Camera c1 = game_camera(&game);
         screen_trial(&c1);
         onchip_trial(&c1);
+#ifdef BENCH_LAYOUT
+        layout_trial();
+        finish("done");
+        return 0;
+#endif
 #ifndef BENCH_QUICK
         slide_trial();
 #endif

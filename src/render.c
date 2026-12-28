@@ -5254,8 +5254,26 @@ void render_world(uint16_t *fb, const World *w, const Camera *cam, int scale, in
     render_world_part(fb, w, cam, scale, target, 0, 1);
 }
 
+static void draw_part(uint16_t *fb, const World *w, const Camera *cam, int scale, int32_t target, int part, int parts);
+
 void render_world_part(uint16_t *fb, const World *w, const Camera *cam, int scale,
                        int32_t target, int part, int parts)
+{
+#ifdef _TINSPIRE
+    /* the stack at the same place in the data cache however deep the caller is, and wherever
+     * this build of the program was loaded */
+    const uintptr_t here = (uintptr_t)__builtin_frame_address(0);
+    char *const room = __builtin_alloca(((here - render_place() - (uintptr_t)render_lay_stack) & (CACHE_WAY - 32)) + 8);
+    __asm__ volatile("" : : "r"(room) : "memory");
+#endif
+    draw_part(fb, w, cam, scale, target, part, parts);
+#ifdef _TINSPIRE
+    __asm__ volatile("" : : "r"(room) : "memory");      /* (so the call isn't made a jump, the room given back) */
+#endif
+}
+
+static __attribute__((noinline)) void draw_part(uint16_t *fb, const World *w, const Camera *cam, int scale,
+                                                int32_t target, int part, int parts)
 {
 #ifdef FLY_TRACE
     fly_fb = fb;
@@ -5538,3 +5556,8 @@ void render_hot(void *to)
     hot_rows = r;
 #endif
 }
+
+uintptr_t render_place(void) { return (uintptr_t)lit_open; }
+int render_lay_stack = 1792, render_lay_hot = 1280;       /* (measured: make ... LAYOUT=1) */
+
+void render_hot_in(void *room) { render_hot(cache_place(room, render_place(), render_lay_hot)); }

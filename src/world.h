@@ -102,6 +102,15 @@ typedef struct {
 } ChunkEdits;
 
 #define LIT_CHANGES 128
+/* The maps' places in the processor's data cache (8 KB, four ways of 2 KB): how far each starts
+ * past a 2 KB line, counted from world_lay_from (the renderer's own tables, render_place), so
+ * that every build has them the same way round. */
+enum { MAP_BLOCKS, MAP_COLS, MAP_GAP_LO, MAP_GAP_HI, MAP_TOPS, WORLD_MAPS = MAP_TOPS + TOP_LEVELS };
+#define CACHE_WAY 2048
+extern uintptr_t world_lay_from;
+extern int world_lay[WORLD_MAPS];
+/* the place in room (CACHE_WAY - 1 bytes to spare) that is `lay` past world_lay_from's */
+void *cache_place(void *room, uintptr_t from, int lay);
 typedef struct {
     uint8_t *blocks;   /* WORLD_VOLUME bytes */
     uint8_t *tops[TOP_LEVELS]; /* height maps, TOP_SIZE(i) bytes, kept up to date by world_set */
@@ -130,6 +139,7 @@ typedef struct {
     struct { ChunkEdits *e; int n, cap; } kept[3];  /* the other realms' changes while this one is in use */
     ShapeSlot shapes[SLOTS][SLOTS];
     uint32_t shapes_made;  /* counts up whenever one is put, changed or taken away */
+    void *had[WORLD_MAPS]; /* the memory the maps above lie in, as malloc gave it */
 } World;
 enum { REALM_SURFACE, REALM_HOLLOW, REALM_EMBER, REALMS };      /* (the ember world: 2.0) */
 #define NO_CHUNK INT32_MIN
