@@ -11,13 +11,13 @@ void draw_fill(uint16_t *fb, int x, int y, int w, int h, uint16_t c);
 /* A texture, each texel drawn as a scale x scale square. */
 void draw_texture(uint16_t *fb, int tex, int x, int y, int scale);
 int draw_text_width(const char *s, int scale);
-/* Is there ink at (col, row) of s, in the font's own dots (a letter every 6, 7 rows)? */
-int draw_text_ink(const char *s, int col, int row);
 void draw_text(uint16_t *fb, const char *s, int x, int y, int scale, uint16_t c);
 /* Text with a one-step shadow down and right. */
 void draw_text_shadow(uint16_t *fb, const char *s, int x, int y, int scale, uint16_t c,
                       uint16_t shadow);
-/* Centred text with a blue-grey shadow, for titles on the sky. */
+/* A colour's shadow: a quarter of its light. */
+#define DRAW_SHADE(c) ((uint16_t)((c) >> 2 & 0x39E7))
+/* Centred text with its shadow. */
 void draw_label(uint16_t *fb, const char *s, int y, int scale, uint16_t c);
 /* An item at 16 x 16: a block's side texture, or its icon (icons.h). */
 void draw_item(uint16_t *fb, int item, int x, int y);

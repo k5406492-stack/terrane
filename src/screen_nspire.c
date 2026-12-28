@@ -10,9 +10,10 @@
  * first (turn.h). (2026-12-21 gave the controller upright pictures, and there was nothing to be seen
  * usable. The layout is written up in the PocketSNES port's FINDINGS.md, github.com/gameblabla/
  * pocketsnes-nspire, seen there on a CX II with the very register values screen_start asks
- * for. Reading the screen's memory back can't confirm it: the turning goes by how the memory is
- * read, and a cache line's worth comes back in yet another order.) Nothing else is changed:
- * not the timing, not the mode, not the panel, not the interrupts the OS has switched on.
+ * for, LINES_LONG among them. Reading the screen's memory back can't confirm it: the turning
+ * goes by how the memory is read, and a cache line's worth comes back in yet another order.)
+ * Nothing else is changed: not the timing, not the mode, not the panel, not the interrupts the
+ * OS has switched on.
  */
 #include "screen_nspire.h"
 #include <stdio.h>
@@ -38,6 +39,10 @@ static char info[240] = "screen: not started";
 #define RIS LCD(0x20)
 #define ICR LCD(0x28)
 #define TAKEN 4u                /* RIS bit: the new base address was taken up */
+/* the two timings from top to bottom (0xC0000004) the CX II has been seen with, both of 320
+ * lines: what differs is the lines' worth of time between two pictures */
+#define LINES_LONG 0x03780D3Fu  /* 4 + 120 + 3 more: a refresh every 23.0 ms */
+#define LINES_SHORT 0x0720013Fu /* 1 + 32 + 7 more: every 18.5 ms */
 static uint8_t turned_room[3 * BYTES + 32];     /* (Ndless loads a program on an 8-byte boundary) */
 static uint16_t *turned[3];     /* on 32-byte ones */
 /* shown: on the screen now (-1: the screen's own memory); waiting: given to the screen,
@@ -92,9 +97,11 @@ int screen_start(void)
     if (!why && lcd_type() != SCR_320x240_565)
         why = "not a 320 x 240 screen";
     /* 240 clocks a line, 320 lines, 16 bits a pixel (5:6:5), and all else as on the CX II the
-     * layout was seen on */
-    if (!why && (LCD(0x00) != 0x1425094Cu || LCD(0x04) != 0x03780D3Fu || LCD(0x08) != 0x00EF3802u ||
-                 LCD(0x18) != 0x0000392Du))
+     * layout was seen on, but for the pause between two pictures, which is sometimes the
+     * shorter one (seen 2026-12-23 and, after a reset, 2026-12-27; what sets it isn't known) */
+    const uint32_t lines = LCD(0x04);
+    if (!why && (LCD(0x00) != 0x1425094Cu || (lines != LINES_LONG && lines != LINES_SHORT) ||
+                 LCD(0x08) != 0x00EF3802u || LCD(0x18) != 0x0000392Du))
         why = "the screen isn't set up as expected";
     for (int i = 0; i < 3 && !why; i++) {
         turned[i] = (uint16_t *)(void *)((((uintptr_t)turned_room + 31) & ~(uintptr_t)31) + (size_t)i * BYTES);

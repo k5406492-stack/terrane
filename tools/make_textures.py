@@ -70,7 +70,10 @@ BLOCKS = {
 }
 SPRITES = {
     "TORCH": ("torch torch_on", None), "LADDER": ("ladder", None), "WHEAT_0": ("wheat_stage1 wheat_stage_1", None), "WHEAT_1": ("wheat_stage4 wheat_stage_4", None),
-    "WHEAT_2": ("wheat_stage7 wheat_stage_7", None), "SAPLING_BROAD": ("oak_sapling sapling_oak", None), "SAPLING_PINE": ("spruce_sapling sapling_spruce", None),
+    "WHEAT_2": ("wheat_stage6 wheat_stage_6", None), "WHEAT_RIPE": ("wheat_stage7 wheat_stage_7", None),
+    "REEDS": ("sugar_cane reeds", None), "BERRY_BUSH": ("sweet_berry_bush_stage3", None), "GLASS": ("glass", None), "FERN": ("fern", GRASS),
+    "FLOWER_BLUE": ("cornflower", None), "FLOWER_WHITE": ("oxeye_daisy flower_oxeye_daisy", None),
+    "TALL": ("tall_grass_bottom double_plant_grass_bottom", GRASS), "TALL_TOP": ("tall_grass_top double_plant_grass_top", GRASS), "SAPLING_BROAD": ("oak_sapling sapling_oak", None), "SAPLING_PINE": ("spruce_sapling sapling_spruce", None),
     "SAPLING_PALE": ("birch_sapling sapling_birch", None), "SAPLING_SAVANNA": ("acacia_sapling sapling_acacia", None), "SAPLING_RAIN": ("jungle_sapling sapling_jungle", None),
     "SAPLING_BLOSSOM": ("cherry_sapling", None), "SAPLING_DARK": ("dark_oak_sapling sapling_roofed_oak", None), "FLOWER_RED": ("poppy flower_rose", None),
     "FLOWER_YELLOW": ("dandelion flower_dandelion", None), "TUFT": ("short_grass grass tallgrass", GRASS), "TOAD_BROWN": ("brown_mushroom mushroom_brown", None),
@@ -112,7 +115,7 @@ def ours():
     def names(path, array):
         text = open(os.path.join(HERE, "src", path), encoding="utf-8").read()
         body = text[text.index(array):]
-        return re.findall(r'"([^"]*)"', body[:body.index("};")])
+        return [n.upper() for n in re.findall(r'"([^"]*)"', body[:body.index("};")])]     # (in a file: capitals)
     out = {}
     for kind, path, pix, namep, narr in ((BLOCK, "assets.h", "uint16_t TEX_PIXELS[TEX_COUNT][TEX_SIZE * TEX_SIZE] ", "assets.h", "*const TEX_NAMES[TEX_COUNT] = {"),
                                          (SPRITE, "sprites.c", "uint16_t SPRITE_PIXELS[SPRITES][256] ", "sprites.c", "*const SPRITE_NAMES[SPRITES] = {"),

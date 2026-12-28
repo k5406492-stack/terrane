@@ -1,9 +1,9 @@
 /* The pause menu (Menu on the calculator, P on the PC): the game stops (the clock, health,
  * water, animals) and the frame stays, dimmed, under two pages of buttons:
- *   RESUME, SAVE NOW, OPTIONS, SAVE AND QUIT; and the options:
- *   DETAIL: HALF / FULL, SHADING: ON / OFF, STEP SWAY: ON / OFF (the view and the hand moving
- *   with your steps, player_bob), VIEW: EYES / BEHIND / FRONT (game.h, CAM_*),
- *   POSITION: OFF / ON, MONSTERS: ON / OFF (hostile creatures, foes.h), DONE.
+ *   Back to Game, Save World, Options, Save and Quit; and the options, two to a row:
+ *   Detail: Half / Full, Corner Shading: ON / OFF, View Bobbing: ON / OFF (the view and the hand
+ *   moving with your steps, player_bob), Camera: Eyes / Behind / In Front (game.h, CAM_*),
+ *   Position: OFF / ON, Monsters: ON / OFF (hostile creatures, foes.h), Done.
  * Platform-free like title.h: the caller turns its keys into TK_* (title.h), calls
  * pause_key, and does what it answers (saving, the detail, quitting are the platform's). */
 #pragma once
@@ -18,10 +18,10 @@ enum { PAUSE_RESUME, PAUSE_SAVE, PAUSE_DETAIL, PAUSE_SHADING, PAUSE_SWAY, PAUSE_
 
 typedef struct {
     int page;                 /* 0, or 1: the options */
-    int sel;                  /* the button picked on it, from the top */
+    int sel;                  /* the button picked on it, row by row */
     int full_detail;          /* shown on the DETAIL button */
     int shading;              /* ... SHADING (corner shading, render_ao: about 3 ms a frame) */
-    const char *message;      /* a line under the buttons ("SAVED"); 0: none */
+    const char *message;      /* on the Save button ("Saved"); 0: none */
 } Pause;
 
 /* What button i of a page is (PAUSE_*), or PAUSE_NOTHING past its last. */

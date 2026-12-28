@@ -13,21 +13,34 @@ static const char MAGIC[16] = "TERRANE PICS 1\n";
 
 static uint32_t get32(const uint8_t *p) { return p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
 
+/* The same name, capitals or not (files made before the names had small letters have only capitals)? */
+static int same(const char *a, const char *b, size_t n)
+{
+    for (size_t i = 0; i < n; i++) {
+        const char x = a[i] >= 'a' && a[i] <= 'z' ? (char)(a[i] - 32) : a[i], y = b[i] >= 'a' && b[i] <= 'z' ? (char)(b[i] - 32) : b[i];
+        if (x != y)
+            return 0;
+        if (!x)
+            break;
+    }
+    return 1;
+}
+
 static uint16_t *place_of(int kind, const char *name)
 {
     if (kind == PIC_BLOCK)
         for (int i = 0; i < TEX_COUNT; i++)
-            if (!strcmp(TEX_NAMES[i], name))
+            if (same(TEX_NAMES[i], name, 32))
                 return TEX_PIXELS[i];
     if (kind == PIC_SPRITE)
         for (int i = 0; i < SPRITES; i++)
-            if (!strcmp(SPRITE_NAMES[i], name))
+            if (same(SPRITE_NAMES[i], name, 32))
                 return SPRITE_PIXELS[i];
     if (kind == PIC_ITEM) {
         for (int i = 0; i < ICON_COUNT; i++)
-            if (!strcmp(item_name(ITEM_FIRST + i), name))
+            if (same(item_name(ITEM_FIRST + i), name, 32))
                 return ICON_PIXELS[i];
-        if (!strcmp(name, "DOOR"))
+        if (same(name, "DOOR", 32))
             return ICON_PIXELS[ICON_COUNT];
     }
     return 0;
@@ -69,7 +82,7 @@ static uint16_t *look_of(const char *name)
         return 0;
     for (int k = 0; k < A_KINDS + F_KINDS; k++) {
         const char *of = k < A_KINDS ? animal_name(k) : foe_name(k - A_KINDS);
-        if (strlen(of) == n && !memcmp(of, name, n))
+        if (strlen(of) == n && same(of, name, n))
             return k < A_KINDS ? &of_animal[k][look] : &of_foe[k - A_KINDS][look];
     }
     return 0;

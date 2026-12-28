@@ -831,8 +831,73 @@ static uint8_t small_plant(int region, uint8_t on, uint32_t q)
     }
 }
 
+/* The lush land's. bed (0 .. 15) is the same over 8 x 8 columns: how thick the grass is there
+ * and which flower grows. */
+static uint8_t lush_plant(int region, uint8_t on, uint32_t q, uint32_t bed)
+{
+    const uint8_t tuft = S_PLANT + PLANT_TUFT, fern = S_WILD + WILD_FERN, tall = S_WILD + WILD_TALL;
+    static const uint8_t FLOWER[4] = {S_PLANT + PLANT_YELLOW, S_PLANT + PLANT_RED, S_WILD + WILD_WHITE, S_WILD + WILD_BLUE};
+    const uint8_t flower = FLOWER[bed >> 2];
+    const uint32_t thick = bed & 3;                /* 0 bare .. 3 */
+    if (region == REGION_TOADSTOOL)
+        return small_plant(region, on, q / 2);
+    if (region == REGION_DRY || region == REGION_CANYON)
+        return q < 70 && (on == B_SAND || on == B_RED_SAND) ? S_PLANT + PLANT_DEAD : B_AIR;
+    if (region == REGION_COLD || region == REGION_SPIRES)
+        return region == REGION_COLD && on == B_SNOW && q < 90 * thick ? fern : B_AIR;
+    if (region == REGION_SAVANNA)
+        return on != B_DRY_GRASS ? B_AIR : q < 500 * thick ? tuft : q < 560 * thick ? tall : B_AIR;
+    if (on != B_GRASS && on != B_DRY_GRASS)
+        return B_AIR;
+    switch (region) {
+    case REGION_MEADOW: return q < 160 + 260 * thick ? flower : q < 500 + 460 * thick ? tuft : q < 540 + 480 * thick ? tall : B_AIR;
+    case REGION_DARK_WOODS:
+        return q < 60 ? S_PLANT + PLANT_TOAD_RED : q < 120 ? S_PLANT + PLANT_TOAD_BROWN : q < 120 + 160 * thick ? tuft : B_AIR;
+    case REGION_BLOSSOM: return q < 90 * thick ? flower : q < 500 * thick ? tuft : B_AIR;
+    case REGION_RAINFOREST:
+        return q < 14 ? B_MELON : q < 300 * thick ? tuft : q < 480 * thick ? fern : q < 540 * thick ? tall : B_AIR;
+    case REGION_MARSH: return q < 40 ? S_WILD + WILD_BLUE : q < 80 ? S_PLANT + PLANT_TOAD_BROWN : q < 80 + 220 * thick ? tuft : B_AIR;
+    case REGION_HIGHLANDS: return q < 180 * thick ? tuft : B_AIR;
+    default:
+        return q < 6 ? B_PUMPKIN : q < 20 + 40 * thick ? flower : q < 100 + 380 * thick ? tuft : q < 100 + 420 * thick ? tall : B_AIR;
+    }
+}
+
+/* What the lush land has more of: canes along the water, thorn stalks up to three high, snow
+ * drifted against a step in the ground. */
+static void lush_small(Gen *g, int lx, int lz, uint8_t *col)
+{
+    const int x = g->x0 + lx, z = g->z0 + lz, h = g->h[lx][lz], r = g->region[lx][lz];
+    const uint32_t q = hash3(g->seed + 61, x, 0, z);
+    const int in = lx > 0 && lz > 0 && lx < CHUNK - 1 && lz < CHUNK - 1;    /* its neighbours are at hand */
+    const int cold = ground_of(r) == REGION_COLD;
+    if (h == SEA_LEVEL) {
+        if (in && !cold && col[h + 1] == B_AIR && q % 100 < 55 && hash3(g->seed + 63, x >> 2, 0, z >> 2) % 5 < 2 &&
+            (g->h[lx - 1][lz] < h || g->h[lx + 1][lz] < h || g->h[lx][lz - 1] < h || g->h[lx][lz + 1] < h))
+            for (int y = h + 1; y <= h + 2 + (int)(q >> 8) % 2; y++)
+                col[y] = B_REEDS;
+        return;
+    }
+    if (h <= SEA_LEVEL + 1 || col[h + 1] != B_AIR)
+        return;
+    if ((r == REGION_DRY || r == REGION_CANYON) && q % 1000 < 5 && h + 4 < WORLD_H && col[h] != B_SNOW) {
+        for (int y = h + 1; y <= h + 1 + (int)(q >> 12) % 3; y++)
+            col[y] = B_THORN;
+        return;
+    }
+    const uint8_t b = lush_plant(r, col[h], (q >> 4) % 10000, hash3(g->seed + 62, x >> 3, 0, z >> 3) & 15);
+    if (b)
+        col[h + 1] = b;
+    if (b == S_WILD + WILD_TALL)
+        col[h + 2] = S_WILD + WILD_TALL_TOP;
+    if (!b && in && cold && col[h] == B_SNOW && q % 5 < 2 &&
+        (g->h[lx - 1][lz] == h + 1 || g->h[lx + 1][lz] == h + 1 || g->h[lx][lz - 1] == h + 1 || g->h[lx][lz + 1] == h + 1))
+        col[h + 1] = S_LAYER;
+}
+
 static void plant_small(Gen *g)
 {
+    const int lush = land_kind >= LAND_LUSH;
     const int rich = land_kind >= LAND_RICH;
     for (int lx = 0; lx < CHUNK; lx++)
         for (int lz = 0; lz < CHUNK; lz++) {
@@ -845,6 +910,8 @@ static void plant_small(Gen *g)
                 const int top = SEA_LEVEL + 1 + (q < 20);
                 for (int y = h + 1; y <= top; y++)  /* standing in the shallows */
                     col[y] = B_REEDS;
+            } else if (lush && !(q < 7 && col[h] == B_GRASS && (r == REGION_TEMPERATE || r == REGION_COLD || r == REGION_AUTUMN || r == REGION_PALE_WOODS))) {
+                lush_small(g, lx, lz, col);
             } else if (h > SEA_LEVEL + 1 && col[h + 1] == B_AIR) {
                 if ((r == REGION_TEMPERATE || r == REGION_AUTUMN || r == REGION_RAINFOREST ||
                      r == REGION_PALE_WOODS) && col[h] == B_GRASS && q < 7)
@@ -870,26 +937,48 @@ typedef struct {
 
 static int site_of(uint32_t seed, int rx, int rz, Site *s);
 
+/* Area (rx, rz)'s building above ground, if it has one. Asked about one area after another (or a
+ * few in turn), so the last ones' are kept. */
+static int site_in(uint32_t seed, int rx, int rz, Site *s)
+{
+    static struct { uint32_t seed; unsigned age; int known, rx, rz, has; Site s; } last[4];
+    __typeof__(&last[0]) e = &last[(rx & 1) | (rz & 1) << 1];
+    if (!e->known || e->rx != rx || e->rz != rz || e->seed != seed || e->age != village_age)
+        e->has = site_of(seed, rx, rz, &e->s) && e->s.kind != SITE_VAULT, e->known = 1, e->rx = rx, e->rz = rz,
+        e->seed = seed, e->age = village_age;
+    *s = e->s;
+    return e->has;
+}
+
 /* Whether (x, z) is on or next to the plot of a building above ground (trees keep off it).
- * Trees are asked about one area after another, so the last area's site is kept. */
+ */
 static int near_site(uint32_t seed, int x, int z, int margin)
 {
-    static uint32_t seed_c;
-    static unsigned age_c;
-    static int rx_c = 1 << 30, rz_c, has;
-    static Site s;
-    const int rx = x >> SITE_LOG, rz = z >> SITE_LOG;
-    if (rx != rx_c || rz != rz_c || seed != seed_c || age_c != village_age)
-        has = site_of(seed, rx, rz, &s) && s.kind != SITE_VAULT, rx_c = rx, rz_c = rz,
-        seed_c = seed, age_c = village_age;
-    return has && x >= s.x - margin && x < s.x + s.wx + margin && z >= s.z - margin &&
+    Site s;
+    return site_in(seed, x >> SITE_LOG, z >> SITE_LOG, &s) && x >= s.x - margin && x < s.x + s.wx + margin && z >= s.z - margin &&
            z < s.z + s.wz + margin;
 }
 
 #define TREE_CELL 6
-#define TREE_REACH 2             /* leaves (and fallen logs) reach this far from the trunk */
+#define TREE_REACH 3             /* leaves (and fallen logs) reach this far from the trunk (2 before the lush land) */
 enum { T_BROAD = 1, T_PINE, T_STUMP, T_SAVANNA, T_RAIN, T_PALE, T_AUTUMN, T_FALLEN,
-       T_BLOSSOM, T_DARK, T_TOAD, T_SPIRE };
+       T_BLOSSOM, T_DARK, T_TOAD, T_SPIRE,
+       /* the lush land's own */
+       T_BIRCH, T_OAK, T_SPRUCE, T_ACACIA, T_GROVE, T_JUNGLE };
+
+/* The lush land's trees: the older kinds' places taken by fuller ones. */
+static int lush_tree(int kind, uint32_t h)
+{
+    switch (kind) {
+    case T_BROAD: return (h >> 26) % 5 == 0 ? T_BIRCH : (h >> 26) % 5 == 1 ? T_OAK : T_BROAD;
+    case T_PALE: return T_BIRCH;
+    case T_PINE: return T_SPRUCE;
+    case T_SAVANNA: return T_ACACIA;
+    case T_DARK: return T_GROVE;
+    case T_RAIN: return (h >> 26) % 3 ? T_JUNGLE : T_RAIN;
+    default: return kind;
+    }
+}
 
 typedef struct {
     int x, z, g, kind, size;
@@ -974,7 +1063,10 @@ static int tree_on(uint32_t seed, uint32_t h, int x, int z, Col c, Tree *t)
     }
     if (roll >= chance)
         return 0;
-    if (near_site(seed, x, z, TREE_REACH + 1))
+    const int lush = land_kind >= LAND_LUSH;
+    if (lush)
+        kind = lush_tree(kind, h);
+    if (near_site(seed, x, z, lush ? 4 : 3))
         return 0;
     const Village *const v = village_at(seed, x, z);
     if (v && village_clear(v, x, z))
@@ -1001,6 +1093,35 @@ static void crown(Gen *g, int x, int top, int z, int dy0, uint8_t leaf)
                 gset_air(g, x + dx, top + dy, z + dz, leaf);
             }
     }
+}
+
+/* Is there a leaf d (squared) from the trunk in a layer reaching r2? The outermost are ragged. */
+static inline int leaf_at(uint32_t seed, int d, int r2, int x, int y, int z)
+{
+    return d <= r2 && !(d > 1 && d >= r2 - 1 && (hash3(seed + 18, x, y, z) & 3) == 0);
+}
+
+/* Round layers of leaves about (x, z), from the top down: r2[k] how far they reach there,
+ * squared; the outermost ragged. */
+static void leaves(Gen *g, int x, int top, int z, const int8_t *r2, int n, uint8_t leaf)
+{
+    for (int k = 0; k < n; k++)
+        for (int dx = -3; dx <= 3; dx++)
+            for (int dz = -3; dz <= 3; dz++)
+                if (leaf_at(g->seed, dx * dx + dz * dz, r2[k], x + dx, top - k, z + dz))
+                    gset_air(g, x + dx, top - k, z + dz, leaf);
+}
+/* the lush trees' layers from the top down (far_crown uses them too) */
+static const int8_t OAK_R2[] = {2, 5, 10, 10, 5}, JUNGLE_R2[] = {2, 8, 10, 5}, SPRUCE_R2[] = {0, 1, 2, 1, 4, 2, 5, 2, 10, 4, 10};
+#define N_OF(a) ((int)(sizeof(a) / sizeof(a)[0]))
+static inline int oak_top(int size) { return 7 + size; }
+static inline int jungle_top(int size) { return 9 + 2 * size; }
+static inline int spruce_top(int size) { return 8 + 2 * size; }
+/* the way an acacia leans */
+static inline void lean(int x, int z, int *dx, int *dz)
+{
+    const int k = (x * 7 + z * 3) & 3;
+    *dx = k == 0 ? 1 : k == 1 ? -1 : 0, *dz = k == 2 ? 1 : k == 3 ? -1 : 0;
 }
 
 static void trunk(Gen *g, int x, int z, int from, int to, uint8_t log)
@@ -1098,6 +1219,72 @@ static void build_tree(Gen *g, const Tree *t)
                 for (int y = ground; y <= high; y++)
                     gset(g, x + dx, y, z + dz, B_PACKED_ICE);
             }
+        return;
+    }
+    case T_BIRCH: {                                    /* slim and white, the crown well up */
+        const int top = ground + 5 + t->size;
+        crown(g, x, top, z, -2, B_PALE_LEAVES);
+        trunk(g, x, z, ground + 1, top, B_PALE_LOG);
+        gset(g, x, ground, z, B_DIRT);
+        return;
+    }
+    case T_OAK: {                                      /* an old broad tree */
+        const int top = ground + oak_top(t->size);
+        leaves(g, x, top, z, OAK_R2, N_OF(OAK_R2), B_LEAVES);
+        trunk(g, x, z, ground + 1, top - 1, B_LOG);
+        if (ground >= SEA_LEVEL)
+            gset(g, x, ground, z, B_DIRT);
+        return;
+    }
+    case T_JUNGLE: {                                   /* very tall, tufts of leaves on the way up */
+        const int top = ground + jungle_top(t->size);
+        leaves(g, x, top, z, JUNGLE_R2, N_OF(JUNGLE_R2), B_RAIN_LEAVES);
+        for (int y = ground + 3; y < top - 4; y += 3) {
+            const uint32_t q = hash3(g->seed + 19, x, y, z);
+            gset_air(g, x + (q & 1 ? 1 : -1), y, z, B_RAIN_LEAVES), gset_air(g, x, y, z + (q & 2 ? 1 : -1), B_RAIN_LEAVES);
+        }
+        trunk(g, x, z, ground + 1, top - 1, B_RAIN_LOG);
+        gset(g, x, ground, z, B_DIRT);
+        return;
+    }
+    case T_SPRUCE: {                                   /* a tall cone, wide and narrow by turns */
+        const int top = ground + spruce_top(t->size), n = N_OF(SPRUCE_R2), most = top - ground - 2;
+        leaves(g, x, top, z, SPRUCE_R2, n < most ? n : most, B_NEEDLES);
+        trunk(g, x, z, ground + 1, top - 1, B_LOG);
+        gset(g, x, ground, z, B_DIRT);
+        return;
+    }
+    case T_ACACIA: {                                   /* a leaning trunk under a flat top */
+        const int top = ground + 5 + (t->size & 1);
+        int dx, dz;
+        lean(x, z, &dx, &dz);
+        for (int a = -2; a <= 2; a++)
+            for (int b = -2; b <= 2; b++) {
+                if (absi(a) + absi(b) < 4)
+                    gset_air(g, x + dx + a, top, z + dz + b, B_SAVANNA_LEAVES);
+                if (absi(a) + absi(b) < 2)
+                    gset_air(g, x + dx + a, top + 1, z + dz + b, B_SAVANNA_LEAVES);
+            }
+        trunk(g, x, z, ground + 1, ground + 3, B_SAVANNA_LOG);
+        trunk(g, x + dx, z + dz, ground + 4, top, B_SAVANNA_LOG);
+        gset(g, x, ground, z, B_DIRT);
+        return;
+    }
+    case T_GROVE: {                                    /* a trunk two blocks thick, a wide roof of leaves */
+        const int top = ground + 6 + (t->size & 1);
+        for (int dx = -2; dx <= 3; dx++)
+            for (int dz = -2; dz <= 3; dz++) {
+                const int a = dx < 1 ? -dx : dx - 1, b = dz < 1 ? -dz : dz - 1;    /* 0 .. 2 out from the trunk */
+                if (a + b < 4)
+                    gset_air(g, x + dx, top - 1, z + dz, B_DARK_LEAVES), gset_air(g, x + dx, top, z + dz, B_DARK_LEAVES);
+                if (a < 2 && b < 2 && a + b < 2)
+                    gset_air(g, x + dx, top + 1, z + dz, B_DARK_LEAVES);
+            }
+        for (int k = 0; k < 4; k++) {
+            const int tx = x + (k & 1), tz = z + (k >> 1);
+            trunk(g, tx, tz, ground + 1 - (k > 0), top, B_DARK_LOG);
+        }
+        gset(g, x, ground, z, B_DIRT);
         return;
     }
     case T_BROAD:
@@ -1211,8 +1398,54 @@ static int far_crown(uint32_t seed, const Tree *t, int dx, int dz, int *hi, int 
     case T_SPIRE:
         *hi = 6 + 3 * t->size - (ax + az) * (3 + t->size), *lo = 1, *leaf = B_PACKED_ICE;
         return *hi > 0;
+    case T_BIRCH:
+        *hi = 5 + t->size + (r == 2 ? -1 : corner ? 0 : 1), *lo = 3 + t->size, *leaf = B_PALE_LEAVES;
+        return r <= 2 && !(corner && r == 2);
+    case T_OAK:
+    case T_JUNGLE:
+    case T_SPRUCE: {
+        const int8_t *const r2 = t->kind == T_OAK ? OAK_R2 : t->kind == T_JUNGLE ? JUNGLE_R2 : SPRUCE_R2;
+        const int top = t->kind == T_OAK ? oak_top(t->size) : t->kind == T_JUNGLE ? jungle_top(t->size) : spruce_top(t->size);
+        int n = t->kind == T_OAK ? N_OF(OAK_R2) : t->kind == T_JUNGLE ? N_OF(JUNGLE_R2) : N_OF(SPRUCE_R2), k = 0;
+        if (t->kind == T_SPRUCE && n > top - 2)
+            n = top - 2;
+        while (k < n && !leaf_at(seed, dx * dx + dz * dz, r2[k], t->x + dx, t->g + top - k, t->z + dz))
+            k++;
+        *hi = top - k, *lo = top - n + 1, *leaf = t->kind == T_OAK ? B_LEAVES : t->kind == T_JUNGLE ? B_RAIN_LEAVES : B_NEEDLES;
+        return k < n;
+    }
+    case T_ACACIA: {
+        int lx, lz;
+        lean(t->x, t->z, &lx, &lz);
+        const int d = absi(dx - lx) + absi(dz - lz);
+        *lo = 5 + (t->size & 1), *hi = *lo + (d < 2), *leaf = B_SAVANNA_LEAVES;
+        return absi(dx - lx) <= 2 && absi(dz - lz) <= 2 && d < 4;
+    }
+    case T_GROVE: {
+        const int a = dx < 1 ? -dx : dx - 1, b = dz < 1 ? -dz : dz - 1;
+        *lo = 5 + (t->size & 1), *hi = *lo + 1 + (a + b < 2), *leaf = B_DARK_LEAVES;
+        return a <= 2 && b <= 2 && a + b < 4;
+    }
     default:
         return 0;
+    }
+}
+
+/* The lush land's buildings from far off: how high column (dx, dz) of s stands over its floor
+ * and with what on top; 0 nothing. */
+static int far_site(const Site *s, int dx, int dz, uint8_t *top)
+{
+    const int ex = dx < s->wx - 1 - dx ? dx : s->wx - 1 - dx, ez = dz < s->wz - 1 - dz ? dz : s->wz - 1 - dz;
+    const int d = ex < ez ? ex : ez;                   /* in from the edge */
+    switch (s->kind) {
+    case SITE_PYRAMID: *top = B_SANDSTONE; return dz < 3 && ex < 3 ? 8 : 1 + d;
+    case SITE_TEMPLE: *top = B_MOSSY_BRICKS; return d >= 2 ? 9 : 5;
+    case SITE_SNOW_HUT: *top = B_PACKED_SNOW; return ex + ez < 2 ? 0 : d == 0 ? 2 : 4;
+    case SITE_OUTPOST: *top = B_DARK_PLANKS; return 14 + (d < 3 ? d : 3);
+    case SITE_TOWER: *top = B_BRICKS; return 12;
+    case SITE_CABIN: *top = B_PLANKS; return 5 + d;
+    case SITE_LIGHTHOUSE: *top = B_CLAY_TILES; return ex + ez ? 14 : 0;
+    default: return 0;
     }
 }
 
@@ -1250,6 +1483,24 @@ int worldgen_far_rows(uint32_t seed, int tx, int tz, int log, uint32_t *cell, in
             cell[j * stride + i] = up ? FAR_CROWNED(o, up, 1, on, 0) : o;
             high = y + up + 1 > high ? y + up + 1 : high;
         }
+    if (land_kind >= LAND_LUSH && !vil) {
+        /* (a tile is in one area, or, the coarsest, has the whole of one) */
+        Site s;
+        if (site_in(seed, x0 >> SITE_LOG, z0 >> SITE_LOG, &s))
+            for (int j = j0; j < j1; j++)
+                for (int i = 0; i < FAR_S; i++) {
+                    const int dx = x0 + mid + i * step - s.x, dz = z0 + mid + j * step - s.z;
+                    uint8_t top;
+                    if ((unsigned)dx >= (unsigned)s.wx || (unsigned)dz >= (unsigned)s.wz)
+                        continue;
+                    uint32_t *o = &cell[j * stride + i];
+                    const int up = s.y + far_site(&s, dx, dz, &top) - FAR_Y(*o);
+                    if (up <= s.y - FAR_Y(*o) || up <= FAR_HI(*o))
+                        continue;
+                    *o = FAR_CROWNED(*o, up, 1, top, 0);
+                    high = FAR_Y(*o) + up + 1 > high ? FAR_Y(*o) + up + 1 : high;
+                }
+    }
     /* the trees, each where the world has it: its crown over the samples under it */
     const int size = FAR_S * step;
     const int a0 = floordiv(x0 - TREE_REACH, TREE_CELL), a1 = floordiv(x0 + size - 1 + TREE_REACH, TREE_CELL);
@@ -1274,13 +1525,13 @@ int worldgen_far_rows(uint32_t seed, int tx, int tz, int log, uint32_t *cell, in
             }
             for (int j = j0; j < j1; j++) {
                 const int dz = z0 + mid + j * step - t.z;
-                if (dz < -2 || dz > 2)
+                if (dz < -TREE_REACH || dz > TREE_REACH)
                     continue;
                 for (int i = 0; i < FAR_S; i++) {
                     const int dx = x0 + mid + i * step - t.x;
                     int hi, lo;
                     uint8_t leaf;
-                    if (dx < -2 || dx > 2 || !far_crown(seed, &t, dx, dz, &hi, &lo, &leaf))
+                    if (dx < -TREE_REACH || dx > TREE_REACH || !far_crown(seed, &t, dx, dz, &hi, &lo, &leaf))
                         continue;
                     uint32_t *o = &cell[j * stride + i];
                     const int y = FAR_Y(*o), up = t.g + hi - y;
@@ -1301,8 +1552,24 @@ int worldgen_far_rows(uint32_t seed, int tx, int tz, int log, uint32_t *cell, in
 /* ---- buildings: at most one in each 64 x 64 area, wholly inside it ---- */
 
 
+/* The lush land's choice: some of the older kinds give way to its own. */
+static int lush_site(int kind, int region, uint32_t q)
+{
+    const int k = (int)(q % 20);
+    if (k == 19)
+        return SITE_BROKEN_GATE;
+    switch (region) {
+    case REGION_DRY: return k < 10 ? SITE_PYRAMID : kind;
+    case REGION_RAINFOREST: return k < 12 ? SITE_TEMPLE : kind;
+    case REGION_COLD: case REGION_SPIRES: return k < 10 ? SITE_SNOW_HUT : kind;
+    case REGION_CANYON: case REGION_COAST: case REGION_HIGHLANDS: return kind;
+    default: return k < 4 ? SITE_OUTPOST : kind;
+    }
+}
+
 static int site_of(uint32_t seed, int rx, int rz, Site *s)
 {
+    const int lush = land_kind >= LAND_LUSH;
     uint32_t q = hash3(seed + 300, rx, 0, rz);
     if (q % 100 >= 50 || village_in_area(seed, rx, rz))
         return 0;
@@ -1319,6 +1586,9 @@ static int site_of(uint32_t seed, int rx, int rz, Site *s)
     if (c.region == REGION_MARSH && c.h >= SEA_LEVEL - 3 && c.h < SNOW_LINE - 2) {
         s->kind = SITE_STILT_HUT;                  /* floor on stilts over the wet */
         s->y = (c.h > SEA_LEVEL ? c.h : SEA_LEVEL) + 3;
+    } else if (lush && c.region == REGION_COAST && c.h <= SEA_LEVEL + 1 && c.h >= SEA_LEVEL - 6) {
+        s->kind = SITE_WRECK;                      /* run aground in the shallows */
+        s->y = c.h > SEA_LEVEL - 4 ? c.h : SEA_LEVEL - 4;
     } else {
         if (c.h <= SEA_LEVEL + 1 || c.h >= SNOW_LINE - 2)
             return 0;
@@ -1338,11 +1608,25 @@ static int site_of(uint32_t seed, int rx, int rz, Site *s)
                                                                                : SITE_WELL;
             break;
         }
+        if (lush)
+            s->kind = lush_site(s->kind, c.region, hash3(seed + 301, rx, 0, rz));
     }
     static const int8_t size[SITE_KINDS][3] = {
         {0, 0, 0},  {5, 5, 12}, {11, 9, 5}, {7, 7, 8}, {3, 3, 4}, {9, 9, 10}, {9, 7, 5},
         {5, 5, 5},  {9, 7, 8},  {5, 5, 15}, {5, 5, 6}, {9, 9, 6}, {5, 4, 4},  {9, 9, 4},
-        {5, 5, 7}};
+        {5, 5, 7},  {15, 15, 12}, {11, 13, 11}, {7, 7, 5}, {9, 9, 18}, {5, 15, 9}, {7, 7, 7}};
+    if (s->kind == SITE_PYRAMID || s->kind == SITE_TEMPLE) {
+        /* a wide one: on level enough ground, or the smaller kind */
+        int least = WORLD_H, most = 0;
+        for (int k = 0; k < 5; k++) {
+            const int h = column(seed, s->x + (k == 4 ? 7 : k & 1 ? 14 : 0), s->z + (k == 4 ? 7 : k & 2 ? 14 : 0)).h;
+            least = h < least ? h : least, most = h > most ? h : most;
+        }
+        if (most - least > 6 || least <= SEA_LEVEL)
+            s->kind = s->kind == SITE_PYRAMID ? SITE_RUINS : SITE_PILLARS;
+        else
+            s->y = (least + most + 1) / 2;
+    }
     s->wx = size[s->kind][0], s->wz = size[s->kind][1], s->high = size[s->kind][2];
     return s->y + s->high < WORLD_H - 1;
 }
@@ -1351,7 +1635,8 @@ const char *worldgen_site_name(int kind)
 {
     static const char *const names[SITE_KINDS] = {
         "", "tower", "ruins", "cabin", "well", "shrine", "vault", "stilt hut", "dwelling",
-        "lighthouse", "clay hut", "pillars", "woodshed", "henge", "bothy"};
+        "lighthouse", "clay hut", "pillars", "woodshed", "henge", "bothy",
+        "pyramid", "jungle temple", "snow hut", "outpost", "wreck", "broken gate"};
     return (unsigned)kind < SITE_KINDS ? names[kind] : "?";
 }
 
@@ -1371,19 +1656,21 @@ static uint8_t brick(const Gen *g, int x, int y, int z)
 
 /* Level the ground for a building: a floor at s->y, foundations below it down to the
  * ground, and nothing above it (trees and hills are cut away). */
-static void site_ground(Gen *g, const Site *s, uint8_t floor)
+static void site_ground_of(Gen *g, const Site *s, uint8_t floor, uint8_t under)
 {
     for (int x = s->x; x < s->x + s->wx; x++)
         for (int z = s->z; z < s->z + s->wz; z++) {
             if (!in_chunk(g, x, z))
                 continue;
             for (int y = g->h[x - g->x0][z - g->z0] + 1; y < s->y; y++)
-                gset(g, x, y, z, B_COBBLE);
+                gset(g, x, y, z, under);
             gset(g, x, s->y, z, floor);
             for (int y = s->y + 1; y <= s->y + s->high; y++)
                 gset(g, x, y, z, B_AIR);
         }
 }
+
+static void site_ground(Gen *g, const Site *s, uint8_t floor) { site_ground_of(g, s, floor, B_COBBLE); }
 
 static void build_tower(Gen *g, const Site *s)
 {
@@ -1542,9 +1829,9 @@ static void build_stilt_hut(Gen *g, const Site *s)
             if (ex || ez)
                 for (int y = y0 + 1; y <= y0 + 2; y++)
                     gset(g, x, y, z, ex && ez ? B_LOG : B_PLANKS);
-            gset(g, x, y0 + 3, z, B_REEDS);        /* a thatch of reeds */
+            gset(g, x, y0 + 3, z, B_HAY);          /* a thatch */
             if (!ex && !ez)
-                gset(g, x, y0 + 4, z, B_REEDS);
+                gset(g, x, y0 + 4, z, B_HAY);
         }
     for (int y = y0 + 1; y <= y0 + 2; y++)
         gset(g, s->x + 2, y, s->z, B_AIR);         /* door */
@@ -1729,6 +2016,234 @@ static void build_bothy(Gen *g, const Site *s)
     gset(g, s->x + 3, y0 + 1, s->z + 3, B_CHEST);
 }
 
+/* ---- the lush land's buildings ---- */
+
+/* A stepped pyramid in the desert: a hall inside with two short towers by the way in, and
+ * under the pattern in the middle of its floor a shaft to a chamber with the treasure. */
+static void build_pyramid(Gen *g, const Site *s)
+{
+    site_ground_of(g, s, B_SANDSTONE, B_SANDSTONE);
+    const int y0 = s->y, x0 = s->x, z0 = s->z;
+    for (int dx = 0; dx < 15; dx++)
+        for (int dz = 0; dz < 15; dz++) {
+            const int ex = dx < 7 ? dx : 14 - dx, ez = dz < 7 ? dz : 14 - dz, d = ex < ez ? ex : ez;
+            for (int y = d; y <= d + 1; y++)                 /* the steps, a hall under them */
+                gset(g, x0 + dx, y0 + y, z0 + dz, y == 0 && d ? B_SANDSTONE : y == 4 ? B_OCHRE_ROCK : B_SANDSTONE);
+            const int a = absi(dx - 7), b = absi(dz - 7);
+            if (a + b <= 3)                                  /* the pattern */
+                gset(g, x0 + dx, y0, z0 + dz, a + b == 0 ? B_BLUE_WOOL : a + b == 2 || (a && b) ? B_SANDSTONE : B_OCHRE_ROCK);
+            if (dx <= 2 || dx >= 12)                         /* the towers */
+                if (dz <= 2)
+                    for (int y = 1; y <= 8; y++) {
+                        const int mid = dx == 1 || dx == 13, rim = dz != 1 || !mid;
+                        gset(g, x0 + dx, y0 + y, z0 + dz, y == 8 && !rim ? B_AIR
+                             : dz == 0 && mid && y >= 3 && y <= 6 ? B_OCHRE_ROCK
+                             : dz == 0 && (y == 4 || y == 5) ? (y == 4 ? B_OCHRE_ROCK : B_CREAM_ROCK) : B_SANDSTONE);
+                    }
+        }
+    for (int dz = 0; dz < 4; dz++)                           /* the way in */
+        for (int dx = 6; dx <= 8; dx++)
+            for (int y = 1; y <= (dx == 7 ? 3 : 2); y++)
+                gset(g, x0 + dx, y0 + y, z0 + dz, B_AIR);
+    for (int k = 0; k < 4; k++) {                            /* four pillars in the hall */
+        const int px = x0 + (k & 1 ? 10 : 4), pz = z0 + (k & 2 ? 10 : 4);
+        for (int y = 1; y <= 4; y++)
+            gset(g, px, y0 + y, pz, y == 2 ? B_OCHRE_ROCK : B_SANDSTONE);
+    }
+    const int low = y0 - 9;                                  /* the chamber: 5 x 5 inside, 3 high */
+    for (int dx = 4; dx <= 10; dx++)
+        for (int dz = 4; dz <= 10; dz++)
+            for (int y = low; y <= low + 4; y++) {
+                const int wall = dx == 4 || dx == 10 || dz == 4 || dz == 10 || y == low || y == low + 4;
+                gset(g, x0 + dx, y, z0 + dz, !wall ? B_AIR : y == low + 2 ? B_OCHRE_ROCK : B_SANDSTONE);
+            }
+    for (int dx = 6; dx <= 8; dx++)
+        for (int dz = 6; dz <= 8; dz++)
+            for (int y = low + 4; y < y0; y++)
+                gset(g, x0 + dx, y, z0 + dz, dx == 7 && dz == 7 ? B_AIR : B_SANDSTONE);
+    static const int8_t at[4][2] = {{7, 5}, {7, 9}, {5, 7}, {9, 7}};
+    const uint32_t q = hash3(g->seed + 307, x0, 0, z0);
+    for (int k = 0; k < 4; k++)
+        if (k < 2 || q >> k & 1)
+            gset(g, x0 + at[k][0], low + 1, z0 + at[k][1], B_CHEST);
+}
+
+/* A temple of mossy stone in the rainforest: a pillared hall and a smaller room on its roof. */
+static uint8_t mossy(const Gen *g, int x, int y, int z)
+{
+    const uint32_t q = hash3(g->seed + 308, x, y, z) % 8;
+    return q < 4 ? B_MOSSY_BRICKS : q < 7 ? B_COBBLE : B_BRICKS;
+}
+
+static void build_temple(Gen *g, const Site *s)
+{
+    site_ground(g, s, B_MOSSY_BRICKS);
+    const int y0 = s->y, x0 = s->x, z0 = s->z;
+    for (int dx = 0; dx < 11; dx++)
+        for (int dz = 0; dz < 13; dz++) {
+            const int x = x0 + dx, z = z0 + dz;
+            const int ex = dx < 5 ? dx : 10 - dx, ez = dz < 6 ? dz : 12 - dz, d = ex < ez ? ex : ez;
+            for (int y = 1; y <= 10; y++) {
+                const int low = y <= 4 ? d == 0 : y == 5, up = y >= 6 && y <= 8 ? d == 2 : y == 9 && d >= 2;
+                const int teeth = (y == 6 && d == 0 && (dx + dz) % 2 == 0) || (y == 10 && d == 2 && (dx + dz) % 2 == 0);
+                if (low || up || teeth)
+                    gset(g, x, y0 + y, z, mossy(g, x, y0 + y, z));
+            }
+            if (d == 0 && (hash3(g->seed + 309, x, 0, z) & 3) == 0)    /* leaves hang over the edge */
+                gset(g, x, y0 + 6, z, B_RAIN_LEAVES);
+            if ((dx == 3 || dx == 7) && (dz == 4 || dz == 8))
+                for (int y = 1; y <= 4; y++)
+                    gset(g, x, y0 + y, z, mossy(g, x, y0 + y, z));
+        }
+    for (int y = 1; y <= 3; y++)
+        for (int dx = 4; dx <= 6; dx++)                      /* the way in, and out onto the roof */
+            if (y < 3 || dx == 5) {
+                gset(g, x0 + dx, y0 + y, z0, B_AIR);
+                if (y < 3 && dx == 5)
+                    gset(g, x0 + dx, y0 + 5 + y, z0 + 2, B_AIR);
+            }
+    for (int k = 0; k < 5; k++) {                            /* steps up along the back wall */
+        for (int y = 1; y < k; y++)
+            gset(g, x0 + 2 + k, y0 + y, z0 + 9, B_COBBLE);
+        gset(g, x0 + 2 + k, y0 + k + (k == 0), z0 + 9, k ? S_STAIRS + 4 * MAT_COBBLE + SIDE_E : B_AIR);
+        if (k)
+            gset(g, x0 + 2 + k, y0 + 5, z0 + 9, B_AIR);
+    }
+    gset(g, x0 + 7, y0 + 4, z0 + 9, B_COBBLE), gset(g, x0 + 7, y0 + 5, z0 + 9, S_STAIRS + 4 * MAT_COBBLE + SIDE_E);
+    gset(g, x0 + 5, y0 + 1, z0 + 11, B_CHEST), gset(g, x0 + 3, y0 + 6, z0 + 3, B_CHEST);
+    /* the upper room's windows */
+    gset(g, x0 + 2, y0 + 7, z0 + 6, B_AIR), gset(g, x0 + 8, y0 + 7, z0 + 6, B_AIR);
+}
+
+/* A dome of packed snow with somebody's bed in it. */
+static void build_snow_hut(Gen *g, const Site *s)
+{
+    site_ground_of(g, s, B_PACKED_SNOW, B_PACKED_SNOW);
+    const int y0 = s->y;
+    for (int dx = 0; dx < 7; dx++)
+        for (int dz = 0; dz < 7; dz++) {
+            const int x = s->x + dx, z = s->z + dz, a = absi(dx - 3), b = absi(dz - 3);
+            const int out = a + b >= 6, ring = !out && (a == 3 || b == 3 || a + b == 4), inner = !out && !ring;
+            for (int y = 1; y <= 2; y++)
+                if (ring)
+                    gset(g, x, y0 + y, z, B_PACKED_SNOW);
+            if (!out && !(a == 3 || b == 3) && (a == 2 || b == 2))
+                gset(g, x, y0 + 3, z, B_PACKED_SNOW);
+            if (a <= 1 && b <= 1)
+                gset(g, x, y0 + 4, z, B_PACKED_SNOW);
+            if (inner)
+                gset(g, x, y0, z, (dx + dz) & 1 ? B_WOOL : B_YELLOW_WOOL);
+        }
+    gset(g, s->x + 3, y0 + 1, s->z, B_AIR), gset(g, s->x + 3, y0 + 2, s->z, B_AIR);
+    gset(g, s->x, y0 + 2, s->z + 3, B_ICE), gset(g, s->x + 6, y0 + 2, s->z + 3, B_ICE);
+    gset(g, s->x + 1, y0 + 1, s->z + 3, S_BED + SIDE_S), gset(g, s->x + 1, y0 + 1, s->z + 4, S_BED + SIDE_S + 4);
+    gset(g, s->x + 5, y0 + 1, s->z + 3, B_WORKBENCH), gset(g, s->x + 5, y0 + 1, s->z + 4, B_FURNACE);
+    gset(g, s->x + 3, y0 + 1, s->z + 5, B_CHEST);
+    gset(g, s->x + 2, y0 + 1, s->z + 5, S_TORCH);
+}
+
+/* A watchtower of dark wood: open below, a ladder up to a wide platform under a roof. */
+static void build_outpost(Gen *g, const Site *s)
+{
+    site_ground(g, s, B_COBBLE);
+    const int y0 = s->y;
+    for (int dx = 0; dx < 9; dx++)
+        for (int dz = 0; dz < 9; dz++) {
+            const int x = s->x + dx, z = s->z + dz;
+            const int ex = dx < 4 ? dx : 8 - dx, ez = dz < 4 ? dz : 8 - dz, d = ex < ez ? ex : ez;
+            const int post = ex == 1 && ez == 1, wall = d == 1 && !post;
+            if (d == 0)
+                gset(g, x, y0, z, hash3(g->seed + 310, x, 0, z) & 1 ? B_COBBLE : B_GRASS);
+            for (int y = 1; y <= 9; y++)
+                if (post)
+                    gset(g, x, y0 + y, z, B_DARK_LOG);
+                else if (wall && (y == 1 || y == 5 || y == 9 || (y > 5 && (dx + dz) % 3)))
+                    gset(g, x, y0 + y, z, y == 1 ? B_COBBLE : B_DARK_PLANKS);
+            gset(g, x, y0 + 10, z, d == 0 ? B_DARK_LOG : B_DARK_PLANKS);
+            if (d == 0)
+                gset(g, x, y0 + 11, z, ex || ez ? S_FENCE : B_DARK_LOG);
+            if (ex + ez == 0)
+                gset(g, x, y0 + 12, z, B_DARK_LOG), gset(g, x, y0 + 13, z, B_DARK_LOG);
+            gset(g, x, y0 + 14 + (d < 3 ? d : 3), z, B_DARK_PLANKS);
+        }
+    for (int y = 1; y <= 3; y++)
+        gset(g, s->x + 4, y0 + y, s->z + 1, B_AIR);          /* the way in */
+    for (int y = 1; y <= 10; y++) {                          /* the ladder, up the back wall */
+        gset(g, s->x + 4, y0 + y, s->z + 7, B_DARK_PLANKS);
+        gset(g, s->x + 4, y0 + y, s->z + 6, S_LADDER + SIDE_S);
+    }
+    gset(g, s->x + 2, y0 + 11, s->z + 4, B_CHEST);
+    gset(g, s->x + 6, y0 + 11, s->z + 4, B_HAY);
+    gset(g, s->x + 4, y0 + 13, s->z + 4, B_LANTERN), gset(g, s->x + 4, y0 + 14, s->z + 4, B_DARK_PLANKS);
+    gset(g, s->x + 4, y0 + 15, s->z + 4, B_DARK_PLANKS), gset(g, s->x + 4, y0 + 16, s->z + 4, B_DARK_PLANKS);
+}
+
+/* A ship that ran aground: her planks rotted through here and there, the mast snapped. */
+static void build_wreck(Gen *g, const Site *s)
+{
+    const int y0 = s->y;
+    static const int8_t half[15] = {0, 1, 1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 1};    /* how wide, bow to stern */
+    for (int dz = 0; dz < 15; dz++)
+        for (int dx = 0; dx < 5; dx++) {
+            const int x = s->x + dx, z = s->z + dz, a = absi(dx - 2), side = a == half[dz] || dz == 0 || dz == 14;
+            if (a > half[dz])
+                continue;
+            for (int y = 0; y <= 7; y++) {
+                const int stern = dz >= 11;
+                const int hull = y == 0 ? a < 2 : y <= 4 ? side : 0, deck = y == 4;
+                const int cabin = stern && y > 4 && (side || dz == 11 || y == 7);
+                if (!hull && !deck && !cabin)
+                    continue;
+                if ((hash3(g->seed + 311, x, y, z) % 100) < (deck ? 28 : 10) && !(stern && y >= 4))
+                    continue;
+                gset(g, x, y0 + y, z, y == 0 || (side && y == 4) ? B_LOG : cabin ? B_DARK_PLANKS : B_PLANKS);
+            }
+        }
+    for (int y = 1; y <= 8; y++)
+        gset(g, s->x + 2, y0 + y, s->z + 6, B_LOG);          /* the mast */
+    for (int k = 1; k <= 3; k++)
+        gset(g, s->x + 2, y0 + 5, s->z + 6 - k, k == 3 ? B_LOG : B_AIR);
+    for (int dz = 12; dz <= 13; dz++)                        /* the cabin */
+        for (int dx = 1; dx <= 3; dx++)
+            for (int y = 5; y <= 6; y++)
+                gset(g, s->x + dx, y0 + y, s->z + dz, B_AIR);
+    gset(g, s->x + 2, y0 + 5, s->z + 11, B_AIR), gset(g, s->x + 2, y0 + 6, s->z + 11, B_AIR);
+    gset(g, s->x + 2, y0 + 5, s->z + 13, B_CHEST);
+    gset(g, s->x, y0 + 6, s->z + 12, S_PANE), gset(g, s->x + 4, y0 + 6, s->z + 12, S_PANE);
+}
+
+/* A gate to the ember world, long cold: part of its frame is gone, the ground round it burnt. */
+static void build_broken_gate(Gen *g, const Site *s)
+{
+    const int y0 = s->y;
+    for (int dx = 0; dx < 7; dx++)
+        for (int dz = 0; dz < 7; dz++) {
+            const int x = s->x + dx, z = s->z + dz, a = absi(dx - 3), b = absi(dz - 3);
+            if (!in_chunk(g, x, z))
+                continue;
+            const uint32_t q = hash3(g->seed + 312, x, 0, z);
+            for (int y = g->h[x - g->x0][z - g->z0] + 1; y < y0; y++)
+                gset(g, x, y, z, B_COBBLE);
+            for (int y = y0 + 1; y <= y0 + s->high; y++)
+                gset(g, x, y, z, B_AIR);
+            gset(g, x, y0, z, a + b > 4 && q & 1 ? B_GRASS : q % 5 == 0 ? B_BRICKS : q % 5 == 1 ? B_MOSSY_BRICKS : B_EMBER_ROCK);
+            if (a + b == 4 && q % 3 == 0)
+                gset(g, x, y0 + 1, z, q & 8 ? B_EMBER_ROCK : B_BRICKS);
+        }
+    const uint32_t gone = hash3(g->seed + 313, s->x, 0, s->z);
+    for (int dx = 1; dx <= 4; dx++)
+        for (int y = 1; y <= 5; y++) {
+            if (dx > 1 && dx < 4 && y > 1 && y < 5)
+                continue;
+            const int bit = dx * 5 + y;
+            if (y > 1 && (gone >> (bit % 28) & 3) == 0)
+                continue;
+            gset(g, s->x + dx, y0 + y, s->z + 3, B_OBSIDIAN);
+        }
+    gset(g, s->x + 5, y0 + 1, s->z + 3, B_GOLD_BLOCK);
+    gset(g, s->x + 5, y0 + 1, s->z + 1, B_CHEST);
+}
+
 static void build_site(Gen *g)
 {
     Site s;
@@ -1751,6 +2266,12 @@ static void build_site(Gen *g)
     case SITE_WOODSHED: build_woodshed(g, &s); break;
     case SITE_HENGE: build_henge(g, &s); break;
     case SITE_BOTHY: build_bothy(g, &s); break;
+    case SITE_PYRAMID: build_pyramid(g, &s); break;
+    case SITE_TEMPLE: build_temple(g, &s); break;
+    case SITE_SNOW_HUT: build_snow_hut(g, &s); break;
+    case SITE_OUTPOST: build_outpost(g, &s); break;
+    case SITE_WRECK: build_wreck(g, &s); break;
+    case SITE_BROKEN_GATE: build_broken_gate(g, &s); break;
     default: build_vault(g, &s); break;
     }
 }
@@ -2418,5 +2939,8 @@ int worldgen_loot(uint32_t seed, int realm, int x, int z)
         return LOOT_EMBER;
     const Village *v = village_at(seed, x, z);
     const int plot = v ? village_plot(v, x, z) : -1;
+    Site s;
+    if (land_kind >= LAND_LUSH && !v && site_in(seed, x >> SITE_LOG, z >> SITE_LOG, &s) && s.kind >= SITE_PYRAMID && s.kind != SITE_SNOW_HUT)
+        return LOOT_TREASURE;
     return plot == PLOT_STORE ? LOOT_STORE : plot == PLOT_FORGE ? LOOT_FORGE : plot >= 0 ? LOOT_HOME : LOOT_WILD;
 }

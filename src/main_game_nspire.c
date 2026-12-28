@@ -56,7 +56,7 @@ static unsigned picture;                /* behind the title this time */
 
 static void message(const char *line1, const char *line2)
 {
-    title_message(fb, picture, line1, line2);
+    title_message(fb, line1, line2);
     screen_show();
 }
 
@@ -125,16 +125,16 @@ static int save_world(const char *why)
         glog_line(&glog, clock_ms(), "%s: no folder to save in", why);
         return -1;
     }
-    title_notice(fb, "SAVING...");
+    title_notice(fb, "Saving...");
     screen_show();
     const uint32_t t0 = clock_us();
     const long size = save_size(&game);
     uint8_t *buf = malloc((size_t)size);
     int rc = buf ? savefile_write(&paths, buf, save_write(&game, buf)) : -4;
     free(buf);
-    static const char *const how[] = {"", ": COULDN'T WRITE IT", ": IT READ BACK WRONG",
+    static const char *const how[] = {"", ": couldn't write it", ": it read back wrong",
                                       ": COULDN'T REPLACE THE OLD SAVE (kept as terrane_world_new)",
-                                      ": NOT ENOUGH MEMORY"};
+                                      ": not enough memory"};
     glog_line(&glog, clock_ms(), "%s: saved %ld bytes, %d blocks changed, in %u ms%s", why,
               size, world_edit_count(&game.world), (unsigned)((clock_us() - t0) / 1000u),
               how[-rc]);
@@ -168,7 +168,9 @@ static int pause_menu(int *scale, unsigned *saved_changes)
             const int down = pressed(isKeyPressed(KEY_NSPIRE_2) || isKeyPressed(KEY_NSPIRE_DOWN), 2, &held);
             const int ok = pressed(isKeyPressed(KEY_NSPIRE_ENTER) || isKeyPressed(KEY_NSPIRE_CLICK), 4, &held);
             const int back = pressed(isKeyPressed(KEY_NSPIRE_ESC) || isKeyPressed(KEY_NSPIRE_MENU), 8, &held);
-            key = up ? TK_UP : down ? TK_DOWN : ok ? TK_OK : back ? TK_BACK : 0;
+            const int left = pressed(isKeyPressed(KEY_NSPIRE_4) || isKeyPressed(KEY_NSPIRE_LEFT), 16, &held);
+            const int right = pressed(isKeyPressed(KEY_NSPIRE_6) || isKeyPressed(KEY_NSPIRE_RIGHT), 32, &held);
+            key = up ? TK_UP : down ? TK_DOWN : left ? TK_LEFT : right ? TK_RIGHT : ok ? TK_OK : back ? TK_BACK : 0;
         }
         switch (pause_key(&p, key)) {
         case PAUSE_RESUME:
@@ -176,10 +178,10 @@ static int pause_menu(int *scale, unsigned *saved_changes)
             break;
         case PAUSE_SAVE:
             if (save_world("menu") == 0) {
-                p.message = "SAVED";
+                p.message = "Saved";
                 *saved_changes = game.changes;
             } else {
-                p.message = "NOT SAVED!";
+                p.message = "Not saved!";
             }
             world = 1;                    /* the SAVING notice covered part of it */
             break;
@@ -260,13 +262,13 @@ int main(int argc, char **argv)
         glog_line(&glog, 0, pictures > 0 ? "texture pack: %d pictures" : "the texture pack ISN'T WHOLE: not used (%d)", pictures);
     fb = screen_buffer();
     picture = clock_rtc();
-    message("GETTING READY...", "TIMING THE CLOCK");
+    message("Getting ready...", "Timing the clock");
     clock_setup(&glog);
     screen_start();                     /* after the clock: it times the screen's refresh */
     glog_line(&glog, clock_ms(), "%s", screen_info());
 
     /* the saved world, if there is one */
-    Title t = {.picture = picture};
+    Title t = {.picture = picture, .splash = picture / TITLE_PICTURES};
     uint8_t *save = 0;
     long save_len = 0;
     int which = 0, found = have_paths ? savefile_find(&paths, &save, &save_len, &which) : -1;
@@ -298,8 +300,8 @@ int main(int argc, char **argv)
         glog_line(&glog, clock_ms(), "new world: the saved one %s", kept == 0 ? "kept as terrane_world_old"
                   : kept == 1 ? "wasn't there" : "COULDN'T BE MOVED (left as it is)");
     }
-    message(choice == TITLE_CONTINUE ? "LOADING YOUR WORLD..." : "MAKING A NEW WORLD...",
-            "THIS TAKES A FEW SECONDS");
+    message(choice == TITLE_CONTINUE ? "Loading your world..." : "Making a new world...",
+            "This takes a few seconds");
     uint32_t gen0 = clock_us();
     unsigned gen_rtc = clock_rtc();
     int failed;
@@ -317,11 +319,11 @@ int main(int argc, char **argv)
         far_update(&game.far, &game.world, FLOOR(game.player.x), FLOOR(game.player.z), FAR_ALL);
     uint32_t gen_us = clock_catch_up(clock_us() - gen0, clock_rtc() - gen_rtc);
     glog_line(&glog, clock_ms(), "world made in %u ms%s", (unsigned)(gen_us / 1000u),
-              failed ? ": NOT ENOUGH MEMORY" : "");
+              failed ? ": not enough memory" : "");
     if (failed) {
         glog_close(&glog, clock_ms(), "not enough memory");
         clock_restore();
-        message("NOT ENOUGH MEMORY", "PRESS ESC");
+        message("Not enough memory", "Press Esc");
         while (!isKeyPressed(KEY_NSPIRE_ESC))
             msleep(20);
         leave_screen();
@@ -546,7 +548,7 @@ int main(int argc, char **argv)
     clock_restore();
     game_free(&game);
     if (save_failed) {                  /* say so plainly rather than quit quietly */
-        message("YOUR WORLD WASN'T SAVED", have_paths ? "PRESS ESC" : "NO FOLDER TO SAVE IN - PRESS ESC");
+        message("Your world wasn't saved", have_paths ? "Press Esc" : "No folder to save in - press Esc");
         wait_release();
         while (!isKeyPressed(KEY_NSPIRE_ESC))
             msleep(20);

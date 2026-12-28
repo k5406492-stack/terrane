@@ -362,7 +362,7 @@ static void test_day(World *w)
 
     /* the tables: night changes them; full day again, a band a frame, gives the same ones */
     flat_world(w);
-    world_set(w, 100, 13, 20, B_LANTERN);
+    world_set(w, 100, 13, 20, B_GLOWROCK);
     world_set(w, 101, 13, 20, B_STONE);
     Camera c = {FIX(100) + FIX_ONE / 2, FIX(13) + FIX_ONE / 2, FIX(17), 0, 0};
     render_set_day(top, 0, 0);
@@ -646,10 +646,18 @@ static void test_pause(void)
         for (int x = 70; x < 250; x++)
             same &= once[y * SCREEN_W + x] == fb[y * SCREEN_W + x];
     CHECK(same, "redrawn after a change, the buttons and message equal a fresh draw");
-    CHECK(draw_text_width("ENTER: CHOOSE    ESC OR MENU: BACK TO THE GAME", 1) <= SCREEN_W - 8,
-          "the key line fits on the screen");
-    CHECK(draw_text_width("POSITION: OFF", 2) <= 172 && draw_text_width("SAVE AND QUIT", 2) <= 172 &&
-          draw_text_width("MONSTERS: NONE", 2) <= 172, "the longest button fits");
+    CHECK(draw_text_width("Enter: choose    Esc: back to the game", 1) <= SCREEN_W - 8, "the key line fits on the screen");
+    CHECK(draw_text_width("Corner Shading: OFF", 1) <= 142 && draw_text_width("Save World", 1) <= 90, "the longest button fits");
+    /* over the two columns: down and up keep to a side, left and right go to the other */
+    p.page = 0, p.sel = 0;
+    static const int way[8][2] = {{TK_DOWN, PAUSE_SAVE}, {TK_RIGHT, PAUSE_OPTIONS}, {TK_DOWN, PAUSE_QUIT}, {TK_UP, PAUSE_SAVE},
+                                  {TK_UP, PAUSE_RESUME}, {TK_LEFT, PAUSE_QUIT}, {TK_LEFT, PAUSE_OPTIONS}, {TK_LEFT, PAUSE_SAVE}};
+    for (int i = 0; i < 8; i++)
+        CHECK(pause_key(&p, way[i][0]) == PAUSE_NOTHING && pause_button(0, p.sel) == way[i][1], "step %d over the menu: button %d", i, p.sel);
+    p.page = 1, p.sel = 1;
+    for (int i = 0; i < 3; i++)
+        pause_key(&p, TK_DOWN);
+    CHECK(pause_button(1, p.sel) == PAUSE_DONE, "three down from the right column: Done (%d)", p.sel);
     game_free(&pg);
 }
 
@@ -1020,7 +1028,13 @@ static void test_hollow(void)
     still_frames(&hg, 200);             /* (the frame after, you go) */
     CHECK(hg.travelling, "after %d ms it is open", RIFT_MS);
     game_draw(&hg, fb, 2);
-    CHECK(pixel(5, 5) == RGB(18, 12, 30), "the loading screen shows");
+    {   /* dark earth all over, its words in the middle */
+        int bright = 0, edge = 0;
+        for (int k = 0; k < SCREEN_W * SCREEN_H; k++)
+            if ((fb[k] >> 5 & 63) > 30)
+                bright++, edge += k / SCREEN_W < 90 || k / SCREEN_W > 140;
+        CHECK(bright > 100 && !edge, "the loading screen shows (%d bright, %d outside its words)", bright, edge);
+    }
     still_frames(&hg, 50);
     CHECK(w->realm == REALM_HOLLOW && !hg.travelling && hg.has_ring && hg.ring_x == sx &&
           hg.ring_z == sz && hg.ring_y == sy, "in the Hollow, the way back remembered");
@@ -1031,7 +1045,7 @@ static void test_hollow(void)
     /* what the Hollow is made of, over the whole window (made in full first: a trip makes
      * only the nearest chunks, the rest come one a frame) */
     world_stream(w, FLOOR(hg.player.x), FLOOR(hg.player.z), SLOTS * SLOTS);
-    long found[B_COUNT] = {0};
+    long found[256] = {0};
     int x0 = FLOOR(hg.player.x) - WORLD_XZ / 2 + 8, z0 = FLOOR(hg.player.z) - WORLD_XZ / 2 + 8;
     int sky = 0, wet_floor = 0;
     for (int x = x0; x < x0 + WORLD_XZ - 16; x++)
@@ -1505,7 +1519,7 @@ static void test_worldgen(World *w)
     printf("\n");
 
     /* buildings: some of each kind, over a big enough piece of land */
-    long bricks = 0, cobble = 0, planks = 0, sandstone_up = 0, found[B_COUNT] = {0};
+    long bricks = 0, cobble = 0, planks = 0, sandstone_up = 0, found[256] = {0};
     for (int step = 0; step < 6; step++) {
         world_stream(w, FLOOR(sx) + step * 600 - 1500, FLOOR(sz) + step * 450 - 1200,
                      SLOTS * SLOTS);
@@ -1515,6 +1529,8 @@ static void test_worldgen(World *w)
                 for (int y = 1; y < WORLD_H; y++) {
                     uint8_t b = w->blocks[WIDX(x, y, z)];
                     found[b]++;
+                    if (!b)
+                        found[world_shape(w, x, y, z)]++;
                     bricks += b == B_BRICKS || b == B_MOSSY_BRICKS;
                     cobble += b == B_COBBLE;
                     planks += b == B_PLANKS;
@@ -1810,7 +1826,7 @@ static void test_grid(void)
                                                        (bg.inv[i].count && bg.inv[i].count > item_stack(bg.inv[i].item));
             for (int i = 0; i < WORN_SLOTS; i++) after += bg.worn[i].count, off += bg.worn[i].count && item_worn(bg.worn[i].item) != i + 1;
             for (int i = 0; i < GRID_CELLS; i++) after += bg.grid[i].count, off += !bg.grid[i].count != !bg.grid[i].item;
-            const int crafted = bg.note && !strncmp(bg.note, "MADE", 4);
+            const int crafted = bg.note && !strncmp(bg.note, "Made", 4);
             made += crafted;
             off += !crafted && after != before;       /* moving things about keeps them all */
             Slot inv[BAG_SLOTS], grid[GRID_CELLS];
@@ -1923,7 +1939,7 @@ static void test_survival(Game *g)
     world_set(w, 50, 12, 20, B_STONE);
     game_update(g, &none, 20);
     hold_break(g, 7400);
-    CHECK(world_get(w, 50, 12, 20) == B_STONE && !strcmp(g->note, "GIVES NOTHING WITHOUT A PICK"), "stone by hand: long, and says so");
+    CHECK(world_get(w, 50, 12, 20) == B_STONE && !strcmp(g->note, "Gives nothing without a pick"), "stone by hand: long, and says so");
     hold_break(g, 200);
     CHECK(world_get(w, 50, 12, 20) == B_AIR && !had_of(g, B_COBBLE), "and it leaves nothing");
     world_set(w, 50, 12, 20, B_STONE);
@@ -1937,7 +1953,7 @@ static void test_survival(Game *g)
     game_update(g, &none, 20);
     g->inv[0].item = I_STONE_PICK;
     hold_break(g, 3800);
-    CHECK(world_get(w, 50, 12, 20) == B_AIR && !had_of(g, I_CRYSTAL) && !strcmp(g->note, "GIVES NOTHING WITHOUT AN IRON PICK"),
+    CHECK(world_get(w, 50, 12, 20) == B_AIR && !had_of(g, I_CRYSTAL) && !strcmp(g->note, "Gives nothing without an iron pick"),
           "crystal needs an iron pick");
     world_set(w, 50, 12, 20, B_CRYSTAL_ORE);
     game_update(g, &none, 20);
@@ -2087,7 +2103,7 @@ static void test_survival(Game *g)
     /* a wood pick with 2 planks, 4 sticks and a log: the planks it still needs come first */
     g->bag_cur = recipe_for(I_WOOD_PICK);
     press(g, k);
-    CHECK(!inv_count(g->inv, I_WOOD_PICK) && g->note && !strcmp(g->note, "MAKE THAT AT A WORKBENCH") &&
+    CHECK(!inv_count(g->inv, I_WOOD_PICK) && g->note && !strcmp(g->note, "Make that at a workbench") &&
           recipe_can(g->inv, &RECIPES[g->bag_cur], 0) == CAN_NOT, "a pick wants a workbench");
     /* the bag's own grid is 2 x 2: what fits it, by its shape or its number of things */
     CHECK(recipe_small(&RECIPES[recipe_for(B_WORKBENCH)]) && recipe_small(&RECIPES[recipe_for(I_TORCH)]) &&
@@ -2239,6 +2255,24 @@ static void test_survival(Game *g)
     CHECK(!g->bag_open && g->inv[2].item == list[nb - 1] && g->inv[2].count == 1 &&
           things > 70 && nb > things + 60 && list[nb - 1] == I_END - 1,
           "creative: picked %s from %d blocks and things (%d things)", item_name(g->inv[2].item), nb, things);
+    /* its tabs: each thing under one of them, and once round is back at all of it */
+    press(g, tab);
+    int under = 0;
+    for (int q = TAB_ALL + 1; q < ALL_TABS; q++) {
+        uint8_t part[256];
+        const int m = bag_creative_tab(q, part);
+        CHECK(m > 8, "tab %d holds %d", q, m);
+        under += m;
+    }
+    CHECK(under == nb, "%d of %d things under the tabs", under, nb);
+    Input next = {0};
+    next.block_delta = 1;
+    for (int q = 0; q < ALL_TABS; q++) {
+        press(g, next);
+        CHECK(g->all_tab == (q + 1) % ALL_TABS && !g->bag_cur, "times: the next tab (%d)", g->all_tab);
+        game_draw(g, fb, 2);
+    }
+    g->bag_open = 0;
     g->bag_open = 1;
     game_draw(g, fb, 2);
     g->bag_open = 0;
@@ -2610,7 +2644,7 @@ static void test_save(void)
     CHECK(save_check(odd, len, &info) != 0, "two picks in a slot are refused");
     /* which land: a save from before the wide one has 0 there and keeps its first land, also
      * when saved again; the number after the last is refused */
-    CHECK(buf[122] == LAND_RICH, "a new world's save says it has the rich land (%d)", buf[122]);
+    CHECK(buf[122] == LAND_LUSH, "a new world's save says it has the lush land (%d)", buf[122]);
     for (int land = LAND_FIRST; land <= LAND_KINDS; land++) {
         memcpy(odd, buf, (size_t)len);
         odd[122] = (uint8_t)land;
@@ -2741,7 +2775,9 @@ static void test_save(void)
 
     /* the title screen: the choices and moving between them */
     Title t = {0};
-    CHECK(title_key(&t, TK_DOWN) == 0 && t.sel == 0, "no save: New world only");
+    CHECK(title_key(&t, TK_DOWN) == 0 && t.sel == 1 && title_key(&t, TK_DOWN) == 0 && t.sel == 1, "no save: New World and Quit Game");
+    CHECK(title_key(&t, TK_OK) == TITLE_QUIT, "Quit Game quits");
+    title_key(&t, TK_UP);
     CHECK(title_key(&t, TK_OK) == 0 && t.stage == STAGE_MODE, "New world: survival or creative");
     CHECK(title_key(&t, TK_DOWN) == 0 && title_key(&t, TK_OK) == TITLE_CREATIVE,
           "no save to replace: creative at once");
@@ -2756,6 +2792,9 @@ static void test_save(void)
           title_key(&t, TK_BACK) == 0 && t.stage == STAGE_MAIN && t.sel == 1,
           "Esc steps back to where you were");
     title_key(&t, TK_OK), title_key(&t, TK_OK);
+    title_key(&t, TK_DOWN);
+    CHECK(title_key(&t, TK_OK) == 0 && t.stage == STAGE_MODE, "Cancel goes back");
+    title_key(&t, TK_OK);
     CHECK(title_key(&t, TK_OK) == TITLE_SURVIVAL, "Enter to the question: survival");
     memset(&t, 0, sizeof t);
     CHECK(title_key(&t, TK_BACK) == TITLE_QUIT, "Esc on the title quits");
@@ -2778,15 +2817,38 @@ static void test_save(void)
         title_draw(fb, &t);
         same = !memcmp(first, fb, sizeof first);
         CHECK(n > 200 && same, "title picture %d: %d colours, the same by any number", i, n);
-        title_message(fb, (unsigned)i, "MAKING A NEW WORLD...", "THIS TAKES A FEW SECONDS");
+        title_message(fb, "Making a new world...", "This takes a few seconds");
         CHECK(memcmp(first, fb, sizeof first), "and a message over it");
     }
-    /* pictures and cubes: every tool and thing has one, and of the blocks only the door */
+    memset(&t, 0, sizeof t);
+    for (int i = 0; i < TITLE_SPLASHES; i++) {        /* each yellow line is drawn, and clear of the first button's words */
+        int yellow = 0, low = 0;
+        t.splash = (unsigned)i;
+        title_draw(fb, &t);
+        for (int k = 0; k < SCREEN_W * SCREEN_H; k++)
+            if (fb[k] == RGB(255, 255, 0))
+                yellow++, low = k / SCREEN_W;
+        CHECK(yellow > 150 && low < 108, "yellow line %d: %d pixels, down to row %d", i, yellow, low);
+    }
+    /* the letters: small ones too, each as wide as its ink */
+    CHECK(draw_text_width("i", 1) == 1 && draw_text_width("ii", 1) == 3 && draw_text_width("W", 2) == 10 && !draw_text_width("", 1), "letters are as wide as they look");
+    for (int c = '!'; c <= 'z'; c++) {
+        const char one[2] = {(char)c, 0};
+        int ink = 0;
+        memset(fb, 0, sizeof fb), draw_text(fb, one, 0, 0, 1, 1);
+        for (int k = 0; k < SCREEN_W * 8; k++)
+            ink += fb[k];
+        CHECK(ink > 0 || strchr("#$&;@[\\]^`", c), "'%c' has a picture", c);
+    }
+    /* pictures and cubes: every tool and thing has one; of the blocks the door, plants, the lantern and the bell */
     int flat = 0;
     for (int b = 1; b < B_HELD; b++)
         flat += item_icon(b) != 0;
-    CHECK(flat == 1 && item_icon(B_DOOR) && !item_icon(0), "only the door is a block with a picture (%d)", flat);
-    for (int i = I_CUBES; i < I_END; i++)
+    CHECK(flat == 6 && item_icon(B_DOOR) && item_icon(B_REEDS) && item_icon(B_LANTERN) && !item_icon(0) && !item_icon(B_CHEST),
+          "only a few blocks have a picture (%d)", flat);
+    for (int i = I_MORE; i < I_END; i++)
+        CHECK(item_icon(i) && item_shape(i) && item_name(i)[0] && item_drop(item_shape(i), 1, 2, 3) == i, "shape %d has a picture and a name", i);
+    for (int i = I_CUBES; i < I_MORE; i++)
         CHECK(!item_icon(i) && item_cube(i) == i - I_CUBES + B_CUBES && ITEM_OF(item_cube(i)) == i, "cube %d is drawn as one", i);
     for (int i = ITEM_FIRST; i < I_CUBES; i++)
         CHECK(item_icon(i) && item_icon(i) != item_icon(B_DOOR), "thing %d has its own picture", i);
@@ -2819,7 +2881,7 @@ static void test_far(void)
     const int x0 = FLOOR(fg.player.x), z0 = FLOOR(fg.player.z);
     /* the maps from the seed against the blocks of the world: the ground at each sample, and
      * the trees over it */
-    int land = 0, land_ok = 0, leaves = 0, leaves_ok = 0, world_leaves = 0, found = 0;
+    int land = 0, land_ok = 0, leaves = 0, leaves_ok = 0, world_leaves = 0, found = 0, near_leaves = 0, near_ok = 0;
     static uint32_t tile[64];
     int halves = 0;
     for (int log = 1; log <= 3; log++)
@@ -2850,8 +2912,11 @@ static void test_far(void)
                     land_ok += world_get(w, x, FAR_Y(c), z) == (int)FAR_BLOCK(c);
                     if (FAR_HI(c))                 /* (a ragged corner may be a block lower, and the
                                                     * coarser maps' trees one more) */
-                        leaves++, leaves_ok += abs(y - FAR_Y(c) - FAR_HI(c)) <= 1 + (log > 1) &&
-                                               b == (int)FAR_LEAF(c);
+                    {
+                        const int ok = abs(y - FAR_Y(c) - FAR_HI(c)) <= 1 + (log > 1) && b == (int)FAR_LEAF(c);
+                        leaves++, leaves_ok += ok;
+                        near_leaves += log == 1, near_ok += log == 1 && ok;
+                    }
                     if (leaf)
                         world_leaves++, found += FAR_HI(c) > 0;
                 }
@@ -2862,7 +2927,11 @@ static void test_far(void)
     CHECK(!halves, "far tiles made a half at a time are the same (%d not)", halves);
     CHECK(land > 1000 && land_ok * 100 >= land * 95, "far ground is the world's (%d of %d)",
           land_ok, land);
-    CHECK(leaves > 40 && leaves_ok * 100 >= leaves * 90, "far trees are the world's (%d of %d)",
+    /* (the finest map works out the ground under each tree; the coarser ones take the nearest
+     * sample's, so by a shore or a cliff one now and then stands where the world has none) */
+    CHECK(near_leaves > 20 && near_ok * 100 >= near_leaves * 97, "the nearest far trees are the world's (%d of %d)",
+          near_ok, near_leaves);
+    CHECK(leaves > 40 && leaves_ok * 100 >= leaves * 85, "far trees are the world's (%d of %d)",
           leaves_ok, leaves);
     CHECK(found * 100 >= world_leaves * 85, "and few are missed (%d of %d)", found, world_leaves);
 
@@ -3466,7 +3535,7 @@ static void test_foes(void)
         int said = 0, was = 0;
         for (int f = 0; f < 3000; f++) {
             z->spawn_ms = -100000, foes_reset(z, 1), game_update(&g, &none, 40);
-            const int now = g.note_ms > 0 && g.note && !strncmp(g.note, "NIGHT", 5);
+            const int now = g.note_ms > 0 && g.note && !strncmp(g.note, "Night", 5);
             said += now && !was, was = now;
         }
         CHECK(said == !off, "nightfall said %d times, monsters %s", said, off ? "off" : "on");
@@ -4650,7 +4719,8 @@ static void watch_night(Game *g, const Village *vp)
             if (!a->alive || a->kind != A_FOLK)
                 continue;
             const int x = FLOOR(a->x), z = FLOOR(a->z), y = FLOOR(a->y);
-            bad += block_solid(world_get(&g->world, x, y, z)) || !block_solid(world_get(&g->world, x, y - 1, z));
+            const int on_bed = shape_bed(world_get(&g->world, x, y, z)) && (a->y & (FIX_ONE - 1)) >= FIX_ONE / 2;
+            bad += (block_solid(world_get(&g->world, x, y, z)) && !on_bed) || !block_solid(world_get(&g->world, x, y - 1, z));
             if (f >= 120 * 25)
                 folk++, in += village_plot_no(&v, x, z) == a->home, strayed += village_plot(&v, x, z) < 0;
         }
@@ -4873,7 +4943,7 @@ static void test_villages(void)
                 CHECK(g.inv[0].count == (turn == 0 ? 4 : turn == 1 ? 5 : 0) && things > 0 && noted,
                       "folk, turn %d: %d berries left, %d things given, note %s", turn, g.inv[0].count, things, said);
                 if (turn == 1)
-                    CHECK(!strncmp(g.note, "I AM FULL", 9), "a second gift waits: %s", g.note);
+                    CHECK(!strncmp(g.note, "I am full", 9), "a second gift waits: %s", g.note);
             }
         } else {
             CHECK(0, "someone to give berries to");
@@ -6146,6 +6216,130 @@ static void test_pack_creatures(void)
     game_free(&g);
 }
 
+/* The lush land (2026-12-27): each of its own buildings is there, whole, with its chests in reach
+ * and filled; canes stand by water, tall grass has both its halves, snow layers lie on ground. */
+static void test_lush_land(void)
+{
+    static World w;
+    CHECK(world_alloc(&w) == 0, "a world for the lush land");
+    const uint32_t seed = 20261218;
+    worldgen_set_land(LAND_LUSH);
+    long canes = 0, tall = 0, layers = 0, wild = 0, dry = 0, halves = 0, loose = 0;
+    for (int kind = SITE_PYRAMID; kind < SITE_KINDS; kind++) {
+        int seen = 0, at_x = 0, at_z = 0;
+        for (int i = 0; i < 160 * 160 && seen < 3; i++) {
+            const int rx = i % 160 - 80, rz = i / 160 - 80;
+            int k, x, y, z;
+            if (!worldgen_site(seed, rx, rz, &k, &x, &y, &z) || k != kind)
+                continue;
+            seen++;
+            at_x = x + 7, at_z = z + 7;
+            worldgen_at(&w, seed, at_x, at_z);
+            int chests = 0, hung = 0, ladder = 0, bed = 0, loot = 0, empty = 0;
+            for (int qx = x - 1; qx < x + 17; qx++)
+                for (int qz = z - 1; qz < z + 17; qz++)
+                    for (int qy = 1; qy < WORLD_H; qy++) {
+                        const uint8_t b = world_get(&w, qx, qy, qz);
+                        ladder += shape_ladder(b) && block_solid(world_get(&w, qx, qy, qz + 1));
+                        bed += shape_bed(b);
+                        if (b != B_CHEST)
+                            continue;
+                        chests++, hung += !block_solid(world_get(&w, qx, qy - 1, qz)) || block_solid(world_get(&w, qx, qy + 1, qz));
+                        const int what = worldgen_loot(seed, REALM_SURFACE, qx, qz);
+                        loot += what == LOOT_TREASURE;
+                        Slot s[CHEST_SLOTS];
+                        chest_loot(seed, what, qx, qy, qz, s);
+                        int n = 0;
+                        for (int m = 0; m < CHEST_SLOTS; m++)
+                            n += s[m].count;
+                        empty += !n;
+                    }
+            const char *const name = worldgen_site_name(kind);
+            CHECK(chests >= (kind == SITE_PYRAMID || kind == SITE_TEMPLE ? 2 : 1) && !hung && !empty, "%s: %d chests, %d hang or are shut in, %d empty",
+                  name, chests, hung, empty);
+            CHECK(loot == (kind == SITE_SNOW_HUT ? 0 : chests), "%s: %d of %d chests with treasure", name, loot, chests);
+            CHECK(kind != SITE_OUTPOST || ladder == 10, "the outpost's ladder: %d", ladder);
+            CHECK(kind != SITE_SNOW_HUT || bed == 2, "the snow hut's bed: %d", bed);
+        }
+        CHECK(seen == 3, "%s: %d found", worldgen_site_name(kind), seen);
+        for (int dx = -70; dx <= 70; dx++)
+            for (int dz = -70; dz <= 70; dz++)
+                for (int y = 1; y < WORLD_H; y++) {
+                    const int x = at_x + dx, z = at_z + dz;
+                    const uint8_t b = world_get(&w, x, y, z);
+                    if (!b || !world_loaded(&w, x, z) || !world_loaded(&w, x - 1, z) || !world_loaded(&w, x + 1, z) || !world_loaded(&w, x, z - 1) || !world_loaded(&w, x, z + 1))
+                        continue;
+                    const uint8_t under = world_get(&w, x, y - 1, z);
+                    wild += shape_wild(b) || shape_plant(b);
+                    layers += b == S_LAYER, loose += (b == S_LAYER || b == B_REEDS) && !(block_solid(under) || under == b);
+                    if (b == S_WILD + WILD_TALL)
+                        tall++, halves += world_get(&w, x, y + 1, z) != S_WILD + WILD_TALL_TOP;
+                    if (b == S_WILD + WILD_TALL_TOP)
+                        halves += under != S_WILD + WILD_TALL;
+                    if (b == B_REEDS && under != B_REEDS) {
+                        canes++;
+                        dry += under != B_WATER && world_get(&w, x - 1, y - 1, z) != B_WATER && world_get(&w, x + 1, y - 1, z) != B_WATER &&
+                               world_get(&w, x, y - 1, z - 1) != B_WATER && world_get(&w, x, y - 1, z + 1) != B_WATER &&
+                               world_get(&w, x, y, z - 1) != B_WATER && world_get(&w, x, y, z + 1) != B_WATER &&
+                               world_get(&w, x - 1, y, z) != B_WATER && world_get(&w, x + 1, y, z) != B_WATER;
+                    }
+                }
+    }
+    CHECK(canes > 20 && tall > 50 && layers > 20 && wild > 2000, "canes %ld, tall grass %ld, snow layers %ld, plants %ld", canes, tall, layers, wild);
+    CHECK(!halves && !loose, "%ld halves of tall grass alone, %ld canes and layers on nothing", halves, loose);
+    CHECK(dry * 20 <= canes, "%ld of %ld canes away from water", dry, canes);
+    worldgen_set_land(LAND_NEW);
+}
+
+/* Blocks that are kept as shapes: how they join, hang and face, and what holds them up. */
+static void test_shaped_blocks(void)
+{
+    static Game g;
+    CHECK(game_init(&g, 4242, MODE_CREATIVE) == 0, "a world for shaped blocks");
+    World *const w = &g.world;
+    const int x = FLOOR(g.player.x), z = FLOOR(g.player.z), y = 50;
+    for (int i = -4; i <= 4; i++)
+        for (int k = -4; k <= 4; k++)
+            for (int h = -1; h < 6; h++)
+                world_set(w, x + i, y + h, z + k, h < 0 ? B_STONE : B_AIR);
+    static const uint8_t ALL[] = {B_REEDS, B_BERRY_BUSH, B_WHEAT, B_GLASS, B_LANTERN, B_CHEST, B_BELL, B_RUNE_TABLE, S_PANE, S_LAYER,
+                                  S_WILD, S_WILD + 1, S_WILD + 2, S_WILD + 3, S_WILD + 4};
+    for (unsigned k = 0; k < sizeof ALL; k++) {
+        const uint8_t b = ALL[k];
+        world_set(w, x, y, z, b);
+        CHECK(world_get(w, x, y, z) == b && w->blocks[WIDX(x, y, z)] == B_AIR, "%d is kept as a shape", b);
+        ShapePart part[SHAPE_PARTS];
+        const int n = shape_parts(b, world_joins(w, x, y, z, b), part);
+        int bad = n < 1 || n > SHAPE_PARTS;
+        for (int i = 0; i < n; i++)
+            for (int a = 0; a < 3; a++)
+                bad += part[i].lo[a] < 0 || part[i].hi[a] > 16 || part[i].lo[a] > part[i].hi[a];
+        ShapeBox box;
+        shape_bounds(b, 0, &box);
+        CHECK(!bad && box.hi[1] > box.lo[1], "%s: %d parts, %d wrong", shape_name(b), n, bad);
+        CHECK(block_solid(b) == shape_solid(b) && (shape_solid(b) != 0) == (BLOCK_SHAPED[b] == 2), "%s: solid or not", shape_name(b));
+        world_set(w, x, y, z, B_AIR);
+        CHECK(world_get(w, x, y, z) == B_AIR, "and is gone again");
+    }
+    /* panes run on to each other, to glass and to walls, not to plants */
+    world_set(w, x, y, z, S_PANE), world_set(w, x + 1, y, z, S_PANE), world_set(w, x - 1, y, z, B_STONE), world_set(w, x, y, z + 1, B_REEDS);
+    CHECK((world_joins(w, x, y, z, S_PANE) & 15) == (1 << SIDE_W | 1 << SIDE_E), "a pane joins a pane and a wall: %d", world_joins(w, x, y, z, S_PANE));
+    /* rain stays out under a glass roof, not under a leaf of grass */
+    CHECK(world_open_sky(w, x + 3, y, z), "open sky");
+    world_set(w, x + 3, y + 4, z, B_GLASS);
+    CHECK(!world_open_sky(w, x + 3, y, z) && world_open_sky(w, x + 3, y + 5, z), "none under a glass roof, but over it");
+    world_set(w, x + 3, y + 4, z, S_WILD);
+    CHECK(world_open_sky(w, x + 3, y, z), "a plant is no roof");
+    /* a lantern stands on ground, hangs with only a ceiling, a chest looks away from the wall */
+    world_set(w, x, y, z, B_LANTERN);
+    CHECK(!world_joins(w, x, y, z, B_LANTERN), "a lantern on the ground stands");
+    world_set(w, x + 2, y + 2, z + 2, B_LANTERN), world_set(w, x + 2, y + 3, z + 2, B_PLANKS);
+    CHECK(world_joins(w, x + 2, y + 2, z + 2, B_LANTERN) == 1, "one under a ceiling hangs");
+    world_set(w, x - 3, y, z - 3, B_CHEST), world_set(w, x - 4, y, z - 3, B_STONE);
+    CHECK(world_joins(w, x - 3, y, z - 3, B_CHEST) == SIDE_E, "a chest looks away from the wall: %d", world_joins(w, x - 3, y, z - 3, B_CHEST));
+    game_free(&g);
+}
+
 /* The rich land (2.0): its biomes' own ground, trees and plants, ore and lava; and none of it in
  * the lands from before. */
 static void test_rich_land(void)
@@ -6159,7 +6353,7 @@ static void test_rich_land(void)
         {REGION_TOADSTOOL, {B_MOULD, B_TOAD_CAP, B_TOAD_STEM, S_PLANT + PLANT_TOAD_BROWN}},
         {REGION_SPIRES, {B_PACKED_ICE, B_SNOW}}};
     const uint32_t seed = 20261218;
-    for (int land = LAND_WIDE; land <= LAND_RICH; land++) {
+    for (int land = LAND_WIDE; land <= LAND_LUSH; land++) {
         worldgen_set_land(land);
         for (int k = 0; k < 5; k++) {
             int x = 0, z = 0, found = 0;                 /* a spot well inside it */
@@ -6186,7 +6380,7 @@ static void test_rich_land(void)
                         if (!world_loaded(&w, x + dx, z + dz))
                             break;
                         seen[b]++;
-                        hangs += shape_plant(b) && !growth_holds(b, world_get(&w, x + dx, y - 1, z + dz));
+                        hangs += (shape_plant(b) || (shape_wild(b) && b != S_WILD + WILD_TALL_TOP)) && !growth_holds(b, world_get(&w, x + dx, y - 1, z + dz));
                         high_lava += b == B_LAVA && y > 4;
                         dry += b == B_AIR && y > 0 && y <= 4;
                     }
@@ -6605,7 +6799,7 @@ static void (*const GROUPS[])(void) = {group_shared, group_places, test_animals,
                                        test_standing_still, test_save, test_motion, test_outside,
                                        test_sharp_table, test_chests, test_villages, test_dusk, test_foes, test_foes_come,
                                        test_foes_a, test_foes_b, test_kept_animals, test_survival_more,
-                                       test_weather, test_bow_and_runes, test_steps_and_flying, test_sparks, test_texture_pack, test_pack_creatures, test_rich_land, test_ember, test_foes_c, test_new_beasts, test_trading, test_light, test_lamps};
+                                       test_weather, test_bow_and_runes, test_steps_and_flying, test_sparks, test_texture_pack, test_pack_creatures, test_rich_land, test_lush_land, test_shaped_blocks, test_ember, test_foes_c, test_new_beasts, test_trading, test_light, test_lamps};
 #define NGROUPS ((int)(sizeof GROUPS / sizeof *GROUPS))
 
 /* test_engine: everything; test_engine <n>: group n alone ("groups": how many there are) */

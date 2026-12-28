@@ -34,43 +34,43 @@ static const struct {
     uint8_t drop, least, most, rare;      /* what it leaves; one time in five `rare` instead */
 } KINDS[F_KINDS] = {
 #define PACE(w, r) FIX_FRAC(w, 10), FIX_FRAC(r, 10)
-    [F_ZOMBIE] = {"ZOMBIE", S_BITES, 20, 3, 16, 32, 5, 12, 16, 1, 1, 84, 150, 1, 600, 1100,
+    [F_ZOMBIE] = {"Zombie", S_BITES, 20, 3, 16, 32, 5, 12, 16, 1, 1, 84, 150, 1, 600, 1100,
                   PACE(8, 23), DEG(170), B_WHEAT, 1, 2, I_IRON},
-    [F_SKELETON] = {"SKELETON", S_THROWS, 20, 3, 17, 32, 5, 12, 16, 1, 1, 40, 88, 1, 900, 1500,
+    [F_SKELETON] = {"Skeleton", S_THROWS, 20, 3, 17, 32, 5, 12, 16, 1, 1, 40, 88, 1, 900, 1500,
                     PACE(9, 24), DEG(240), I_BONES, 1, 2, I_COAL},
-    [F_SPIDER] = {"SPIDER", S_LEAPS, 16, 2, 18, 15, 9, 0, 16, 1, 2, 0, 0, 0, 420, 1300,
+    [F_SPIDER] = {"Spider", S_LEAPS, 16, 2, 18, 15, 9, 0, 16, 1, 2, 0, 0, 0, 420, 1300,
                   PACE(12, 40), DEG(300), I_COPPER, 1, 1, I_AMBER},
-    [F_SLIME] = {"SLIME", S_HOPS, 16, 4, 14, 15, 8, 0, 16, 1, 1, 0, 0, 0, 0, 1700,
+    [F_SLIME] = {"Slime", S_HOPS, 16, 4, 14, 15, 8, 0, 16, 1, 1, 0, 0, 0, 0, 1700,
                  PACE(14, 28), DEG(300), I_SLIMEBALL, 1, 2, I_CRYSTAL},
-    [F_WITCH] = {"WITCH", S_THROWS, 26, 4, 15, 34, 5, 0, 16, 1, 1, 15, 150, 0, 900, 2300,
+    [F_WITCH] = {"Witch", S_THROWS, 26, 4, 15, 34, 5, 0, 16, 1, 1, 15, 150, 0, 900, 2300,
                  PACE(8, 22), DEG(220), B_GLASS, 1, 3, B_LANTERN},
-    [F_MUMMY] = {"MUMMY", S_BITES, 20, 3, 15, 32, 5, 12, 16, 2, 1, 78, 145, 1, 700, 1300,
+    [F_MUMMY] = {"Mummy", S_BITES, 20, 3, 15, 32, 5, 12, 16, 2, 1, 78, 145, 1, 700, 1300,
                  PACE(7, 19), DEG(150), I_COPPER, 1, 2, I_AMBER},
-    [F_FROST] = {"FROST SKELETON", S_THROWS, 20, 3, 17, 32, 5, 12, 16, 1, 1, 40, 88, 1, 900, 1600,
+    [F_FROST] = {"Frost Skeleton", S_THROWS, 20, 3, 17, 32, 5, 12, 16, 1, 1, 40, 88, 1, 900, 1600,
                  PACE(9, 24), DEG(240), I_BONES, 1, 2, B_PACKED_ICE},
-    [F_GLOOMWING] = {"GLOOMWING", S_SWOOPS, 20, 2, 18, 12, 8, 0, 16, 1, 0, 0, 0, 0, 350, 2600,
+    [F_GLOOMWING] = {"Gloomwing", S_SWOOPS, 20, 2, 18, 12, 8, 0, 16, 1, 0, 0, 0, 0, 350, 2600,
                      PACE(14, 42), DEG(330), B_BERRY_BUSH, 1, 2, I_AMBER},
-    [F_WRAITH] = {"WRAITH", S_BITES, 40, 7, 16, 34, 5, 0, 16, 1, 1, 30, 140, 1, 650, 1200,
+    [F_WRAITH] = {"Wraith", S_BITES, 40, 7, 16, 34, 5, 0, 16, 1, 1, 30, 140, 1, 650, 1200,
                   PACE(9, 26), DEG(240), I_AMBER, 1, 1, I_CRYSTAL},
-    [F_PUFFCAP] = {"PUFFCAP", S_BURSTS, 20, 43, 14, 24, 7, 0, 16, 1, 1, 0, 0, 0, 1500, 0,
+    [F_PUFFCAP] = {"Puffcap", S_BURSTS, 20, 43, 14, 24, 7, 0, 16, 1, 1, 0, 0, 0, 1500, 0,
                    PACE(7, 26), DEG(200), I_POWDER, 1, 2, B_GLOWCAP},
-    [F_CAVE_SPIDER] = {"CAVE SPIDER", S_LEAPS, 12, 2, 15, 15, 9, 0, 10, 1, 2, 0, 0, 0, 380, 1100,
+    [F_CAVE_SPIDER] = {"Cave Spider", S_LEAPS, 12, 2, 15, 15, 9, 0, 10, 1, 2, 0, 0, 0, 380, 1100,
                        PACE(12, 43), DEG(330), I_COAL, 1, 2, I_CRYSTAL},
-    [F_SEA_ZOMBIE] = {"SEA ZOMBIE", S_SWIMS, 20, 3, 14, 32, 5, 12, 16, 1, 0, 86, 86, 1, 0, 1700,
+    [F_SEA_ZOMBIE] = {"Sea Zombie", S_SWIMS, 20, 3, 14, 32, 5, 12, 16, 1, 0, 86, 86, 1, 0, 1700,
                       PACE(8, 26), DEG(240), I_COPPER, 1, 1, I_CRYSTAL},
-    [F_KNIGHT] = {"BONE KNIGHT", S_BITES, 20, 8, 16, 32, 5, 12, 17, 2, 1, 20, 150, 1, 600, 1200,
+    [F_KNIGHT] = {"Bone Knight", S_BITES, 20, 8, 16, 32, 5, 12, 17, 2, 1, 20, 150, 1, 600, 1200,
                   PACE(9, 27), DEG(220), I_BONES, 1, 3, I_UMBRITE},
-    [F_MAGMA] = {"MAGMA SLIME", S_HOPS, 16, 6, 14, 15, 8, 0, 17, 1, 1, 0, 0, 0, 0, 1800,
+    [F_MAGMA] = {"Magma Slime", S_HOPS, 16, 6, 14, 15, 8, 0, 17, 1, 1, 0, 0, 0, 0, 1800,
                  PACE(14, 26), DEG(300), I_COAL, 1, 3, I_UMBRITE},
-    [F_STONEGRIM] = {"STONEGRIM", S_BITES, 50, 9, 16, 40, 10, 12, 16, 4, 1, 12, 140, 0, 900, 1500,
+    [F_STONEGRIM] = {"Stonegrim", S_BITES, 50, 9, 16, 40, 10, 12, 16, 4, 1, 12, 140, 0, 900, 1500,
                      PACE(6, 18), DEG(120), I_UMBRITE, 1, 2, I_UMBRITE},
-    [F_CINDER] = {"CINDER WISP", S_SHOOTS, 20, 5, 22, 25, 7, 0, 16, 1, 0, 0, 0, 0, 800, 2600,
+    [F_CINDER] = {"Cinder Wisp", S_SHOOTS, 20, 5, 22, 25, 7, 0, 16, 1, 0, 0, 0, 0, 800, 2600,
                   PACE(8, 24), DEG(260), I_EMBER_ROD, 1, 1, I_EMBER_ROD},
-    [F_DRIFTER] = {"DRIFTER", S_SHOOTS, 10, 6, 36, 18, 7, 0, 48, 2, 0, 0, 0, 0, 1000, 2800,
+    [F_DRIFTER] = {"Drifter", S_SHOOTS, 10, 6, 36, 18, 7, 0, 48, 2, 0, 0, 0, 0, 1000, 2800,
                    PACE(6, 13), DEG(110), I_POWDER, 1, 2, I_QUARTZ},
-    [F_TUSKER] = {"TUSKER", S_BITES, 20, 5, 16, 32, 5, 12, 16, 1, 1, 22, 145, 0, 600, 1100,
+    [F_TUSKER] = {"Tusker", S_BITES, 20, 5, 16, 32, 5, 12, 16, 1, 1, 22, 145, 0, 600, 1100,
                   PACE(9, 27), DEG(220), I_PORK, 1, 2, I_GOLD},
-    [F_RAIDER] = {"RAIDER", S_THROWS, 24, 4, 17, 32, 5, 12, 16, 1, 1, 52, 88, 0, 1100, 1700,
+    [F_RAIDER] = {"Raider", S_THROWS, 24, 4, 17, 32, 5, 12, 16, 1, 1, 52, 88, 0, 1100, 1700,
                   PACE(9, 24), DEG(230), I_ARROW, 1, 3, I_AMBER},
 #undef PACE
 };
@@ -90,6 +90,8 @@ static int rnd_in(Foes *z, int lo, int hi) { return lo + (int)(rnd(z) % (uint32_
 static fix scale_of(const Foe *f) { return FIX_FRAC(KINDS[f->kind].size * (f->small ? 9 : 16), 256); }
 static fix half_of(const Foe *f) { return fmul(FIX_FRAC(KINDS[f->kind].half, 16), scale_of(f)); }
 static fix tall_of(const Foe *f) { return fmul(FIX_FRAC(KINDS[f->kind].tall, 16), scale_of(f)); }
+/* those that walk with both arms held out before them */
+static int gropes(const Foe *f) { return f->kind == F_ZOMBIE || f->kind == F_MUMMY || f->kind == F_SEA_ZOMBIE; }
 static int floats(int style) { return style == S_SHOOTS || style == S_SWOOPS; }
 
 void foes_reset(Foes *z, uint32_t seed)
@@ -121,6 +123,7 @@ int foes_put(Foes *z, int kind, fix x, fix y, fix zz, int yaw)
                        .walk_ms = -500, .look_ms = 100 + 90 * i, .side = (uint8_t)(i & 1),
                        .beat = i * 700,
                        .mood = M_ROAM};
+            f->arm = gropes(f) ? DEG(76) : 0;
             return i;
         }
     return -1;
@@ -759,7 +762,7 @@ static void step(Foes *z, Foe *f, const World *w, const Prey *you, Chips *chips,
         f->puff = toward(f->puff, 0, 2 * t);
     /* arms */
     const int wind = f->mood == M_WIND, hunt = f->mood == M_HUNT || f->mood == M_REST;
-    const int arm = DEG(1) * (wind ? KINDS[f->kind].raise : hunt ? KINDS[f->kind].hold : 0);
+    const int arm = DEG(1) * (wind ? KINDS[f->kind].raise : hunt ? KINDS[f->kind].hold : gropes(f) ? 76 : 0);
     const int most = (arm < f->arm ? DEG(1500) : DEG(420)) * dt / 1000 + 1;
     f->arm = size_of(arm - f->arm) <= most ? arm : arm > f->arm ? f->arm + most : f->arm - most;
     int look = after ? turn_to(f->yaw, a.to) : 0;
@@ -1108,7 +1111,7 @@ static int one_foe(const Foe *f, int group, RBox *out, int max)
             tip(&ly, &lz, hip, lz, tilt);
             break;
         case P_ARM_L: case P_ARM_R: case P_LOAD:
-            tilt = f->arm + (q->part == P_ARM_L ? -legs : legs) * 3 / 4;
+            tilt = f->arm + (q->part == P_ARM_L ? -legs : legs) * (gropes(f) ? 1 : 6) / 8;
             if (q->part == P_ARM_L && f->kind == F_WITCH)
                 tilt = -legs;                                /* only the other one throws */
             tip(&ly, &lz, shoulder, 0, tilt);

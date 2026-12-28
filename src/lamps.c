@@ -12,7 +12,7 @@ static uint8_t shines[256], stops[256];
 
 int lamp_of(uint8_t b)
 {
-    if (block_shaped(b))
+    if (shape_only(b))
         return shape_torch(b) ? 14 : shape_spark_torch(b) && b < S_SPARK_TORCH + 5 ? 7 : shape_portal(b) ? 11 : 0;
     switch (b) {
     case B_LANTERN: case B_GLOWROCK: case B_LAMP_LIT: case B_JACK: case B_LAVA: return 15;

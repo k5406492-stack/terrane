@@ -84,7 +84,7 @@ static int save_world(const char *why)
 {
     if (!have_paths)
         return -1;
-    title_notice(fb, "SAVING...");
+    title_notice(fb, "Saving...");
     show();
     const uint32_t a = clock_us();
     const long size = save_size(&game);
@@ -93,7 +93,7 @@ static int save_world(const char *why)
     free(buf);
     glog_line(&glog, clock_us() / 1000, "%s: saved %ld bytes, %d blocks changed, in %u ms%s", why,
               size, world_edit_count(&game.world), (clock_us() - a) / 1000,
-              rc ? ": NOT SAVED" : "");
+              rc ? ": not saved" : "");
     if (rc)
         fprintf(stderr, "the world wasn't saved (%d): %s\n", rc, paths.save);
     return rc;
@@ -127,6 +127,8 @@ static int pause_menu(int *scale, int saving, unsigned *saved_changes)
             key = k == SDLK_UP || k == SDLK_KP_8 || k == SDLK_w ? TK_UP
                 : k == SDLK_DOWN || k == SDLK_KP_2 || k == SDLK_s ? TK_DOWN
                 : k == SDLK_RETURN || k == SDLK_KP_ENTER ? TK_OK
+                : k == SDLK_LEFT || k == SDLK_KP_4 || k == SDLK_a ? TK_LEFT
+                : k == SDLK_RIGHT || k == SDLK_KP_6 || k == SDLK_d ? TK_RIGHT
                 : k == SDLK_ESCAPE || k == SDLK_p || k == SDLK_APPLICATION ? TK_BACK : 0;
         }
         switch (pause_key(&p, key)) {
@@ -135,10 +137,10 @@ static int pause_menu(int *scale, int saving, unsigned *saved_changes)
             return 0;
         case PAUSE_SAVE:
             if (saving && save_world("menu") == 0) {
-                p.message = "SAVED";
+                p.message = "Saved";
                 *saved_changes = game.changes;
             } else {
-                p.message = saving ? "NOT SAVED!" : "CAN'T SAVE HERE";
+                p.message = saving ? "Not saved!" : "Can't save here";
             }
             world = 1;
             break;
@@ -233,7 +235,7 @@ int main(int argc, char **argv)
     uint8_t *save = 0;
     long save_len = 0;
     if (saving) {
-        Title t = {.picture = (unsigned)SDL_GetPerformanceCounter() >> 4};
+        Title t = {.picture = (unsigned)SDL_GetPerformanceCounter() >> 4, .splash = (unsigned)SDL_GetPerformanceCounter() >> 9};
         int which;
         const int found = have_paths ? savefile_find(&paths, &save, &save_len, &which) : -1;
         SaveInfo info;

@@ -67,8 +67,11 @@ int worldgen_height(uint32_t seed, int x, int z);
 /* Which land the world in use has: the first (until 2026-12-22), the wide one (until 2.0) or
  * the rich one: the wide land's shapes with five more biomes, small plants, pumpkins, melons,
  * ore for sparks and gold, and lava deep down. A saved world keeps the one it was made with; a
- * new one gets LAND_NEW. The save keeps the number. */
-enum { LAND_FIRST, LAND_WIDE, LAND_RICH, LAND_KINDS, LAND_NEW = LAND_RICH };
+ * new one gets LAND_NEW. The save keeps the number.
+ *
+ * The lush one (2026-12-27) has the rich land's shapes and biomes, thick with grass, ferns and
+ * flowers, canes along the shores, bigger trees and more kinds of buildings. */
+enum { LAND_FIRST, LAND_WIDE, LAND_RICH, LAND_LUSH, LAND_KINDS, LAND_NEW = LAND_LUSH };
 void worldgen_set_land(int kind);
 int worldgen_land_kind(void);
 /* The same before any village levelled it (village.c asks this to see where one fits). */
@@ -86,6 +89,8 @@ const char *worldgen_region_name(int region);
 /* The building in 64 x 64 area (rx, rz), if it has one: its kind, first corner and floor. */
 enum { SITE_TOWER = 1, SITE_RUINS, SITE_CABIN, SITE_WELL, SITE_SHRINE, SITE_VAULT,
        SITE_STILT_HUT, SITE_DWELLING, SITE_LIGHTHOUSE, SITE_CLAY_HUT, SITE_PILLARS,
-       SITE_WOODSHED, SITE_HENGE, SITE_BOTHY, SITE_KINDS };
+       SITE_WOODSHED, SITE_HENGE, SITE_BOTHY,
+       /* only in the lush land: */
+       SITE_PYRAMID, SITE_TEMPLE, SITE_SNOW_HUT, SITE_OUTPOST, SITE_WRECK, SITE_BROKEN_GATE, SITE_KINDS };
 const char *worldgen_site_name(int kind);
 int worldgen_site(uint32_t seed, int rx, int rz, int *kind, int *x, int *y, int *z);

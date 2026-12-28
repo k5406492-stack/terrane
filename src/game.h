@@ -100,6 +100,7 @@ typedef struct {
     const char *trade_says;
     uint8_t traded[FOLK_JOBS][TRADES];      /* how often lately: at TRADE_MOST it is sold out ... */
     int trade_ms;             /* ... until they have it again */
+    int all_tab;              /* creative's list: which part of it (bag.h, TAB_*) */
     int book_row;             /* the first row of recipes (or of creative's things) shown */
     Slot worn[WORN_SLOTS];    /* armour, head to feet */
     int food, sated, tired;   /* see FOOD_MAX */

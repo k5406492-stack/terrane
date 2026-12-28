@@ -170,7 +170,11 @@ static inline uint8_t world_get(const World *w, int x, int y, int z)
 }
 
 /* Is there no whole block over (x, y, z), which is loaded? */
-static inline int world_open_sky(const World *w, int x, int y, int z) { return w->cols[COL_IDX(x, z)] <= y; }
+int world_shape_over(const World *w, int x, int y, int z);      /* a shaped block you bump into (a glass roof) from y up? */
+static inline int world_open_sky(const World *w, int x, int y, int z)
+{
+    return w->cols[COL_IDX(x, z)] <= y && !world_shape_over(w, x, y, z);
+}
 /* Is the point in something you would bump into (of a shaped block: in its boxes)? */
 int world_in_solid(const World *w, fix x, fix y, fix z);
 /* The top of what the point is in: where a thing falling into it comes to lie. */
@@ -221,7 +225,7 @@ static inline int block_door(uint8_t b) { return b == B_DOOR || b == B_DOOR_TOP 
  * shaped ones you bump into only their boxes (shapes.h); for creatures they fill the cell. */
 static inline int block_solid(uint8_t b)
 {
-    return block_shaped(b) ? shape_solid(b) : block_firm(b) && !block_door(b) && b != B_WHEAT;
+    return block_shaped(b) ? shape_solid(b) : block_firm(b) && !block_door(b);
 }
 /* Trees and plants: logs, leaves, needles, reeds, bushes, thorn stalks. */
 static inline int block_plant(uint8_t b)

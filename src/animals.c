@@ -105,9 +105,9 @@ static int health_of(int kind)
 
 const char *animal_name(int kind)
 {
-    static const char *const NAME[A_KINDS] = {"TUMBLER", "SHELLBACK", "HEARTHLING",
-                                              "COW", "PIG", "SHEEP", "CHICKEN",
-                                              "WOLF", "CAT", "GOAT", "SQUID", "BAT", "IRON GUARD"};
+    static const char *const NAME[A_KINDS] = {"Tumbler", "Shellback", "Hearthling",
+                                              "Cow", "Pig", "Sheep", "Chicken",
+                                              "Wolf", "Cat", "Goat", "Squid", "Bat", "Iron Guard"};
     return NAME[kind];
 }
 

@@ -41,45 +41,36 @@ void draw_frame(uint16_t *fb, int x, int y, int w, int h, uint16_t c)
     draw_fill(fb, x, y, 1, h, c), draw_fill(fb, x + w - 1, y, 1, h, c);
 }
 
-static const uint8_t *glyph(char c)
+static const Glyph *glyph(char c)
 {
-    if (c >= 'a' && c <= 'z')
-        c = (char)(c - 'a' + 'A');
-    for (int i = 0; i < FONT_COUNT; i++)
-        if (FONT[i].ch == c)
-            return FONT[i].rows;
-    for (int i = 0; i < FONT_COUNT; i++)
-        if (FONT[i].ch == ' ')
-            return FONT[i].rows;
-    return FONT[0].rows;
+    const unsigned i = (unsigned char)c - (unsigned)FONT_FIRST;
+    return &FONT[i < FONT_COUNT ? i : 0];
 }
 
 int draw_text_width(const char *s, int scale)
 {
     int n = 0;
-    while (s[n])
-        n++;
-    return n ? n * 6 * scale - scale : 0;
-}
-
-int draw_text_ink(const char *s, int col, int row)
-{
-    if (col < 0 || row < 0 || row >= 7 || col % 6 == 5)
-        return 0;
-    for (int i = 0; i <= col / 6; i++)
-        if (!s[i])
-            return 0;
-    return glyph(s[col / 6])[row] >> (4 - col % 6) & 1;
+    for (const char *p = s; *p; p++)
+        n += glyph(*p)->w + 1;
+    return n ? (n - 1) * scale : 0;
 }
 
 void draw_text(uint16_t *fb, const char *s, int x, int y, int scale, uint16_t c)
 {
-    for (; *s; s++, x += 6 * scale) {
-        const uint8_t *rows = glyph(*s);
-        for (int r = 0; r < 7; r++)
-            for (int col = 0; col < 5; col++)
-                if (rows[r] & (0x10 >> col))
-                    draw_fill(fb, x + col * scale, y + r * scale, scale, scale, c);
+    for (; *s; s++) {
+        const Glyph *const g = glyph(*s);
+        const int in = scale == 1 && x >= 0 && y >= 0 && x + 5 <= SCREEN_W && y + 8 <= SCREEN_H;
+        for (int r = 0; r < 8; r++) {
+            const unsigned bits = g->rows[r];
+            for (int col = 0; bits && col < g->w; col++)
+                if (bits & (0x10u >> col)) {
+                    if (in)
+                        fb[(y + r) * SCREEN_W + x + col] = c;
+                    else
+                        draw_fill(fb, x + col * scale, y + r * scale, scale, scale, c);
+                }
+        }
+        x += (g->w + 1) * scale;
     }
 }
 
@@ -93,7 +84,7 @@ void draw_text_shadow(uint16_t *fb, const char *s, int x, int y, int scale, uint
 void draw_label(uint16_t *fb, const char *s, int y, int scale, uint16_t c)
 {
     int x = (SCREEN_W - draw_text_width(s, scale)) / 2;
-    draw_text_shadow(fb, s, x, y, scale, c, RGB(40, 60, 100));
+    draw_text_shadow(fb, s, x, y, scale, c, DRAW_SHADE(c));
 }
 
 char *fmt_int(char *buf, int v)

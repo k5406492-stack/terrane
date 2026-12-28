@@ -5,29 +5,47 @@
 
 const int8_t SIDE_STEP[4][2] = {{-1, 0}, {1, 0}, {0, -1}, {0, 1}};
 
+_Static_assert((int)B_COUNT <= (int)S_LOW, "a cube and a shape would share a number");
+/* 1: a shape, 2: one you bump into */
+const uint8_t BLOCK_SHAPED[256] = {
+    [B_REEDS] = 1, [B_BERRY_BUSH] = 1, [B_WHEAT] = 1,
+    [B_GLASS] = 2, [B_LANTERN] = 2, [B_CHEST] = 2, [B_BELL] = 2, [B_RUNE_TABLE] = 2,
+    [S_PANE] = 2, [S_LAYER ... S_LOW_END - 1] = 1,
+    [B_SHAPED ... S_BED - 1] = 1, [S_BED ... S_WHEAT - 1] = 2, [S_WHEAT ... S_PISTON - 1] = 1,
+    [S_PISTON ... S_PLANT - 1] = 2, [S_PLANT ... 255] = 1
+};
+
 static const uint8_t MAT_TEX[MATS] = {TEX_PLANKS, TEX_COBBLE, TEX_BRICKS};
 static const uint8_t MAT_BLOCK[MATS] = {B_PLANKS, B_COBBLE, B_BRICKS};
 
 const char *shape_name(uint8_t b)
 {
-    static const char *const SLABS[MATS] = {"PLANK SLAB", "COBBLE SLAB", "BRICK SLAB"};
-    static const char *const STAIRS[MATS] = {"PLANK STAIRS", "COBBLE STAIRS", "BRICK STAIRS"};
-    static const char *const SAPS[SAPLINGS] = {"SAPLING", "PINE SAPLING", "PALE SAPLING", "SAVANNA SAPLING",
-                                               "RAINFOREST SAPLING", "BLOSSOM SAPLING", "DARK SAPLING"};
-    static const char *const PLANT[PLANTS] = {"RED FLOWER", "YELLOW FLOWER", "GRASS TUFT", "BROWN TOADSTOOL", "RED TOADSTOOL",
-                                              "DEAD BUSH"};
-    return shape_torch(b) ? "TORCH" : shape_ladder(b) ? "LADDER" : shape_door(b) ? "DOOR" : shape_bed(b) ? "BED"
-         : b == S_FENCE ? "FENCE" : shape_slab(b) ? SLABS[(b - S_SLAB) % MATS]
-         : shape_stairs(b) ? STAIRS[(b - S_STAIRS) / 4] : shape_wheat(b) ? "YOUNG WHEAT"
-         : shape_sapling(b) ? SAPS[b - S_SAPLING] : shape_wire(b) ? "SPARK WIRE" : shape_lever(b) ? "LEVER"
-         : shape_button(b) ? "BUTTON" : shape_plate(b) ? "PLATE" : shape_spark_torch(b) ? "SPARK TORCH"
-         : shape_repeater(b) ? "REPEATER" : shape_piston(b) ? piston_sticky(b) ? "STICKY PISTON" : "PISTON"
-         : shape_head(b) ? "PISTON" : shape_plant(b) ? PLANT[b - S_PLANT] : shape_portal(b) ? "PORTAL" : "";
+    static const char *const SLABS[MATS] = {"Plank Slab", "Cobble Slab", "Brick Slab"};
+    static const char *const STAIRS[MATS] = {"Plank Stairs", "Cobble Stairs", "Brick Stairs"};
+    static const char *const SAPS[SAPLINGS] = {"Sapling", "Pine Sapling", "Pale Sapling", "Savanna Sapling",
+                                               "Rainforest Sapling", "Blossom Sapling", "Dark Sapling"};
+    static const char *const PLANT[PLANTS] = {"Red Flower", "Yellow Flower", "Grass Tuft", "Brown Toadstool", "Red Toadstool",
+                                              "Dead Bush"};
+    static const char *const WILD[WILDS] = {"Fern", "Blue Flower", "White Flower", "Tall Grass", "Tall Grass"};
+    if (shape_block(b))
+        return BLOCK_NAMES[b];
+    if (b == S_PANE || b == S_LAYER)
+        return b == S_PANE ? "Glass Pane" : "Snow Layer";
+    if (shape_wild(b))
+        return WILD[b - S_WILD];
+    return shape_torch(b) ? "Torch" : shape_ladder(b) ? "Ladder" : shape_door(b) ? "Door" : shape_bed(b) ? "Bed"
+         : b == S_FENCE ? "Fence" : shape_slab(b) ? SLABS[(b - S_SLAB) % MATS]
+         : shape_stairs(b) ? STAIRS[(b - S_STAIRS) / 4] : shape_wheat(b) ? "Young Wheat"
+         : shape_sapling(b) ? SAPS[b - S_SAPLING] : shape_wire(b) ? "Spark Wire" : shape_lever(b) ? "Lever"
+         : shape_button(b) ? "Button" : shape_plate(b) ? "Plate" : shape_spark_torch(b) ? "Spark Torch"
+         : shape_repeater(b) ? "Repeater" : shape_piston(b) ? piston_sticky(b) ? "Sticky Piston" : "Piston"
+         : shape_head(b) ? "Piston" : shape_plant(b) ? PLANT[b - S_PLANT] : shape_portal(b) ? "Portal" : "";
 }
 
 uint8_t shape_like(uint8_t b)
 {
-    return !block_shaped(b) ? b
+    return !shape_only(b) ? b
+         : b == S_PANE ? B_GLASS : b == S_LAYER ? B_SNOW : shape_wild(b) ? B_LEAVES
          : shape_slab(b) ? MAT_BLOCK[(b - S_SLAB) % MATS]
          : shape_stairs(b) ? MAT_BLOCK[(b - S_STAIRS) / 4]
          : shape_bed(b) ? B_WOOL
@@ -38,13 +56,13 @@ uint8_t shape_like(uint8_t b)
 static ShapePart box(int x0, int y0, int z0, int x1, int y1, int z1, int top, int side, int bottom)
 {
     const ShapePart p = {PART_BOX, {(int8_t)x0, (int8_t)y0, (int8_t)z0}, {(int8_t)x1, (int8_t)y1, (int8_t)z1},
-                    {(uint8_t)top, (uint8_t)side, (uint8_t)bottom}, {0, 0, 0}, SIDE_N};
+                    {(uint8_t)top, (uint8_t)side, (uint8_t)bottom}, {0, 0, 0}, SIDE_N, 0};
     return p;
 }
 
 static ShapePart sheet(int kind, int at, int sprite)
 {
-    ShapePart p = {(uint8_t)kind, {0, 0, 0}, {16, 16, 16}, {0, (uint8_t)(SPRITE + sprite), 0}, {0, 0, 0}, SIDE_N};
+    ShapePart p = {(uint8_t)kind, {0, 0, 0}, {16, 16, 16}, {0, (uint8_t)(SPRITE + sprite), 0}, {0, 0, 0}, SIDE_N, 0};
     if (kind == PART_X)
         p.lo[0] = p.hi[0] = (int8_t)at;
     else if (kind == PART_Z)
@@ -60,9 +78,94 @@ static ShapePart against(int side, int deep, int a, int b, int y0, int y1, int t
                          : box(a, y0, lo, b, y1, lo + deep, tex, tex, tex);
 }
 
+static int crossed(int sprite, ShapePart *out)
+{
+    out[0] = sheet(PART_D1, 0, sprite), out[1] = sheet(PART_D2, 0, sprite);
+    return 2;
+}
+
+/* The shapes of the blocks that have their own place in the tables. */
+static int block_parts(uint8_t b, int joins, ShapePart *out)
+{
+    int n = 0;
+    switch (b) {
+    case B_REEDS: return crossed(SPR_REEDS, out);
+    case B_BERRY_BUSH: return crossed(SPR_BERRY_BUSH, out);
+    case B_WHEAT:
+        out[n++] = sheet(PART_X, 4, SPR_WHEAT_RIPE), out[n++] = sheet(PART_X, 12, SPR_WHEAT_RIPE);
+        out[n++] = sheet(PART_Z, 4, SPR_WHEAT_RIPE), out[n++] = sheet(PART_Z, 12, SPR_WHEAT_RIPE);
+        break;
+    case B_GLASS: {
+        const int t = SPRITE + SPR_GLASS;
+        out[n] = box(0, 0, 0, 16, 16, 16, t, t, t);
+        out[n++].hide = (uint8_t)((joins & 3) | (joins >> 4 & 3) << 2 | (joins >> 2 & 3) << 4);
+        break;
+    }
+    case B_LANTERN: {
+        const int t = SPRITE + SPR_LANTERN, top = SPRITE + SPR_LANTERN_TOP, up = joins ? 1 : 0;
+        out[n++] = box(5, up, 5, 11, 7 + up, 11, top, t, top);
+        out[n++] = box(6, 7 + up, 6, 10, 9 + up, 10, top, t, top);
+        out[0].shift[1] = out[1].shift[1] = (int8_t)up;
+        if (up)                                       /* its chain, else the ring it is carried by */
+            out[n++] = box(7, 10, 7, 9, 16, 9, top, t, top);
+        else
+            out[n++] = box(7, 9, 7, 9, 11, 9, top, t, top);
+        break;
+    }
+    case B_CHEST: {
+        out[n++] = box(1, 0, 1, 15, 14, 15, TEX_CHEST_TOP, TEX_CHEST_SIDE, TEX_CHEST_TOP);
+        ShapePart lock = against(joins & 3, 1, 7, 9, 7, 11, TEX_IRON_BLOCK);
+        out[n++] = lock;
+        break;
+    }
+    case B_BELL:                                      /* on a beam between two stone posts */
+        out[n++] = box(0, 0, 6, 2, 16, 10, TEX_POLISHED, TEX_POLISHED, TEX_POLISHED);
+        out[n++] = box(14, 0, 6, 16, 16, 10, TEX_POLISHED, TEX_POLISHED, TEX_POLISHED);
+        out[n++] = box(2, 13, 7, 14, 15, 9, TEX_DARK_PLANKS, TEX_DARK_PLANKS, TEX_DARK_PLANKS);
+        out[n++] = box(5, 6, 5, 11, 13, 11, TEX_BELL, TEX_BELL, TEX_BELL);
+        out[n++] = box(4, 4, 4, 12, 6, 12, TEX_BELL, TEX_BELL, TEX_BELL);
+        break;
+    case B_RUNE_TABLE:
+        out[n++] = box(0, 0, 0, 16, 12, 16, TEX_RUNE_TOP, TEX_RUNE_SIDE, TEX_GLOAM);
+        out[n++] = box(4, 14, 5, 12, 15, 11, TEX_WOOL, TEX_WOOL, TEX_RED_WOOL);    /* the book over it */
+        break;
+    default: break;
+    }
+    return n;
+}
+
+/* A pane: from the middle to each side it runs on to; alone, both ways across. */
+static int pane_parts(int joins, ShapePart *out)
+{
+    const int t = SPRITE + SPR_GLASS, edge = TEX_IRON_BLOCK;
+    int n = 0;
+    joins &= 15;
+    if (!joins)
+        joins = 15;
+    if (joins & 3) {
+        out[n] = box(joins & 1 ? 0 : 7, 0, 7, joins & 2 ? 16 : 9, 16, 9, edge, t, edge);
+        out[n++].hide = (uint8_t)(joins & 3);
+    }
+    if (joins & 12) {
+        out[n] = box(7, 0, joins & 4 ? 0 : 7, 9, 16, joins & 8 ? 16 : 9, edge, t, edge);
+        out[n++].hide = (uint8_t)((joins >> 2 & 3) << 4);
+    }
+    return n;
+}
+
 int shape_parts(uint8_t b, int joins, ShapePart *out)
 {
     int n = 0;
+    if (shape_block(b))
+        return block_parts(b, joins, out);
+    if (b == S_PANE)
+        return pane_parts(joins, out);
+    if (b == S_LAYER) {
+        out[0] = box(0, 0, 0, 16, 2, 16, TEX_SNOW, TEX_SNOW, TEX_SNOW);
+        return 1;
+    }
+    if (shape_wild(b))
+        return crossed(SPR_FERN + b - S_WILD, out);
     if (shape_torch(b)) {
         const int t = SPRITE + SPR_TORCH;
         if (b == S_TORCH) {
@@ -219,7 +322,20 @@ static ShapeBox side_box(int side, int deep, int y0, int y1)
 int shape_bumps(uint8_t b, int joins, ShapeBox *out)
 {
     int n = 0;
-    if (shape_door(b)) {
+    if (b == B_GLASS || b == B_BELL) {
+        out[n++] = sixteenths(0, 0, b == B_BELL ? 4 : 0, 16, 16, b == B_BELL ? 12 : 16);
+    } else if (b == B_CHEST) {
+        out[n++] = sixteenths(1, 0, 1, 15, 14, 15);
+    } else if (b == B_LANTERN) {
+        out[n++] = sixteenths(5, 0, 5, 11, 9, 11);
+    } else if (b == B_RUNE_TABLE) {
+        out[n++] = sixteenths(0, 0, 0, 16, 12, 16);
+    } else if (b == S_PANE) {
+        ShapePart p[SHAPE_PARTS];
+        const int m = pane_parts(joins, p);
+        for (int i = 0; i < m; i++)
+            out[n++] = sixteenths(p[i].lo[0], 0, p[i].lo[2], p[i].hi[0], 16, p[i].hi[2]);
+    } else if (shape_door(b)) {
         out[n++] = side_box((b - S_DOOR) & 3, 3, 0, 16);
     } else if (shape_bed(b)) {
         out[n++] = sixteenths(0, 0, 0, 16, 9, 16);
@@ -248,6 +364,11 @@ int shape_bumps(uint8_t b, int joins, ShapeBox *out)
 
 void shape_bounds(uint8_t b, int joins, ShapeBox *out)
 {
+    if (b == B_REEDS || b == B_BERRY_BUSH || b == B_WHEAT || shape_wild(b)) {
+        const int low = b == S_WILD + WILD_BLUE || b == S_WILD + WILD_WHITE;
+        *out = b == B_WHEAT ? sixteenths(1, 0, 1, 15, 15, 15) : sixteenths(2, 0, 2, 14, low ? 11 : b == B_BERRY_BUSH ? 14 : 16, 14);
+        return;
+    }
     if (shape_ladder(b)) {
         *out = side_box(b - S_LADDER, 2, 0, 16);
         return;

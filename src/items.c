@@ -1,31 +1,31 @@
 #include "items.h"
 #include <string.h>
 
-_Static_assert(B_HELD <= ITEM_FIRST && (int)B_COUNT <= (int)B_SHAPED, "blocks and items would share numbers");
+_Static_assert(B_HELD <= ITEM_FIRST && (int)B_COUNT <= (int)S_LOW, "blocks and items would share numbers");
 
 static const char *const NAMES[ICON_COUNT] = {
-    "STICK", "COAL", "AMBER", "IRON", "COPPER", "CRYSTAL",
-    "WOOD PICK", "STONE PICK", "IRON PICK", "UMBRITE", "UMBRITE PICK",
-    "WOOD AXE", "STONE AXE", "IRON AXE", "UMBRITE AXE",
-    "WOOD SPADE", "STONE SPADE", "IRON SPADE", "UMBRITE SPADE",
-    "WOOD SWORD", "STONE SWORD", "IRON SWORD", "UMBRITE SWORD",
-    "TORCH", "LADDER", "BED", "FENCE",
-    "PLANK SLAB", "COBBLE SLAB", "BRICK SLAB", "PLANK STAIRS", "COBBLE STAIRS", "BRICK STAIRS",
-    "SAPLING", "PINE SAPLING", "PALE SAPLING", "SAVANNA SAPLING", "RAINFOREST SAPLING", "SEEDS",
-    "RAW IRON", "RAW COPPER", "RAW BEEF", "STEAK", "RAW PORK", "COOKED PORK", "RAW MUTTON", "COOKED MUTTON",
-    "RAW CHICKEN", "COOKED CHICKEN", "BREAD", "BERRIES", "LEATHER", "FEATHER", "STRING", "SHEARS", "BOW", "ARROW",
-    "WOOD HOE", "STONE HOE", "IRON HOE", "UMBRITE HOE",
-    "LEATHER HELMET", "LEATHER COAT", "LEATHER LEGGINGS", "LEATHER BOOTS",
-    "COPPER HELMET", "COPPER COAT", "COPPER LEGGINGS", "COPPER BOOTS",
-    "IRON HELMET", "IRON COAT", "IRON LEGGINGS", "IRON BOOTS",
-    "UMBRITE HELMET", "UMBRITE COAT", "UMBRITE LEGGINGS", "UMBRITE BOOTS",
-    "DEEP HORN", "HOLLOW CROWN",
-    "SPARK DUST", "LEVER", "BUTTON", "PLATE", "SPARK TORCH", "REPEATER", "PISTON", "STICKY PISTON",
-    "GOLD", "RAW GOLD", "QUARTZ", "BUCKET", "WATER BUCKET", "LAVA BUCKET", "MILK BUCKET", "FLINT AND STEEL", "BLAST POWDER",
-    "SLIMEBALL", "BONES", "EMBER ROD",
-    "RED FLOWER", "YELLOW FLOWER", "GRASS TUFT", "BROWN TOADSTOOL", "RED TOADSTOOL", "DEAD BUSH",
-    "BLOSSOM SAPLING", "DARK SAPLING",
-    "TOADSTOOL STEW", "APPLE", "GOLDEN APPLE", "PUMPKIN PIE", "MELON SLICE",
+    "Stick", "Coal", "Amber", "Iron", "Copper", "Crystal",
+    "Wood Pick", "Stone Pick", "Iron Pick", "Umbrite", "Umbrite Pick",
+    "Wood Axe", "Stone Axe", "Iron Axe", "Umbrite Axe",
+    "Wood Spade", "Stone Spade", "Iron Spade", "Umbrite Spade",
+    "Wood Sword", "Stone Sword", "Iron Sword", "Umbrite Sword",
+    "Torch", "Ladder", "Bed", "Fence",
+    "Plank Slab", "Cobble Slab", "Brick Slab", "Plank Stairs", "Cobble Stairs", "Brick Stairs",
+    "Sapling", "Pine Sapling", "Pale Sapling", "Savanna Sapling", "Rainforest Sapling", "Seeds",
+    "Raw Iron", "Raw Copper", "Raw Beef", "Steak", "Raw Pork", "Cooked Pork", "Raw Mutton", "Cooked Mutton",
+    "Raw Chicken", "Cooked Chicken", "Bread", "Berries", "Leather", "Feather", "String", "Shears", "Bow", "Arrow",
+    "Wood Hoe", "Stone Hoe", "Iron Hoe", "Umbrite Hoe",
+    "Leather Helmet", "Leather Coat", "Leather Leggings", "Leather Boots",
+    "Copper Helmet", "Copper Coat", "Copper Leggings", "Copper Boots",
+    "Iron Helmet", "Iron Coat", "Iron Leggings", "Iron Boots",
+    "Umbrite Helmet", "Umbrite Coat", "Umbrite Leggings", "Umbrite Boots",
+    "Deep Horn", "Hollow Crown",
+    "Spark Dust", "Lever", "Button", "Plate", "Spark Torch", "Repeater", "Piston", "Sticky Piston",
+    "Gold", "Raw Gold", "Quartz", "Bucket", "Water Bucket", "Lava Bucket", "Milk Bucket", "Flint and Steel", "Blast Powder",
+    "Slimeball", "Bones", "Ember Rod",
+    "Red Flower", "Yellow Flower", "Grass Tuft", "Brown Toadstool", "Red Toadstool", "Dead Bush",
+    "Blossom Sapling", "Dark Sapling",
+    "Toadstool Stew", "Apple", "Golden Apple", "Pumpkin Pie", "Melon Slice",
 };
 _Static_assert((int)I_END < (int)RG_ANY_LOG, "items and groups would share numbers");
 _Static_assert(sizeof(Slot) == 6, "a slot has padding (slots are compared as bytes)");
@@ -42,7 +42,7 @@ const char *item_name(int i)
         return BLOCK_NAMES[item_cube(i)];
     if (i >= ITEM_FIRST && i < I_CUBES)
         return NAMES[i - ITEM_FIRST];
-    return "";
+    return i >= I_MORE && i < I_END ? shape_name((uint8_t)item_shape(i)) : "";
 }
 
 int item_tool(int item, int *level)
@@ -95,7 +95,8 @@ int item_shape(int i)
          : i >= I_PLANT && i < I_PLANT + PLANTS ? S_PLANT + i - I_PLANT
          : i == I_SPARK_DUST ? S_WIRE : i == I_LEVER ? S_LEVER : i == I_BUTTON ? S_BUTTON : i == I_PLATE ? S_PLATE
          : i == I_SPARK_TORCH ? S_SPARK_TORCH : i == I_REPEATER ? S_REPEATER : i == I_PISTON ? S_PISTON
-         : i == I_STICKY_PISTON ? S_PISTON + 10 : 0;
+         : i == I_STICKY_PISTON ? S_PISTON + 10 : i == I_BLUE_FLOWER ? S_WILD + WILD_BLUE
+         : i == I_WHITE_FLOWER ? S_WILD + WILD_WHITE : i == I_PANE ? S_PANE : 0;
 }
 
 int item_food(int i)
@@ -211,9 +212,9 @@ int enchant_valid(int item, uint8_t e)
 const char *enchant_name(uint8_t e)
 {
     static const char *const N[ENCHANTS][3] = {
-        {"", "", ""}, {"SWIFT I", "SWIFT II", "SWIFT III"}, {"LASTING I", "LASTING II", "LASTING III"},
-        {"PLENTY I", "PLENTY II", "PLENTY III"}, {"KEEN I", "KEEN II", "KEEN III"},
-        {"WARDING I", "WARDING II", "WARDING III"}, {"FORCE I", "FORCE II", "FORCE III"}};
+        {"", "", ""}, {"Swift I", "Swift II", "Swift III"}, {"Lasting I", "Lasting II", "Lasting III"},
+        {"Plenty I", "Plenty II", "Plenty III"}, {"Keen I", "Keen II", "Keen III"},
+        {"Warding I", "Warding II", "Warding III"}, {"Force I", "Force II", "Force III"}};
     return e >> 2 < ENCHANTS && (e & 3) ? N[e >> 2][(e & 3) - 1] : "";
 }
 
@@ -248,6 +249,11 @@ int slot_wear(Slot *s, int by, uint32_t rnd)
 static int drop_small(int block, int x, int y, int z)
 {
     const uint8_t b = (uint8_t)block;
+    if (shape_wild(b))
+        return b == S_WILD + WILD_BLUE ? I_BLUE_FLOWER : b == S_WILD + WILD_WHITE ? I_WHITE_FLOWER
+             : ((uint32_t)x * 73856093u ^ (uint32_t)y * 19349663u ^ (uint32_t)z * 83492791u) >> 7 & 3 ? 0 : I_SEEDS;
+    if (b == S_PANE || b == S_LAYER)
+        return b == S_PANE ? I_PANE : 0;
     if (shape_plant(b)) {
         if (b == S_PLANT + PLANT_TUFT)               /* now and then the seeds in it */
             return ((uint32_t)x * 73856093u ^ (uint32_t)y * 19349663u ^ (uint32_t)z * 83492791u) >> 7 & 3 ? 0 : I_SEEDS;
@@ -300,7 +306,7 @@ int item_drop(int block, int x, int y, int z)
         return h % 10 == 0 ? B_FLINT : B_GRAVEL;
     }
     default:
-        return !block_shaped((uint8_t)block) ? ITEM_OF(block)
+        return !shape_only((uint8_t)block) ? ITEM_OF(block)
              : block == S_FENCE ? I_FENCE : shape_torch((uint8_t)block) ? I_TORCH : shape_ladder((uint8_t)block) ? I_LADDER
              : shape_door((uint8_t)block) ? B_DOOR : shape_bed((uint8_t)block) ? I_BED
              : shape_slab((uint8_t)block) ? I_SLAB + (block - S_SLAB) % MATS
@@ -319,7 +325,7 @@ int block_needs(int block)
 {
     if (IN_RANGE(block, S_WIRE, S_END - S_WIRE))
         return 0;
-    if (block_shaped((uint8_t)block))
+    if (shape_only((uint8_t)block))
         block = shape_like((uint8_t)block);
     switch (block) {
     case B_STONE: case B_COBBLE: case B_COAL_ORE: case B_SANDSTONE: case B_BRICKS:
@@ -350,7 +356,7 @@ int item_pick(int item)
 
 int block_tool(int block)
 {
-    if (block_shaped((uint8_t)block))
+    if (shape_only((uint8_t)block))
         block = shape_like((uint8_t)block);
     if (block_needs(block))
         return TOOL_PICK;
@@ -374,13 +380,13 @@ int block_gives(int block, int held) { return item_pick(held) >= block_needs(blo
 int break_ms_rune(int block, int held, int swift)
 {
     const int gives = block_gives(block, held), right = block_tool(block);
-    int hard = block == B_OBSIDIAN ? 1000 : BLOCK_HARDNESS[block_shaped((uint8_t)block) ? 0 : block];
-    if (block_shaped((uint8_t)block)) {
+    int hard = block == B_OBSIDIAN ? 1000 : BLOCK_HARDNESS[shape_only((uint8_t)block) ? 0 : block];
+    if (shape_only((uint8_t)block)) {
         const uint8_t b = (uint8_t)block;
-        hard = shape_portal(b) ? 0 : shape_torch(b) || shape_wheat(b) || shape_sapling(b) || shape_plant(b) || shape_wire(b) ||
+        hard = shape_portal(b) ? 0 : shape_torch(b) || shape_wheat(b) || shape_sapling(b) || shape_plant(b) || shape_wild(b) || b == S_LAYER || shape_wire(b) ||
                shape_spark_torch(b) || shape_repeater(b) ? 1 : shape_lever(b) || shape_button(b) || shape_plate(b) ? 10
              : shape_piston(b) || shape_head(b) ? 30 : shape_bed(b) ? 4 : shape_ladder(b) ? 8
-             : shape_door(b) ? 60 : 40;
+             : shape_door(b) ? 60 : b == S_PANE ? BLOCK_HARDNESS[B_GLASS] : 40;
     }
     if (!hard)
         return -1;
@@ -499,6 +505,8 @@ const Recipe RECIPES[] = {
     {I_IRON_AXE, 1, {I_IRON, I_STICK}, {3, 2}, AXE},
     {I_UMBRITE_AXE, 1, {I_UMBRITE, I_STICK}, {3, 2}, AXE},
     {B_LANTERN, 2, {B_GLASS, B_GLOWCAP}, {1, 1}, 0},
+    {I_PANE, 16, {B_GLASS}, {6}, "AAAAAA   "},
+    {ITEM_OF(B_BLUE_WOOL), 1, {B_WOOL, I_BLUE_FLOWER}, {1, 1}, 0},
     {I_WOOD_SPADE, 1, {RG_ANY_PLANKS, I_STICK}, {1, 2}, SPADE},
     {I_STONE_SPADE, 1, {B_COBBLE, I_STICK}, {1, 2}, SPADE},
     {I_IRON_SPADE, 1, {I_IRON, I_STICK}, {1, 2}, SPADE},
@@ -593,7 +601,7 @@ _Static_assert(sizeof RECIPES / sizeof RECIPES[0] <= RECIPES_MAX, "too many for 
 
 const char *group_name(int want)
 {
-    return want == RG_ANY_LOG ? "LOG" : want == RG_ANY_SAND ? "SAND" : want == RG_ANY_PLANKS ? "PLANKS" : want == RG_ANY_WOOL ? "WOOL" : item_name(want);
+    return want == RG_ANY_LOG ? "Log" : want == RG_ANY_SAND ? "Sand" : want == RG_ANY_PLANKS ? "Planks" : want == RG_ANY_WOOL ? "Wool" : item_name(want);
 }
 
 static int needs_all(const Recipe *r) { return r->need_n[0] + r->need_n[1] + r->need_n[2] + r->need_n[3]; }

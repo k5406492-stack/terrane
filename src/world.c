@@ -126,104 +126,104 @@ const uint8_t BLOCK_TEX[B_COUNT][3] = {
 };
 
 const char *const BLOCK_NAMES[B_COUNT] = {
-    "AIR", "GRASS", "DIRT", "STONE", "SAND", "LOG", "LEAVES", "PLANKS", "WATER",
-    "COAL ORE", "AMBER ORE", "GRAVEL", "CLAY", "SANDSTONE", "SNOW", "ICE", "SLATE", "COBBLE",
-    "BRICKS", "MOSSY BRICKS", "NEEDLES", "IRON ORE", "COPPER ORE", "CRYSTAL ORE",
-    [B_MUD] = "MUD",
-    [B_PEAT] = "PEAT",
-    [B_DRY_GRASS] = "DRY GRASS",
-    [B_RED_SAND] = "RED SAND",
-    [B_SCREE] = "SCREE",
-    [B_PACKED_SNOW] = "PACKED SNOW",
-    [B_PACKED_ICE] = "PACKED ICE",
-    [B_CHALK] = "CHALK",
-    [B_RED_ROCK] = "RED ROCK",
-    [B_OCHRE_ROCK] = "OCHRE ROCK",
-    [B_CREAM_ROCK] = "CREAM ROCK",
-    [B_BASALT] = "BASALT",
-    [B_MARBLE] = "MARBLE",
-    [B_FLINT] = "FLINT",
-    [B_PALE_LOG] = "PALE LOG",
-    [B_PALE_LEAVES] = "PALE LEAVES",
-    [B_SAVANNA_LOG] = "SAVANNA LOG",
-    [B_SAVANNA_LEAVES] = "SAVANNA LEAVES",
-    [B_RAIN_LOG] = "RAINFOREST LOG",
-    [B_RAIN_LEAVES] = "RAINFOREST LEAVES",
-    [B_AMBER_LEAVES] = "AMBER LEAVES",
-    [B_RUST_LEAVES] = "RUST LEAVES",
-    [B_REEDS] = "REEDS",
-    [B_BERRY_BUSH] = "BERRY BUSH",
-    [B_THORN] = "THORN STALK",
-    [B_GLASS] = "GLASS",
-    [B_CLAY_TILES] = "CLAY TILES",
-    [B_LANTERN] = "LANTERN",
-    [B_CHEST] = "CHEST",
-    [B_CINDER] = "CINDER STONE",
-    [B_GLOAM] = "GLOAM ROCK",
-    [B_GLOW_MOSS] = "GLOW MOSS",
-    [B_GLOWCAP_STALK] = "GLOWCAP STALK",
-    [B_GLOWCAP] = "GLOWCAP",
-    [B_GLOWWATER] = "GLOWWATER",
-    [B_BONE] = "BONE PILLAR",
-    [B_RIFT_STONE] = "RIFT STONE",
-    [B_UMBRITE_ORE] = "UMBRITE ORE",
-    [B_RUIN_BRICKS] = "RUIN BRICKS",
-    [B_PATH] = "DIRT PATH",
-    [B_WHEAT] = "WHEAT",
-    [B_HAY] = "HAY BALE",
-    [B_DARK_PLANKS] = "DARK PLANKS",
-    [B_SAVANNA_PLANKS] = "SAVANNA PLANKS",
-    [B_DOOR] = "DOOR",
-    [B_DOOR_TOP] = "DOOR",
-    [B_BOOKSHELF] = "BOOKSHELF",
-    [B_WORKBENCH] = "WORKBENCH",
-    [B_FURNACE] = "FURNACE",
-    [B_BELL] = "BELL",
-    [B_PLASTER] = "PLASTER",
-    [B_AWNING] = "AWNING",
-    [B_FURNACE_LIT] = "FURNACE",
-    [B_SOIL] = "TILLED SOIL",
-    [B_WET_SOIL] = "WET SOIL",
-    [B_WOOL] = "WOOL",
-    [B_RUNE_TABLE] = "RUNE TABLE",
-    [B_OBSIDIAN] = "OBSIDIAN",
-    [B_SPARK_ORE] = "SPARK ORE",
-    [B_SPARK_BLOCK] = "SPARK BLOCK",
-    [B_LAMP] = "SPARK LAMP",
-    [B_KEG] = "POWDER KEG",
-    [B_GOLD_ORE] = "GOLD ORE",
-    [B_PALE_PLANKS] = "PALE PLANKS",
-    [B_RAIN_PLANKS] = "RAINFOREST PLANKS",
-    [B_IRON_BLOCK] = "IRON BLOCK",
-    [B_GOLD_BLOCK] = "GOLD BLOCK",
-    [B_EMBER_ROCK] = "EMBER ROCK",
-    [B_EMBER_BRICKS] = "EMBER BRICKS",
-    [B_GLOWROCK] = "GLOWROCK",
-    [B_BLOSSOM_LEAVES] = "BLOSSOM LEAVES",
-    [B_PUMPKIN] = "PUMPKIN",
-    [B_LAVA] = "LAVA",
-    [B_LAMP_LIT] = "SPARK LAMP",
-    [B_ASH_SAND] = "ASH SAND",
-    [B_QUARTZ_ORE] = "QUARTZ ORE",
-    [B_QUARTZ] = "QUARTZ BLOCK",
-    [B_TOAD_CAP] = "TOADSTOOL CAP",
-    [B_TOAD_STEM] = "TOADSTOOL STEM",
-    [B_MOULD] = "MOULD",
-    [B_DARK_LEAVES] = "DARK LEAVES",
-    [B_DARK_LOG] = "DARK LOG",
-    [B_COAL_BLOCK] = "COAL BLOCK",
-    [B_CRYSTAL_BLOCK] = "CRYSTAL BLOCK",
-    [B_RED_WOOL] = "RED WOOL",
-    [B_BLUE_WOOL] = "BLUE WOOL",
-    [B_YELLOW_WOOL] = "YELLOW WOOL",
-    [B_GREEN_WOOL] = "GREEN WOOL",
-    [B_BLACK_WOOL] = "BLACK WOOL",
-    [B_JACK] = "PUMPKIN LANTERN",
-    [B_MELON] = "MELON",
-    [B_EMBER_MOSS] = "EMBER MOSS",
-    [B_EMBER_STALK] = "EMBER STALK",
-    [B_EMBER_CAP] = "EMBER CAP",
-    [B_POLISHED] = "POLISHED STONE",
+    "Air", "Grass", "Dirt", "Stone", "Sand", "Log", "Leaves", "Planks", "Water",
+    "Coal Ore", "Amber Ore", "Gravel", "Clay", "Sandstone", "Snow", "Ice", "Slate", "Cobble",
+    "Bricks", "Mossy Bricks", "Needles", "Iron Ore", "Copper Ore", "Crystal Ore",
+    [B_MUD] = "Mud",
+    [B_PEAT] = "Peat",
+    [B_DRY_GRASS] = "Dry Grass",
+    [B_RED_SAND] = "Red Sand",
+    [B_SCREE] = "Scree",
+    [B_PACKED_SNOW] = "Packed Snow",
+    [B_PACKED_ICE] = "Packed Ice",
+    [B_CHALK] = "Chalk",
+    [B_RED_ROCK] = "Red Rock",
+    [B_OCHRE_ROCK] = "Ochre Rock",
+    [B_CREAM_ROCK] = "Cream Rock",
+    [B_BASALT] = "Basalt",
+    [B_MARBLE] = "Marble",
+    [B_FLINT] = "Flint",
+    [B_PALE_LOG] = "Pale Log",
+    [B_PALE_LEAVES] = "Pale Leaves",
+    [B_SAVANNA_LOG] = "Savanna Log",
+    [B_SAVANNA_LEAVES] = "Savanna Leaves",
+    [B_RAIN_LOG] = "Rainforest Log",
+    [B_RAIN_LEAVES] = "Rainforest Leaves",
+    [B_AMBER_LEAVES] = "Amber Leaves",
+    [B_RUST_LEAVES] = "Rust Leaves",
+    [B_REEDS] = "Reeds",
+    [B_BERRY_BUSH] = "Berry Bush",
+    [B_THORN] = "Thorn Stalk",
+    [B_GLASS] = "Glass",
+    [B_CLAY_TILES] = "Clay Tiles",
+    [B_LANTERN] = "Lantern",
+    [B_CHEST] = "Chest",
+    [B_CINDER] = "Cinder Stone",
+    [B_GLOAM] = "Gloam Rock",
+    [B_GLOW_MOSS] = "Glow Moss",
+    [B_GLOWCAP_STALK] = "Glowcap Stalk",
+    [B_GLOWCAP] = "Glowcap",
+    [B_GLOWWATER] = "Glowwater",
+    [B_BONE] = "Bone Pillar",
+    [B_RIFT_STONE] = "Rift Stone",
+    [B_UMBRITE_ORE] = "Umbrite Ore",
+    [B_RUIN_BRICKS] = "Ruin Bricks",
+    [B_PATH] = "Dirt Path",
+    [B_WHEAT] = "Wheat",
+    [B_HAY] = "Hay Bale",
+    [B_DARK_PLANKS] = "Dark Planks",
+    [B_SAVANNA_PLANKS] = "Savanna Planks",
+    [B_DOOR] = "Door",
+    [B_DOOR_TOP] = "Door",
+    [B_BOOKSHELF] = "Bookshelf",
+    [B_WORKBENCH] = "Workbench",
+    [B_FURNACE] = "Furnace",
+    [B_BELL] = "Bell",
+    [B_PLASTER] = "Plaster",
+    [B_AWNING] = "Awning",
+    [B_FURNACE_LIT] = "Furnace",
+    [B_SOIL] = "Tilled Soil",
+    [B_WET_SOIL] = "Wet Soil",
+    [B_WOOL] = "Wool",
+    [B_RUNE_TABLE] = "Rune Table",
+    [B_OBSIDIAN] = "Obsidian",
+    [B_SPARK_ORE] = "Spark Ore",
+    [B_SPARK_BLOCK] = "Spark Block",
+    [B_LAMP] = "Spark Lamp",
+    [B_KEG] = "Powder Keg",
+    [B_GOLD_ORE] = "Gold Ore",
+    [B_PALE_PLANKS] = "Pale Planks",
+    [B_RAIN_PLANKS] = "Rainforest Planks",
+    [B_IRON_BLOCK] = "Iron Block",
+    [B_GOLD_BLOCK] = "Gold Block",
+    [B_EMBER_ROCK] = "Ember Rock",
+    [B_EMBER_BRICKS] = "Ember Bricks",
+    [B_GLOWROCK] = "Glowrock",
+    [B_BLOSSOM_LEAVES] = "Blossom Leaves",
+    [B_PUMPKIN] = "Pumpkin",
+    [B_LAVA] = "Lava",
+    [B_LAMP_LIT] = "Spark Lamp",
+    [B_ASH_SAND] = "Ash Sand",
+    [B_QUARTZ_ORE] = "Quartz Ore",
+    [B_QUARTZ] = "Quartz Block",
+    [B_TOAD_CAP] = "Toadstool Cap",
+    [B_TOAD_STEM] = "Toadstool Stem",
+    [B_MOULD] = "Mould",
+    [B_DARK_LEAVES] = "Dark Leaves",
+    [B_DARK_LOG] = "Dark Log",
+    [B_COAL_BLOCK] = "Coal Block",
+    [B_CRYSTAL_BLOCK] = "Crystal Block",
+    [B_RED_WOOL] = "Red Wool",
+    [B_BLUE_WOOL] = "Blue Wool",
+    [B_YELLOW_WOOL] = "Yellow Wool",
+    [B_GREEN_WOOL] = "Green Wool",
+    [B_BLACK_WOOL] = "Black Wool",
+    [B_JACK] = "Pumpkin Lantern",
+    [B_MELON] = "Melon",
+    [B_EMBER_MOSS] = "Ember Moss",
+    [B_EMBER_STALK] = "Ember Stalk",
+    [B_EMBER_CAP] = "Ember Cap",
+    [B_POLISHED] = "Polished Stone",
 };
 
 const uint8_t BLOCK_HARDNESS[B_COUNT] = {
@@ -396,6 +396,17 @@ uint8_t world_shape(const World *w, int x, int y, int z)
     return B_AIR;
 }
 
+int world_shape_over(const World *w, int x, int y, int z)
+{
+    const ShapeSlot *s = &w->shapes[chunk_of(x) & (SLOTS - 1)][chunk_of(z) & (SLOTS - 1)];
+    const int col = in_chunk(x, 0, z) >> 6;
+    if (s->cols[col >> 5] >> (col & 31) & 1)
+        for (int i = 0; i < s->n; i++)
+            if (s->at[i] >> 6 == col && (s->at[i] & 63) >= y && shape_solid(s->id[i]))
+                return 1;
+    return 0;
+}
+
 /* b (a shaped block or B_AIR) at (x, y, z), in the list only */
 static void put_shape(World *w, int x, int y, int z, uint8_t b)
 {
@@ -455,13 +466,37 @@ static void forget_shapes(World *w, int free_them)
     w->shapes_made++;
 }
 
+static int whole(uint8_t b) { return block_solid(b) && !block_shaped(b); }
+
 int world_joins(const World *w, int x, int y, int z, uint8_t b)
 {
     int joins = 0;
+    if (b == B_GLASS || b == S_PANE) {           /* where it goes on, or its edge is not seen */
+        for (int s = 0; s < 6; s++) {
+            const uint8_t n = s < 4 ? world_get(w, x + SIDE_STEP[s][0], y, z + SIDE_STEP[s][1]) : world_get(w, x, y + 2 * s - 9, z);
+            joins |= (n == b || whole(n) || (b == S_PANE && n == B_GLASS)) << s;
+        }
+        return joins;
+    }
+    if (b == B_LANTERN) {                        /* it hangs if it can and need not stand */
+        const uint8_t up = world_get(w, x, y + 1, z);
+        return !block_solid(world_get(w, x, y - 1, z)) && block_solid(up) && up != B_LANTERN;
+    }
+    if (b == B_CHEST) {                          /* it looks away from the wall behind it */
+        static const uint8_t TRY[4] = {SIDE_N, SIDE_S, SIDE_W, SIDE_E};
+        int best = SIDE_N, most = -1;
+        for (int k = 0; k < 4; k++) {
+            const int8_t *d = SIDE_STEP[TRY[k]];
+            const int n = 2 * !block_solid(world_get(w, x + d[0], y, z + d[1])) + block_solid(world_get(w, x - d[0], y, z - d[1]));
+            if (n > most)
+                most = n, best = TRY[k];
+        }
+        return best;
+    }
     if (b == S_FENCE)
         for (int s = 0; s < 4; s++) {
             const uint8_t n = world_get(w, x + SIDE_STEP[s][0], y, z + SIDE_STEP[s][1]);
-            if (n == S_FENCE || (block_solid(n) && !block_shaped(n)))
+            if (n == S_FENCE || n == B_GLASS || whole(n))
                 joins |= 1 << s;
         }
     if (shape_wire(b))
@@ -519,7 +554,7 @@ int world_lit_near(const World *w, int x, int y, int z, int r)
             for (int i = 0; i < s->n; i++) {
                 const int dx = cx * CHUNK + (s->at[i] >> 10) - x, dz = cz * CHUNK + (s->at[i] >> 6 & 15) - z;
                 const int dy = (s->at[i] & 63) - y;
-                if (shape_torch(s->id[i]) && (dx < 0 ? -dx : dx) + (dz < 0 ? -dz : dz) + (dy < 0 ? -dy : dy) <= r)
+                if ((shape_torch(s->id[i]) || block_shines(s->id[i])) && (dx < 0 ? -dx : dx) + (dz < 0 ? -dz : dz) + (dy < 0 ? -dy : dy) <= r)
                     return 1;
             }
         }
@@ -769,18 +804,13 @@ void world_apply_edits(World *w, int cx, int cz)
     if (s->n)
         s->n = 0, memset(s->cols, 0, sizeof s->cols), w->shapes_made++;
     for (int x = x0; x < x0 + CHUNK; x++) {
-        const word4 *col = (const word4 *)(const void *)(w->blocks + WIDX(x, 0, z0));
-        for (int q = 0; q < CHUNK * WORLD_H / 4; q++)
-            if (col[q] & 0x80808080u)
-                for (int k = 0; k < 4; k++) {
-                    const int z = z0 + q / (WORLD_H / 4), y = q % (WORLD_H / 4) * 4 + k;
-                    uint8_t *b = &w->blocks[WIDX(x, y, z)];
-                    if (block_shaped(*b)) {
-                        const uint8_t id = *b;
-                        *b = B_AIR;
-                        put_shape(w, x, y, z, id);
-                    }
-                }
+        uint8_t *const row = w->blocks + WIDX(x, 0, z0);      /* a chunk's columns lie one after another */
+        for (int q = 0; q < CHUNK * WORLD_H; q++)
+            if (block_shaped(row[q])) {
+                const uint8_t id = row[q];
+                row[q] = B_AIR;
+                put_shape(w, x, q % WORLD_H, z0 + q / WORLD_H, id);
+            }
     }
     const ChunkEdits *e = edits_of(w, cx, cz, 0);
     if (!e)

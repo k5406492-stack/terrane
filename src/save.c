@@ -493,7 +493,7 @@ int save_check(const uint8_t *buf, long len, SaveInfo *info)
             return -1;
         for (unsigned k = 0; k < n; k++, at += 3)
             if ((get16(buf + at) & 63) >= WORLD_H ||
-                (buf[at + 2] >= B_COUNT && (s.version < 5 || buf[at + 2] < B_SHAPED || buf[at + 2] >= S_END)))
+                (buf[at + 2] >= B_COUNT && (s.version < 5 || buf[at + 2] < S_LOW || (buf[at + 2] >= S_LOW_END && buf[at + 2] < B_SHAPED) || buf[at + 2] >= S_END)))
                 return -1;
         s.changes += n;
     }

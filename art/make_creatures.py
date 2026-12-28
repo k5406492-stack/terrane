@@ -507,8 +507,8 @@ def as_c():
     dots = struct.unpack("<%dH" % (nd // 2), data[at:at + nd])
     text = lambda p: open(os.path.join(HERE, "src", p), encoding="utf-8").read()
     beasts = re.search(r"NAME\[A_KINDS\] = \{(.*?)\}", text("animals.c"), re.S).group(1)
-    ids = dict(zip(re.findall(r'"([^"]+)"', beasts), enums("animals.h", "A_")))
-    ids.update({n: i for i, n in re.findall(r'\[(F_\w+)\] = \{"([^"]+)"', text("foes.c"))})
+    ids = dict(zip(re.findall(r'"([^"]+)"', beasts.upper()), enums("animals.h", "A_")))
+    ids.update({n.upper(): i for i, n in re.findall(r'\[(F_\w+)\] = \{"([^"]+)"', text("foes.c"))})
     looks = {}
     for i, m in enumerate(mods):
         name, _, look = m[0].rstrip(b"\0").decode().partition("/")

@@ -110,8 +110,10 @@ def wheat(stage):
     px, rnd = blank(), random.Random(40 + stage)
     greens = [(38, 104, 20), (54, 134, 28), (76, 164, 40), (112, 190, 60)]
     if stage == 2:
-        greens = [(118, 112, 34), (160, 136, 46), (196, 162, 62), (226, 196, 98)]
-    tall = [5, 10, 13][stage]
+        greens = [(76, 116, 28), (112, 142, 40), (146, 166, 54), (178, 186, 76)]
+    if stage == 3:
+        greens = [(128, 112, 36), (170, 138, 46), (206, 168, 62), (236, 206, 104)]
+    tall = [5, 10, 13, 15][stage]
     for n, x in enumerate((1, 3, 4, 6, 8, 9, 11, 13, 14)):
         if stage == 0 and n % 4 == 2:
             continue
@@ -121,8 +123,8 @@ def wheat(stage):
         for side, at in ((-1, h - 2), (1, h - 3 - rnd.randrange(2))):
             if 0 <= x + side < 16 and at > 0 and rnd.random() < .7:
                 px[15 - at][x + side] = greens[2 if side > 0 else 3]
-        if stage == 2:
-            for k in range(3, 7):
+        if stage > 1:
+            for k in range(1 if stage == 3 else 3, 7):
                 if x + (k & 1) < 16:
                     px[15 - h + k][x + (k & 1)] = greens[1 + k % 3]
     return px
@@ -221,6 +223,159 @@ def spark_torch(on):
     return px
 
 
+def reeds():
+    """Three canes with a joint every few dots and a leaf or two."""
+    px = blank()
+    pal = [(92, 134, 60), (124, 170, 84), (152, 196, 108), (182, 218, 138)]
+    for x, first, wide in ((2, 0, 2), (7, 0, 3), (12, 0, 2)):
+        for y in range(first, 16):
+            for k in range(wide):
+                px[y][x + k] = pal[(3 if k == 0 else 2 if k == 1 and wide == 3 else 1)]
+            if (y + x * 3) % 6 == 2:
+                for k in range(wide):
+                    px[y][x + k] = pal[0]
+                    if y:
+                        px[y - 1][x + k] = pal[3 if k < 2 else 2]
+    for x, y, dx, n in ((4, 4, 1, 3), (6, 9, -1, 3), (10, 6, 1, 2), (11, 12, -1, 2), (1, 11, -1, 2), (14, 3, 1, 2)):
+        for k in range(n):
+            if 0 <= x < 16 and 0 <= y < 16:
+                px[y][x] = pal[1 if k == n - 1 else 2]
+            x, y = x + dx, y - (k > 0)
+    return px
+
+
+def berry_bush():
+    """A low round bush full of berries, sky between its leaves."""
+    px, rnd = blank(), random.Random(150)
+    pal = [(30, 66, 24), (44, 90, 32), (62, 116, 42), (86, 144, 58)]
+    for y in range(2, 16):
+        half = [3, 5, 6, 7, 7, 8, 8, 8, 8, 8, 7, 7, 6, 5][y - 2]
+        for x in range(8 - half, 8 + half):
+            if rnd.random() < (.36 if abs(x - 7.5) > half - 2.2 else .16):
+                continue
+            px[y][x] = pal[min(3, max(0, 2 - (y - 2) // 6 + (x < 7) * (y < 9) + rnd.choice((-1, 0, 0, 1))))]
+    for y in range(12, 16):
+        for x in (5, 8, 10):
+            px[y][x] = (84, 60, 36)
+    for x, y in ((4, 6), (9, 4), (12, 8), (7, 9), (3, 11), (11, 12)):
+        px[y][x], px[y][x + 1], px[y + 1][x], px[y + 1][x + 1] = (232, 84, 84), (196, 32, 44), (196, 32, 44), (140, 18, 32)
+    return px
+
+
+def glass():
+    """Clear, with a pale frame and two glints."""
+    px = blank()
+    frame, light, glint = (196, 220, 228), (226, 242, 246), (238, 250, 252)
+    for i in range(16):
+        px[0][i] = px[i][0] = light
+        px[15][i] = px[i][15] = frame
+    px[0][0] = px[15][15] = px[0][15] = px[15][0] = (172, 200, 210)
+    for x, y in ((3, 5), (4, 4), (5, 3), (3, 6), (4, 5), (5, 4), (6, 3), (9, 12), (10, 11), (11, 10), (12, 9)):
+        px[y][x] = glint
+    return px
+
+
+IRON = [(48, 52, 62), (66, 72, 84), (90, 96, 110), (124, 130, 144)]
+GLOW = [(214, 118, 34), (246, 168, 62), (255, 208, 112), (255, 240, 186)]
+
+
+def lantern(item=False):
+    """Its sides: the light in an iron cage (rows 9 to 15), the cap (7, 8), the chain over it."""
+    px = blank()
+    for y in range(7):
+        for x in (7, 8):
+            px[y][x] = IRON[2 if (y % 4 < 2) == (x == 7) else 0] if y % 4 < 3 or x == 7 else None
+    for y in (7, 8):
+        for x in range(6, 10):
+            px[y][x] = IRON[2 if y == 7 else 1]
+    for y in range(9, 16):
+        for x in range(5, 11):
+            edge = y in (9, 15) or x in (5, 10)
+            px[y][x] = IRON[3 if y == 9 else 1 if y == 15 else 2 if x == 5 else 1] if edge else GLOW[max(0, 3 - abs(y - 12) - (x in (6, 9)))]
+    if item:
+        big = blank()
+        for y in range(16):
+            for x in range(16):
+                big[y][x] = px[min(15, 5 + (y * 11) // 16)][3 + (x * 10) // 16]
+        return big
+    return px
+
+
+def lantern_top():
+    px = [[IRON[1]] * 16 for _ in range(16)]
+    for i in range(5, 11):
+        px[5][i] = px[i][5] = IRON[3]
+        px[10][i] = px[i][10] = IRON[0]
+    for y in range(7, 9):
+        for x in range(7, 9):
+            px[y][x] = IRON[2]
+    return px
+
+
+def bell_item():
+    px, gold = blank(), [(150, 96, 20), (206, 146, 34), (244, 196, 62), (255, 236, 140)]
+    for y in range(1, 3):
+        for x in range(3, 13):
+            px[y][x] = WOOD[2 if y == 1 else 0]
+    for y in range(3, 15):
+        half = 3 if y < 6 else 4 if y < 11 else 5 if y < 13 else 2
+        if y < 13:
+            for x in range(8 - half, 8 + half):
+                px[y][x] = gold[3 if x == 9 - half and y > 3 else 0 if x == 7 + half or y == 12 else 2 if x < 9 else 1]
+    for y in (13, 14):
+        px[y][7], px[y][8] = gold[1], gold[0]
+    return px
+
+
+def fern():
+    px, rnd = blank(), random.Random(91)
+    pal = [(40, 78, 30), (58, 104, 42), (80, 134, 58)]
+    for bx, tip, lean in ((7, 1, 0), (6, 4, -1), (9, 4, 1), (5, 8, -2), (10, 8, 2)):
+        for k in range(15 - tip + 1):
+            y, x = 15 - k, bx + lean * k // 7
+            if not 0 <= x < 16:
+                continue
+            px[y][x] = pal[0]
+            wide = max(0, (15 - tip - k) // 3) if k > 2 else 0
+            if k % 2:
+                for d in range(1, min(3, wide) + 1):
+                    for q in (x - d, x + d):
+                        if 0 <= q < 16:
+                            px[y][q] = pal[2 if d == wide else 1]
+    return px
+
+
+def tall_grass(top):
+    """One plant two cells high: the lower half full, the blades thinning out above."""
+    px, rnd = blank(), random.Random(120)
+    pal = [(46, 80, 28), (62, 102, 38), (84, 130, 52), (110, 156, 70)]
+    for x in range(1, 15):
+        high, lean = rnd.randrange(17, 31) if x % 3 else rnd.randrange(10, 18), rnd.choice((-1, 0, 0, 1))
+        for k in range(high):
+            y = 31 - k - (0 if top else 16)
+            if 0 <= y < 16:
+                px[y][max(0, min(15, x + lean * (k // 9)))] = pal[min(3, k * 4 // high)]
+    if top:
+        return px
+    for x in range(16):
+        if px[15][x] is None and x % 5:
+            px[15][x] = px[14][x] = pal[0]
+    return px
+
+
+def daisy(petal, heart, seed, tall):
+    px = blank()
+    for y in range(tall + 2, 16):
+        px[y][7] = (52, 108, 34) if y % 3 else (74, 138, 46)
+    for x, y in ((6, 13), (5, 12), (8, 11), (9, 10), (6, 14)):
+        px[y][x] = (74, 138, 46)
+    for y, r in enumerate(heart):
+        for x, c in enumerate(r):
+            if c != ".":
+                px[tall - 2 + y][4 + x] = petal[int(c)]
+    return px
+
+
 SPRITES = {
     "ORB": orb(), "TORCH": torch(), "FLAME": flame(), "LADDER": ladder(), "BED_HEAD": bed_top(True), "BED_FOOT": bed_top(False),
     "BED_SIDE_HEAD": bed_side(True), "BED_SIDE": bed_side(False),
@@ -230,6 +385,14 @@ SPRITES = {
     "FLOWER_YELLOW": flower([(252, 220, 60), (236, 190, 36)], (208, 140, 26), 2),
     "TUFT": tuft(0), "TOAD_BROWN": toadstool([(176, 134, 96), (150, 110, 76), (118, 84, 56)]),
     "TOAD_RED": toadstool([(226, 60, 48), (196, 38, 32), (150, 24, 22)]), "DEAD_BUSH": tuft(1),
+    "FERN": fern(),
+    "FLOWER_BLUE": daisy([(58, 84, 200), (92, 124, 232), (134, 162, 248), (38, 48, 130)],
+                         [".1.2.1.", "0121210", ".11321.", "0213120", ".0.1.0."], 3, 5),
+    "FLOWER_WHITE": daisy([(196, 200, 206), (228, 230, 234), (250, 250, 250), (246, 202, 56)],
+                          ["..121..", ".12221.", "1233321", ".02331.", "..010.."], 4, 5),
+    "TALL": tall_grass(False), "TALL_TOP": tall_grass(True),
+    "WHEAT_RIPE": wheat(3), "REEDS": reeds(), "BERRY_BUSH": berry_bush(), "GLASS": glass(), "LANTERN": lantern(),
+    "LANTERN_TOP": lantern_top(), "LANTERN_ITEM": lantern(True), "BELL_ITEM": bell_item(),
     "PORTAL": swirl(), "SPARK_TORCH": spark_torch(1), "SPARK_TORCH_OFF": spark_torch(0),
 }
 

@@ -1,44 +1,50 @@
 #include "bag.h"
 #include "ui.h"
+#include "skins.h"
 #include "sprites.h"
 #include <string.h>
 
-/* the survival screen's parts */
-#define BOOK_X 12
-#define BOOK_COLS 5
+/* the panels: the usual sizes, for 320 x 240 */
+#define PANEL_W 176
+#define PANEL_H 166
+/* survival: the recipe book, and the bag beside it */
+#define BOOK_X 8
+#define BOOK_COLS 6
 #define BOOK_ROWS 8                      /* of them in sight */
-#define MAIN_X 126
-#define TOP_Y 4
-#define PANEL_H 170
-#define CELLS_Y (TOP_Y + 20)
-#define GRID_X (MAIN_X + 10)
-#define RESULT_X (MAIN_X + 92)
-#define WORN_X (MAIN_X + 134)
-#define RESULT_SIZE 28
-#define RESULT_Y (CELLS_Y + 13)
-#define BAG_Y (CELLS_Y + 70)
-#define INFO_Y 178
-#define INFO_H 58
-/* a chest's: it and the bag, one over the other */
-#define CHEST_X 71
-#define CHEST_Y 2
-#define CHEST_BAG_Y 80
-#define CHEST_W (9 * UI_CELL + 16)
-#define CHEST_H 77
+#define BOOK_W (BOOK_COLS * UI_CELL + 16)
+#define MAIN_X 136
+#define TOP_Y 12
+/* a chest's, a furnace's, the rune table's: alone */
+#define ALONE_X ((SCREEN_W - PANEL_W) / 2)
+#define ALONE_Y 24
+#define TRADE_X 22
+#define TRADE_W 276
 /* creative's */
 #define ALL_COLS 9
 #define ALL_ROWS 6
-#define ALL_X 79
-#define ALL_Y 34
+#define ALL_PX 62
+#define ALL_PY 34
+#define ALL_X (ALL_PX + 8)
+#define ALL_Y (ALL_PY + 17)
+/* under them: what a recipe takes, and the keys */
+#define ABOUT_Y 182
+#define KEYS_Y 226
 
-int bag_creative_blocks(uint8_t *out)
+int bag_creative_tab(int tab, uint8_t *out)
 {
-    int n = 0;
-    for (int b = B_AIR + 1; b < I_END; b++)
-        if (item_valid(b))
+    int n = 0, level;
+    for (int b = B_AIR + 1; b < I_END; b++) {
+        if (!item_valid(b))
+            continue;
+        const int of = item_food(b) ? TAB_FOOD : item_life(b) || item_tool(b, &level) || item_worn(b) || b == I_ARROW ? TAB_TOOLS
+                     : item_is_block(b) ? TAB_BLOCKS : TAB_REST;
+        if (tab == TAB_ALL || tab == of)
             out[n++] = (uint8_t)b;
+    }
     return n;
 }
+
+int bag_creative_blocks(uint8_t *out) { return bag_creative_tab(TAB_ALL, out); }
 
 /* the bag's boxes on screen (row 0-2 the backpack, row 3 the hotbar) to a bag slot */
 static int cell_slot(int cell) { return cell < 27 ? 9 + cell : cell - 27; }
@@ -87,31 +93,35 @@ static int is_box(int kind, int cur)
                    (kind == AT_BAG && cur >= BAG_AT_WORN && cur < BAG_AT_OVEN);
 }
 
+#define BIG_CELL 26                      /* where what is made comes out */
+
 /* a box's top left and size; row: the first row of recipes in sight */
 static int box_at(int kind, int row, int cur, int *x, int *y)
 {
+    const int alone = kind == AT_CHEST || kind == AT_OVEN, px = alone ? ALONE_X : MAIN_X, py = alone ? ALONE_Y : TOP_Y;
     if (cur >= BAG_AT_OVEN) {
-        static const uint8_t AT[OVEN_SLOTS][2] = {{48, 18}, {48, 55}, {112, 37}};
-        *x = CHEST_X + AT[cur - BAG_AT_OVEN][0], *y = CHEST_Y + AT[cur - BAG_AT_OVEN][1];
+        static const uint8_t AT[OVEN_SLOTS][3] = {{55, 16, UI_CELL}, {55, 52, UI_CELL}, {111, 30, BIG_CELL}};
+        const uint8_t *const at = AT[cur - BAG_AT_OVEN];
+        *x = px + at[0], *y = py + at[1];
+        return at[2];
     } else if (cur >= BAG_AT_WORN) {
-        const int c = cur - BAG_AT_WORN;
-        *x = WORN_X + c % 2 * UI_CELL, *y = CELLS_Y + 10 + c / 2 * UI_CELL;
-    } else if (kind == AT_CHEST || kind == AT_OVEN) {
-        const int in_bag = cur < BAG_AT_GRID, c = cur - (in_bag ? BAG_AT_SLOTS : BAG_AT_CHEST);
-        *x = CHEST_X + 8 + c % 9 * UI_CELL;
-        *y = (in_bag ? CHEST_BAG_Y : CHEST_Y) + 18 + c / 9 * UI_CELL + (in_bag && c >= 27 ? 4 : 0);
+        *x = px + 7, *y = py + 7 + (cur - BAG_AT_WORN) * UI_CELL;
+    } else if (cur >= BAG_AT_CHEST) {
+        const int c = cur - BAG_AT_CHEST;
+        *x = px + 7 + c % 9 * UI_CELL, *y = py + 17 + c / 9 * UI_CELL;
     } else if (cur < BAG_AT_SLOTS) {
-        *x = BOOK_X + 8 + cur % BOOK_COLS * UI_CELL, *y = CELLS_Y + (cur / BOOK_COLS - row) * UI_CELL;
+        *x = BOOK_X + 7 + cur % BOOK_COLS * UI_CELL, *y = TOP_Y + 17 + (cur / BOOK_COLS - row) * UI_CELL;
     } else if (cur < BAG_AT_GRID) {
         const int c = cur - BAG_AT_SLOTS;
-        *x = MAIN_X + 8 + c % 9 * UI_CELL, *y = BAG_Y + c / 9 * UI_CELL + (c >= 27 ? 4 : 0);
+        *x = px + 7 + c % 9 * UI_CELL, *y = py + (kind == AT_CHEST ? 85 : 83) + c / 9 * UI_CELL + (c >= 27 ? 4 : 0);
     } else if (cur < BAG_AT_RESULT) {
         const int c = cur - BAG_AT_GRID;
-        const int off = kind == AT_BAG ? UI_CELL / 2 : 0;        /* (2 x 2: in the middle) */
-        *x = GRID_X + off + c % 3 * UI_CELL, *y = CELLS_Y + off + c / 3 * UI_CELL;
+        *x = px + (kind == AT_BENCH ? 29 : 97) + c % 3 * UI_CELL, *y = py + (kind == AT_BENCH ? 16 : 17) + c / 3 * UI_CELL;
+    } else if (kind == AT_BENCH) {
+        *x = px + 119, *y = py + 30;
+        return BIG_CELL;
     } else {
-        *x = RESULT_X, *y = RESULT_Y;
-        return RESULT_SIZE;
+        *x = px + 153, *y = py + 27;
     }
     return UI_CELL;
 }
@@ -167,21 +177,21 @@ static void send_across(Game *g, int from)
     if (g->chest >= 0) {
         slots_put(from < BAG_SLOTS ? g->chests.all[g->chest].s : g->inv, from < BAG_SLOTS ? CHEST_SLOTS : BAG_SLOTS, a);
         if (a->count)
-            game_note(g, from < BAG_SLOTS ? "THE CHEST IS FULL" : "YOUR BAG IS FULL");
+            game_note(g, from < BAG_SLOTS ? "The chest is full" : "Your bag is full");
         return;
     }
     if (from >= SLOT_WORN) {                      /* taken off, or out of the furnace */
         inv_put(g->inv, a);
         if (a->count)
-            game_note(g, "YOUR BAG IS FULL");
+            game_note(g, "Your bag is full");
         return;
     }
     if (g->oven >= 0) {
         const int to = takes(SLOT_OVEN + OVEN_IN, a->item) ? OVEN_IN : takes(SLOT_OVEN + OVEN_FUEL, a->item) ? OVEN_FUEL : -1;
         if (to < 0)
-            game_note(g, "IT NEITHER BURNS NOR BAKES");
+            game_note(g, "It neither burns nor bakes");
         else if (!put(a, slot_at(g, SLOT_OVEN + to), STACK_MAX))
-            game_note(g, "THAT SLOT IS TAKEN");
+            game_note(g, "That slot is taken");
         return;
     }
     if (from < BAG_SLOTS && item_worn(a->item)) { /* armour goes on */
@@ -210,7 +220,7 @@ static void note_made(Game *g, int n, int item)
     static char line[48];
     char num[12];
     int i = 0;
-    append(line, &i, "MADE ");
+    append(line, &i, "Made ");
     append(line, &i, fmt_int(num, n));
     append(line, &i, " ");
     append(line, &i, item_name(item));
@@ -223,7 +233,7 @@ static void make_from_book(Game *g, const Recipe *r, int all)
 {
     Slot *inv = g->inv;
     if (!g->bench && !recipe_small(r)) {
-        game_note(g, "MAKE THAT AT A WORKBENCH");
+        game_note(g, "Make that at a workbench");
         return;
     }
     grid_return(inv, g->grid);
@@ -236,7 +246,7 @@ static void make_from_book(Game *g, const Recipe *r, int all)
     if (n)
         note_made(g, n, r->item);
     else
-        game_note(g, inv_room(inv, r->item) < r->count ? "YOUR BAG IS FULL" : "NOT ENOUGH TO MAKE THAT");
+        game_note(g, inv_room(inv, r->item) < r->count ? "Your bag is full" : "Not enough to make that");
 }
 
 static void make_from_grid(Game *g, int all)
@@ -252,7 +262,7 @@ static void make_from_grid(Game *g, int all)
     if (n)
         note_made(g, n, RECIPES[q].item);
     else
-        game_note(g, "YOUR BAG IS FULL");
+        game_note(g, "Your bag is full");
 }
 
 static void survival_update(Game *g, const Input *in)
@@ -291,7 +301,7 @@ static void survival_update(Game *g, const Input *in)
         return;
     }
     if ((one || half || in->ok) && !takes(s, a->item)) {
-        game_note(g, s >= SLOT_OVEN ? "IT DOESN'T GO THERE" : "THAT IS NOT WORN THERE");
+        game_note(g, s >= SLOT_OVEN ? "It doesn't go there" : "That is not worn there");
     } else if (one || half) {
         put(a, b, one ? 1 : (a->count + 1) / 2);
     } else if (in->ok) {
@@ -308,7 +318,9 @@ static void survival_update(Game *g, const Input *in)
 static void creative_update(Game *g, const Input *in)
 {
     uint8_t list[256];
-    const int n = bag_creative_blocks(list);
+    if (in->block_delta)
+        g->all_tab = (g->all_tab + (in->block_delta > 0 ? 1 : ALL_TABS - 1)) % ALL_TABS, g->bag_cur = g->book_row = 0;
+    const int n = bag_creative_tab(g->all_tab, list);
     int c = g->bag_cur + in->nav_x + in->nav_y * ALL_COLS;
     if (c < 0 || c >= n)
         c = in->nav_y > 0 ? n - 1 : in->nav_y < 0 ? 0 : g->bag_cur;
@@ -355,13 +367,13 @@ static void runes_update(Game *g, const Input *in)
     int into, of;
     const int level = xp_level(g->xp, &into, &of), free = g->mode == MODE_CREATIVE;
     if (!r.enchant)
-        game_note(g, "HOLD A TOOL, A WEAPON OR ARMOUR");
+        game_note(g, "Hold a tool, a weapon or armour");
     else if (s->enchant)
-        game_note(g, "IT HAS A RUNE ALREADY");
+        game_note(g, "It has a rune already");
     else if (!free && level < r.from)
-        game_note(g, "YOU NEED MORE EXPERIENCE");
+        game_note(g, "You need more experience");
     else if (!free && inv_count(g->inv, I_CRYSTAL) < r.crystals)
-        game_note(g, "YOU NEED MORE CRYSTALS");
+        game_note(g, "You need more crystals");
     else {
         if (!free) {
             inv_take(g->inv, I_CRYSTAL, r.crystals);
@@ -370,7 +382,7 @@ static void runes_update(Game *g, const Input *in)
         s->enchant = r.enchant;
         g->rune_seed = g->rune_seed * 1664525u + 1013904223u;
         g->changes++;
-        game_note(g, "THE RUNE GLOWS");
+        game_note(g, "The rune glows");
     }
 }
 
@@ -397,11 +409,11 @@ static void trade_update(Game *g, const Input *in)
     uint8_t *often = &g->traded[g->trade - 1][g->bag_cur];
     const int free = g->mode == MODE_CREATIVE;
     if (*often >= TRADE_MOST)
-        game_note(g, "SOLD OUT. COME BACK IN A WHILE");
+        game_note(g, "Sold out. Come back in a while");
     else if (!free && inv_count(g->inv, t->want) < t->wants)
-        game_note(g, "YOU HAVE TOO FEW FOR THAT");
+        game_note(g, "You have too few for that");
     else if (!free && inv_room(g->inv, t->give) < t->gives)
-        game_note(g, "YOUR BAG IS FULL");
+        game_note(g, "Your bag is full");
     else {
         if (!free) {
             inv_take(g->inv, t->want, t->wants);
@@ -410,7 +422,7 @@ static void trade_update(Game *g, const Input *in)
             ++*often;
         }
         g->changes++;
-        game_note(g, "A FAIR TRADE!");
+        game_note(g, "A fair trade!");
     }
 }
 
@@ -465,7 +477,7 @@ uint32_t bag_key(const Game *g)
         MIX(g->inv[i].item), MIX(g->inv[i].count), MIX(g->inv[i].wear | g->inv[i].enchant << 16);
     for (int i = 0; i < WORN_SLOTS; i++)
         MIX(g->worn[i].item), MIX(g->worn[i].wear | g->worn[i].enchant << 16);
-    MIX(g->book_row), MIX(g->oven), MIX(g->runes), MIX(g->bench), MIX(g->trade);
+    MIX(g->book_row), MIX(g->all_tab), MIX(g->oven), MIX(g->runes), MIX(g->bench), MIX(g->trade);
     for (int i = 0; i < TRADES && g->trade; i++)
         MIX(g->traded[g->trade - 1][i]);
     if (g->runes)
@@ -496,6 +508,15 @@ static void slot_things(uint16_t *fb, const Slot *s, int x, int y)
     game_draw_wear(fb, s, x, y);
 }
 
+#define PICKED RGB(206, 210, 236)        /* a slot under the cursor */
+
+/* ... in a box of any size */
+static void box_things(uint16_t *fb, const Slot *s, int x, int y, int size, int picked)
+{
+    ui_slot(fb, x, y, size, picked ? PICKED : UI_SLOT);
+    slot_things(fb, s, x + (size - UI_CELL) / 2, y + (size - UI_CELL) / 2);
+}
+
 /* what to show for an ingredient: any log is the kind you have, or the plain one */
 static int shown_as(const Slot *inv, int want)
 {
@@ -518,92 +539,215 @@ static const char *what_for(const Slot *a)
     static char line[48];
     char num[12];
     int level = 0, i = 0;
-    static const char *const use[6] = {"", "QUICKER AT ROCK AND ORE", "QUICKER AT WOOD", "QUICKER AT EARTH AND SAND",
-                                       "AGAINST MONSTERS", "TURNS EARTH INTO SOIL FOR SEEDS"};
+    static const char *const use[6] = {"", "Quicker at rock and ore", "Quicker at wood", "Quicker at earth and sand",
+                                       "Against monsters", "Turns earth into soil for seeds"};
     const int tool = item_tool(a->item, &level), points = item_food(a->item) ? item_food(a->item) : item_armour(a->item);
     line[0] = 0;
     if (tool)
         append(line, &i, use[tool]);
     else if (points)
-        append(line, &i, item_food(a->item) ? "FOOD: " : "ARMOUR: "), append(line, &i, fmt_int(num, points)), append(line, &i, " OF 20");
+        append(line, &i, "+"), append(line, &i, fmt_int(num, points)), append(line, &i, item_food(a->item) ? " Food" : " Armour");
     else if (item_smelted(a->item))
-        append(line, &i, "A FURNACE MAKES IT "), append(line, &i, item_name(item_smelted(a->item)));
+        append(line, &i, "A furnace makes it "), append(line, &i, item_name(item_smelted(a->item)));
     else if (item_burns(a->item))
-        append(line, &i, "BURNS IN A FURNACE");
+        append(line, &i, "Burns in a furnace");
     else if (a->item == I_HORN)
-        append(line, &i, "IT CALLS NOBODY ANY MORE");
+        append(line, &i, "It calls nobody any more");
     else if (a->item == I_BOW)
-        append(line, &i, "HOLD ENTER, LET GO TO SHOOT");
+        append(line, &i, "Hold Enter, let go to shoot");
     else if (a->item == I_SHEARS)
-        append(line, &i, "FOR SHEEP");
-    if (item_life(a->item)) {
-        append(line, &i, "   ");
-        append(line, &i, fmt_int(num, item_life(a->item) - a->wear)), append(line, &i, " LEFT");
-    }
+        append(line, &i, "For sheep");
     return line;
 }
 
-/* the box under the recipes and the bag: what the cursor is on, and what the keys do */
-static void info(const Game *g, uint16_t *fb, const Slot *all, const Recipe *r, int can)
+/* The box that tells about a thing, beside the slot (x, y, size) it lies in; empty: `if_empty`
+ * (0: no box at all). */
+static void tell(uint16_t *fb, const Slot *a, int x, int y, int size, const char *if_empty)
+{
+    char lasts[40], num[12];
+    const char *line[4];
+    uint16_t colour[4];
+    int n = 0;
+    if (a->count) {
+        line[n] = item_name(a->item), colour[n++] = a->enchant ? RGB(85, 255, 255) : UI_WHITE;
+        if (a->enchant)
+            line[n] = enchant_name(a->enchant), colour[n++] = UI_GREY;
+        const char *const what = what_for(a);
+        if (*what)
+            line[n] = what, colour[n++] = UI_BLUE;
+        if (item_life(a->item)) {
+            int i = 0;
+            lasts[0] = 0;
+            append(lasts, &i, "Durability: "), append(lasts, &i, fmt_int(num, item_life(a->item) - a->wear));
+            append(lasts, &i, " / "), append(lasts, &i, fmt_int(num, item_life(a->item)));
+            line[n] = lasts, colour[n++] = UI_WHITE;
+        }
+    } else if (if_empty) {
+        line[n] = if_empty, colour[n++] = UI_GREY;
+    }
+    if (!n)
+        return;
+    int w = 0;
+    for (int k = 0; k < n; k++)
+        w = draw_text_width(line[k], 1) > w ? draw_text_width(line[k], 1) : w;
+    w += 10;
+    const int h = 10 * n + (n > 1 ? 10 : 8);
+    int tx = x + size + 5, ty = y - 6;
+    if (tx + w > SCREEN_W - 2)
+        tx = x - 5 - w;
+    if (tx < 2)                                  /* no room on either side: over it */
+        tx = clampi(x + size / 2 - w / 2, 2, SCREEN_W - 2 - w), ty = y - 5 - h;
+    ty = clampi(ty, 2, KEYS_Y - 4 - h);
+    ui_tip(fb, tx, ty, w, h);
+    for (int k = 0; k < n; k++)
+        ui_text(fb, line[k], tx + 5, ty + 5 + 10 * k + (k ? 2 : 0), colour[k]);
+}
+
+/* the line at the foot: what just happened, or what the keys do */
+static void foot(const Game *g, uint16_t *fb, const char *keys)
+{
+    const int news = g->note_ms > 0 && g->note;
+    ui_centred(fb, news ? g->note : keys, SCREEN_W / 2, KEYS_Y, news ? RGB(255, 236, 190) : UI_GREY);
+}
+
+#define KEYS_HELD "Enter: put all    +: one    %: half"
+
+/* what a recipe makes and takes, under the panels */
+static void about(const Game *g, uint16_t *fb, const Slot *all, const Recipe *r, int can)
 {
     char line[48], num[12];
     int i = 0;
-    ui_panel(fb, BOOK_X, INFO_Y, SCREEN_W - 2 * BOOK_X, INFO_H);
-    const int x0 = BOOK_X + 8, y0 = INFO_Y + 7, s = cursor_slot(g->bag_cur);
+    const int x0 = BOOK_X + 7, y0 = ABOUT_Y + 6;
+    ui_tip(fb, BOOK_X, ABOUT_Y, SCREEN_W - 2 * BOOK_X, 38);
     line[0] = 0;
-    if (r) {
-        if (r->count > 1)
-            append(line, &i, fmt_int(num, r->count)), append(line, &i, " ");
-        append(line, &i, item_name(r->item));
-        ui_text(fb, line, x0, y0, UI_HINT);
-        static const char *const state[3] = {"NOT ENOUGH YET", "MAKES THE PARTS FIRST", "READY"};
-        static const uint16_t colour[3] = {UI_BAD, UI_HINT, RGB(170, 240, 170)};
-        const char *const how = !g->bench && !recipe_small(r) ? "NEEDS A WORKBENCH" : state[can];
-        ui_text(fb, how, SCREEN_W - x0 - draw_text_width(how, 1), y0, colour[can]);
-        int wide = 0;                             /* (three long names: only their numbers) */
-        for (int k = 0; k < NEEDS; k++)
-            wide += r->need[k] ? 29 + draw_text_width("00/0 ", 1) + draw_text_width(group_name(r->need[k]), 1) : 0;
-        for (int k = 0, x = x0; k < NEEDS; k++) {     /* each ingredient: have / need */
-            if (!r->need[k])
-                continue;
-            const int have = inv_count(all, r->need[k]);
-            draw_item(fb, shown_as(all, r->need[k]), x, y0 + 11);
-            i = 0;
-            append(line, &i, fmt_int(num, have));
-            append(line, &i, "/");
-            append(line, &i, fmt_int(num, r->need_n[k]));
-            if (wide < SCREEN_W - 2 * x0 + 10)
-                append(line, &i, " "), append(line, &i, group_name(r->need[k]));
-            ui_text(fb, line, x + 19, y0 + 16, have >= r->need_n[k] ? UI_WHITE : UI_BAD);
-            x += 19 + draw_text_width(line, 1) + 10;
-        }
-    } else if (s >= 0) {
-        const Slot *a = s < BAG_SLOTS ? &g->inv[s] : s < SLOT_CHEST ? &g->grid[s - BAG_SLOTS] : &g->worn[s - SLOT_WORN];
-        static const char *const place[WORN_SLOTS] = {"HELMET", "COAT", "LEGGINGS", "BOOTS"};
-        append(line, &i, a->count ? item_name(a->item) : s >= SLOT_WORN ? place[s - SLOT_WORN] : s >= BAG_SLOTS ? "CRAFTING GRID" : "EMPTY");
-        if (a->count && a->enchant)
-            append(line, &i, ", "), append(line, &i, enchant_name(a->enchant));
-        ui_text(fb, line, x0, y0, UI_HINT);
-        ui_text(fb, a->count ? what_for(a) : s >= SLOT_WORN ? "ARMOUR GOES HERE" : s >= BAG_SLOTS ? "LAY THINGS OUT TO MAKE SOMETHING" : "",
-                x0, y0 + 16, UI_WHITE);
-    } else {
-        ui_text(fb, "WHAT THE GRID MAKES", x0, y0, UI_HINT);
-        ui_text(fb, "NOTHING IS LAID OUT YET", x0, y0 + 16, UI_WHITE);
+    if (r->count > 1)
+        append(line, &i, fmt_int(num, r->count)), append(line, &i, " ");
+    append(line, &i, item_name(r->item));
+    ui_text(fb, line, x0, y0, UI_WHITE);
+    static const char *const state[3] = {"Not enough yet", "Makes the parts first", "Ready"};
+    static const uint16_t colour[3] = {UI_BAD, UI_HALF, UI_GOOD};
+    const int bench = !g->bench && !recipe_small(r);
+    const char *const how = bench ? "Needs a workbench" : state[can];
+    ui_text(fb, how, SCREEN_W - x0 - draw_text_width(how, 1), y0, colour[bench ? CAN_NOT : can]);
+    int wide = 0;                             /* (three long names: only their numbers) */
+    for (int k = 0; k < NEEDS; k++)
+        wide += r->need[k] ? 29 + draw_text_width("00/0 ", 1) + draw_text_width(group_name(r->need[k]), 1) : 0;
+    for (int k = 0, x = x0; k < NEEDS; k++) {     /* each ingredient: have / need */
+        if (!r->need[k])
+            continue;
+        const int have = inv_count(all, r->need[k]);
+        draw_item(fb, shown_as(all, r->need[k]), x, y0 + 11);
+        i = 0;
+        append(line, &i, fmt_int(num, have));
+        append(line, &i, "/");
+        append(line, &i, fmt_int(num, r->need_n[k]));
+        if (wide < SCREEN_W - 2 * x0 + 10)
+            append(line, &i, " "), append(line, &i, group_name(r->need[k]));
+        ui_text(fb, line, x + 19, y0 + 16, have >= r->need_n[k] ? UI_GREY : UI_BAD);
+        x += 19 + draw_text_width(line, 1) + 10;
     }
-    if (g->note_ms > 0 && g->note)
-        ui_text(fb, g->note, x0, y0 + 36, UI_WHITE);
-    else
-        ui_text(fb, s < 0 ? "ENTER: MAKE   *: MAKE MANY   TAB: CLOSE"
-                    : g->bag_held >= 0 ? "ENTER: PUT ALL   +: ONE   %: HALF"
-                                       : "ENTER: PICK UP   *: SEND ACROSS   TAB: CLOSE", x0, y0 + 36, UI_GREY);
 }
 
-/* an arrow, 20 long, its first `on` pixels alight */
+/* an arrow 22 long round row y, its first `on` columns alight */
 static void arrow(uint16_t *fb, int x, int y, int on)
 {
-    for (int k = 0; k < 20; k++) {
-        const int half = k < 12 ? 2 : 20 - k;
-        draw_fill(fb, x + k, y - half, 1, 2 * half, k < on ? UI_HINT : UI_DARK);
+    for (int k = 0; k < 22; k++) {
+        const int half = k < 14 ? 2 : 22 - k;
+        draw_fill(fb, x + k, y - half, 1, 2 * half, k < on ? UI_WHITE : UI_SLOT);
+    }
+}
+
+/* You from the front, two pixels a dot, with what you wear and hold, in a dark window 51 x 72. */
+static void figure(const Game *g, uint16_t *fb, int x, int y)
+{
+    static const uint8_t SHIRT[3] = {38, 132, 138}, SLEEVE[3] = {32, 116, 124}, BELT[3] = {116, 80, 48}, TROUSERS[3] = {74, 70, 118},
+                         BOOT[3] = {86, 62, 46}, TONE[3] = {206, 152, 116};
+    static const uint8_t METAL[4][3] = {{152, 92, 52}, {214, 122, 78}, {216, 216, 222}, {74, 208, 192}};
+    ui_well(fb, x, y, 51, 72, 0);
+    const uint8_t *on[WORN_SLOTS];
+    for (int k = 0; k < WORN_SLOTS; k++)
+        on[k] = g->worn[k].count ? METAL[(g->worn[k].item - I_ARMOUR) / 4 & 3] : 0;
+    for (int r = 0; r < 32; r++)
+        for (int c = 0; c < 16; c++) {
+            const int middle = c >= 4 && c < 12, limb = !middle || r >= 20;
+            if (!middle && (r < 8 || r >= 20))
+                continue;
+            const uint8_t *of = TONE;
+            int light = 16 - SKIN[SK_CLOTH].px[(r & 15) * 16 + c];           /* its weave */
+            if (r < 8) {                                                     /* the head */
+                const int v = SKIN[SK_YOU_FACE].px[r * 16 + c - 4];
+                of = v >= 3 ? SKIN[SK_YOU_FACE].own[v - 3] : TONE, light = 16 - (v < 3 ? 2 * v : 0);
+                if (on[0] && (r < 3 || (r < 6 && (c == 4 || c == 11))))
+                    of = on[0], light = r == 0 ? 18 : r == 2 ? 12 : 15;
+            } else if (r < 20 && middle) {                                   /* the body */
+                const int v = SKIN[SK_YOU_FRONT].px[(r - 8) * 16 + c - 4];
+                of = r >= 18 ? BELT : v >= 3 ? SKIN[SK_YOU_FRONT].own[v - 3] : SHIRT;
+                if (on[1] && r < 18)
+                    of = on[1], light = r == 8 ? 18 : c == 7 || c == 8 ? 13 : r == 13 ? 12 : 15;
+                else if (on[2] && r >= 18)
+                    of = on[2], light = 14;
+            } else if (r < 20) {                                             /* the arms */
+                of = r < 11 ? SLEEVE : TONE;
+                if (on[1] && r < 13)
+                    of = on[1], light = r == 8 ? 18 : r == 12 ? 11 : 14;
+            } else {                                                         /* the legs */
+                of = r >= 29 ? BOOT : TROUSERS;
+                if (on[3] && r >= 27)
+                    of = on[3], light = r == 27 ? 17 : 14;
+                else if (on[2] && r < 27)
+                    of = on[2], light = r == 23 ? 12 : 15;
+            }
+            if (limb && (c == 3 || c == 7 || c == 15))                       /* one limb from the next */
+                light -= 3;
+            const int red = of[0] * light >> 4, green = of[1] * light >> 4, blue = of[2] * light >> 4;
+            draw_fill(fb, x + 10 + 2 * c, y + 4 + 2 * r, 2, 2, RGB(red > 255 ? 255 : red, green > 255 ? 255 : green, blue > 255 ? 255 : blue));
+        }
+    if (g->inv[g->slot].count)
+        draw_item(fb, g->inv[g->slot].item, x + 3, y + 36);
+}
+
+/* the bag's own slots, and which of them the hotbar has picked */
+static void bag_rows(const Game *g, uint16_t *fb, int px, int py, int picked)
+{
+    for (int c = 0; c < BAG_SLOTS; c++) {
+        const int x = px + 7 + c % 9 * UI_CELL, y = py + 83 + c / 9 * UI_CELL + (c >= 27 ? 4 : 0);
+        box_things(fb, &g->inv[cell_slot(c)], x, y, UI_CELL, 0);
+        if (picked && cell_slot(c) == g->slot)
+            ui_cursor(fb, x, y, UI_CELL, UI_WHITE);
+    }
+}
+
+/* every box of the screen with what lies in it, the cursor, and the stack in hand */
+static void boxes(Game *g, uint16_t *fb, const char *if_empty)
+{
+    int x, y;
+    const int kind = kind_of(g);
+    for (int c = BAG_AT_SLOTS; c < BAG_AT_END; c++) {
+        if (!is_box(kind, c) || c == BAG_AT_RESULT)
+            continue;
+        const int size = box_at(kind, 0, c, &x, &y);
+        const Slot *const s = slot_at(g, cursor_slot(c));
+        if (!s->count && c >= BAG_AT_WORN && c < BAG_AT_OVEN) {           /* what goes there, faint */
+            const uint16_t under = c == g->bag_cur ? PICKED : UI_SLOT;
+            ui_slot(fb, x, y, size, under);
+            draw_item(fb, I_ARMOUR + 8 + c - BAG_AT_WORN, x + 1, y + 1);
+            for (int k = 0; k < 256; k++) {
+                uint16_t *const p = &fb[(y + 1 + k / 16) * SCREEN_W + x + 1 + k % 16];
+                *p = *p == under ? *p : RGB(110, 110, 110);
+            }
+        } else {
+            box_things(fb, s, x, y, size, c == g->bag_cur);
+        }
+        if (g->bag_held >= 0 && cursor_slot(c) == g->bag_held)            /* where the stack picked up came from */
+            ui_cursor(fb, x, y, size, UI_HALF);
+    }
+    const int size = box_at(kind, g->book_row, g->bag_cur, &x, &y), s = cursor_slot(g->bag_cur);
+    ui_cursor(fb, x, y, size, UI_WHITE);
+    if (g->bag_held >= 0) {
+        if (s != g->bag_held)
+            slot_things(fb, slot_at(g, g->bag_held), x + 8, y - 8);
+    } else if (s >= 0) {
+        tell(fb, slot_at(g, s), x, y, size, if_empty);
     }
 }
 
@@ -619,31 +763,40 @@ static void survival_draw(Game *g, uint16_t *fb)
         lying[i] = g->grid[i], in_grid += g->grid[i].count > 0;
     grid_return(all, lying);
 
-    ui_panel(fb, BOOK_X, TOP_Y, 8 * 2 + BOOK_COLS * UI_CELL, PANEL_H);
-    ui_text(fb, "RECIPES", BOOK_X + 8, TOP_Y + 8, UI_HINT);
+    ui_panel(fb, BOOK_X, TOP_Y, BOOK_W, PANEL_H);
+    ui_ink(fb, "Recipes", BOOK_X + 8, TOP_Y + 6);
     int can[RECIPES_MAX], ready = 0;
     for (int q = 0; q < RECIPE_COUNT; q++) {
         can[q] = recipe_can(all, &RECIPES[q], g->bench);
         ready += can[q] != CAN_NOT;
         if (q / BOOK_COLS < g->book_row || q / BOOK_COLS >= g->book_row + BOOK_ROWS)
             continue;
-        static const uint16_t inside[3] = {UI_SLOT, RGB(126, 110, 62), RGB(66, 122, 84)};
+        static const uint16_t inside[3] = {RGB(160, 108, 108), RGB(184, 168, 104), RGB(174, 174, 174)};      /* red: not yet */
         box_at(kind_of(g), g->book_row, q, &x, &y);
-        ui_slot(fb, x, y, UI_CELL, inside[can[q]]);
+        ui_slot(fb, x, y, UI_CELL, q == g->bag_cur ? PICKED : inside[can[q]]);
         draw_item(fb, RECIPES[q].item, x + 1, y + 1);
-        if (can[q] == CAN_NOT)
-            draw_dim(fb, x + 1, y + 1, UI_CELL - 2, UI_CELL - 2);
     }
     /* how far down the book this is */
     const int rows = (RECIPE_COUNT + BOOK_COLS - 1) / BOOK_COLS, bar = BOOK_ROWS * UI_CELL;
-    draw_fill(fb, BOOK_X + 9 + BOOK_COLS * UI_CELL, CELLS_Y, 4, bar, UI_SLOT);
-    draw_fill(fb, BOOK_X + 9 + BOOK_COLS * UI_CELL, CELLS_Y + bar * g->book_row / rows, 4, bar * BOOK_ROWS / rows, UI_HINT);
-    char num[12];                       /* how many can be made */
+    draw_fill(fb, BOOK_X + 8 + BOOK_COLS * UI_CELL, TOP_Y + 17, 4, bar, UI_SLOT);
+    draw_fill(fb, BOOK_X + 8 + BOOK_COLS * UI_CELL, TOP_Y + 17 + bar * g->book_row / rows, 4, bar * BOOK_ROWS / rows, UI_INK);
+    char num[24];                       /* how many can be made */
     fmt_int(num, ready);
-    ui_text(fb, num, BOOK_X + 8 + BOOK_COLS * UI_CELL - draw_text_width(num, 1), TOP_Y + 8, ready ? UI_WHITE : UI_GREY);
+    int end = 0;
+    while (num[end])
+        end++;
+    append(num, &end, " ready");
+    ui_ink(fb, num, BOOK_X + 7 + BOOK_COLS * UI_CELL - draw_text_width(num, 1), TOP_Y + 6);
 
-    ui_panel(fb, MAIN_X, TOP_Y, SCREEN_W - 12 - MAIN_X, PANEL_H);
-    ui_text(fb, g->bench ? "WORKBENCH" : "CRAFTING", MAIN_X + 8, TOP_Y + 8, UI_HINT);
+    ui_panel(fb, MAIN_X, TOP_Y, PANEL_W, PANEL_H);
+    ui_ink(fb, "Crafting", MAIN_X + (g->bench ? 28 : 97), TOP_Y + 6);
+    if (g->bench)
+        ui_ink(fb, "Inventory", MAIN_X + 8, TOP_Y + 73);
+    else
+        figure(g, fb, MAIN_X + 25, TOP_Y + 7);
+    arrow(fb, MAIN_X + (g->bench ? 90 : 134) - (g->bench ? 0 : 1), TOP_Y + (g->bench ? 43 : 36), 0);
+    boxes(g, fb, 0);
+
     /* with nothing in the grid, the recipe picked shows how it lies there */
     const int match = grid_match(g->grid);
     const Recipe *const picked = g->bag_cur < RECIPE_COUNT ? &RECIPES[g->bag_cur] : 0;
@@ -660,217 +813,217 @@ static void survival_draw(Game *g, uint16_t *fb)
             for (int k = 0; k < GRID_CELLS; k++)
                 want[k] = k % 3 < 2 ? want[k + 1] : 0;
     }
-    for (int k = 0; k < GRID_CELLS; k++) {
-        if (!is_box(kind_of(g), BAG_AT_GRID + k))
-            continue;
-        box_at(kind_of(g), g->book_row, BAG_AT_GRID + k, &x, &y);
-        ui_slot(fb, x, y, UI_CELL, UI_SLOT);
-        slot_things(fb, &g->grid[k], x, y);
-        if (want[k]) {
+    for (int k = 0; k < GRID_CELLS; k++)
+        if (want[k] && is_box(kind_of(g), BAG_AT_GRID + k)) {
+            box_at(kind_of(g), g->book_row, BAG_AT_GRID + k, &x, &y);
+            ui_slot(fb, x, y, UI_CELL, can[g->bag_cur] == CAN_NOT ? RGB(150, 92, 92) : UI_SLOT);
             draw_item(fb, shown_as(all, want[k]), x + 1, y + 1);
-            if (can[g->bag_cur] == CAN_NOT)
-                draw_dim(fb, x + 1, y + 1, UI_CELL - 2, UI_CELL - 2);
         }
+    /* what comes out */
+    const int size = box_at(kind_of(g), 0, BAG_AT_RESULT, &x, &y);
+    ui_slot(fb, x, y, size, match < 0 && pattern && can[g->bag_cur] == CAN_NOT ? RGB(150, 92, 92) : UI_SLOT);
+    const Recipe *const out = match >= 0 ? &RECIPES[match] : pattern ? picked : 0;
+    if (out) {
+        const Slot made = {.item = out->item, .count = out->count};
+        slot_things(fb, &made, x + (size - UI_CELL) / 2, y + (size - UI_CELL) / 2);
     }
-    /* an arrow to what it makes */
-    arrow(fb, GRID_X + 3 * UI_CELL + 4, RESULT_Y + RESULT_SIZE / 2, 0);
-    for (int k = 0; k < WORN_SLOTS && !g->bench; k++) {        /* what you wear; empty: what goes there */
-        box_at(kind_of(g), 0, BAG_AT_WORN + k, &x, &y);
-        ui_slot(fb, x, y, UI_CELL, UI_SLOT);
-        if (g->worn[k].count)
-            slot_things(fb, &g->worn[k], x, y);
-        else
-            draw_item(fb, I_ARMOUR + 8 + k, x + 1, y + 1), draw_dim(fb, x + 1, y + 1, UI_CELL - 2, UI_CELL - 2),
-            draw_dim(fb, x + 1, y + 1, UI_CELL - 2, UI_CELL - 2);
-    }
-    if (!g->bench)
-        ui_text(fb, "WORN", WORN_X, CELLS_Y - 2, UI_HINT);
-    ui_slot(fb, RESULT_X, RESULT_Y, RESULT_SIZE, match >= 0 ? RGB(66, 122, 84) : UI_SLOT);
-    if (match >= 0 || pattern) {
-        const Recipe *const r = match >= 0 ? &RECIPES[match] : picked;
-        const Slot made = {.item = r->item, .count = r->count};
-        slot_things(fb, &made, RESULT_X + 5, RESULT_Y + 5);
-        if (match < 0 && can[g->bag_cur] == CAN_NOT)
-            draw_dim(fb, RESULT_X + 1, RESULT_Y + 1, RESULT_SIZE - 2, RESULT_SIZE - 2);
-    }
-
-    for (int c = 0; c < BAG_SLOTS; c++) {
-        box_at(kind_of(g), g->book_row, BAG_AT_SLOTS + c, &x, &y);
-        ui_slot(fb, x, y, UI_CELL, UI_SLOT);
-        slot_things(fb, &g->inv[cell_slot(c)], x, y);
-    }
-    ui_text(fb, "BAG", MAIN_X + 8, BAG_Y - 11, UI_HINT);
-
-    const Recipe *const about = picked ? picked : g->bag_cur == BAG_AT_RESULT && match >= 0 ? &RECIPES[match] : 0;
-    info(g, fb, all, about, picked ? can[g->bag_cur] : CAN_NOW);
-
-    if (g->bag_held >= 0)                 /* where the stack picked up came from */
-        for (int c = BAG_AT_SLOTS; c < BAG_AT_OVEN; c++)
-            if (cursor_slot(c) == g->bag_held && is_box(kind_of(g), c))
-                box_at(kind_of(g), g->book_row, c, &x, &y), ui_cursor(fb, x, y, UI_CELL, UI_HINT);
-    const int size = box_at(kind_of(g), g->book_row, g->bag_cur, &x, &y);
-    ui_cursor(fb, x, y, size, UI_WHITE);
-    if (g->bag_held >= 0 && cursor_slot(g->bag_cur) != g->bag_held)   /* ... and in hand */
-        draw_item(fb, slot_at(g, g->bag_held)->item, x + 9, y - 7);
+    if (g->bag_cur == BAG_AT_RESULT)
+        ui_cursor(fb, x, y, size, UI_WHITE);
+    if (g->bag_held < 0 && (picked || (g->bag_cur == BAG_AT_RESULT && match >= 0)))
+        about(g, fb, all, picked ? picked : &RECIPES[match], picked ? can[g->bag_cur] : CAN_NOW);
+    foot(g, fb, cursor_slot(g->bag_cur) < 0 ? "Enter: make    *: make many    Tab: close"
+                : g->bag_held >= 0 ? KEYS_HELD : "Enter: pick up    *: send across    Tab: close");
 }
 
 static void chest_draw(Game *g, uint16_t *fb)
 {
-    int x, y;
-    ui_panel(fb, CHEST_X, CHEST_Y, CHEST_W, CHEST_H);
-    ui_text(fb, g->oven >= 0 ? "FURNACE" : "CHEST", CHEST_X + 8, CHEST_Y + 7, UI_HINT);
-    if (g->oven >= 0) {
+    const int oven = g->oven >= 0;
+    ui_panel(fb, ALONE_X, ALONE_Y, PANEL_W, PANEL_H + (oven ? 0 : 2));
+    if (oven) {
         const Furnace *f = &g->furnaces.all[g->oven];
-        arrow(fb, CHEST_X + 80, CHEST_Y + 46, f->cook_ms * 20 / COOK_MS);
+        ui_ink(fb, "Furnace", (SCREEN_W - draw_text_width("Furnace", 1)) / 2, ALONE_Y + 6);
+        arrow(fb, ALONE_X + 80, ALONE_Y + 43, f->cook_ms * 22 / COOK_MS);
         /* the fire, burning down */
         const int high = f->burn_of ? f->burn_ms * 14 / f->burn_of : 0;
         for (int py = 0; py < 14; py++)
             for (int px = 0; px < 14; px++) {
                 const uint16_t c = SPRITE_PIXELS[SPR_FLAME][(1 + py * 9 / 14) * 16 + 3 + px * 9 / 14];
                 if (c != SPRITE_KEY)
-                    fb[(CHEST_Y + 39 + py) * SCREEN_W + CHEST_X + 50 + px] = f->burn_ms > 0 && 14 - py <= high + 1 ? c : UI_DARK;
+                    fb[(ALONE_Y + 36 + py) * SCREEN_W + ALONE_X + 57 + px] = f->burn_ms > 0 && 14 - py <= high + 1 ? c : UI_SLOT;
             }
+    } else {
+        ui_ink(fb, "Chest", ALONE_X + 8, ALONE_Y + 6);
     }
-    ui_panel(fb, CHEST_X, CHEST_BAG_Y, CHEST_W, 98);
-    ui_text(fb, "YOUR BAG", CHEST_X + 8, CHEST_BAG_Y + 7, UI_HINT);
-    for (int c = BAG_AT_SLOTS; c < BAG_AT_END; c++) {
-        if (!is_box(kind_of(g), c))
-            continue;
-        box_at(kind_of(g), 0, c, &x, &y);
-        ui_slot(fb, x, y, UI_CELL, UI_SLOT);
-        slot_things(fb, slot_at(g, cursor_slot(c)), x, y);
-        if (g->bag_held >= 0 && cursor_slot(c) == g->bag_held)
-            ui_cursor(fb, x, y, UI_CELL, UI_HINT);
-    }
-    ui_panel(fb, BOOK_X, INFO_Y + 2, SCREEN_W - 2 * BOOK_X, INFO_H - 2);
+    ui_ink(fb, "Inventory", ALONE_X + 8, ALONE_Y + (oven ? 73 : 75));
     const int s = cursor_slot(g->bag_cur);
-    const Slot *on = slot_at(g, s);
-    char line[48], num[12];
-    int i = 0;
-    line[0] = 0;
-    if (on->count > 1)
-        append(line, &i, fmt_int(num, on->count)), append(line, &i, " ");
-    append(line, &i, on->count ? item_name(on->item) : s == SLOT_OVEN + OVEN_FUEL ? "WHAT BURNS GOES HERE"
-                     : s == SLOT_OVEN + OVEN_IN ? "WHAT IS TO BE BAKED GOES HERE" : "EMPTY");
-    if (on->count && on->enchant)
-        append(line, &i, ", "), append(line, &i, enchant_name(on->enchant));
-    ui_text(fb, line, BOOK_X + 8, INFO_Y + 9, UI_HINT);
-    if (g->note_ms > 0 && g->note)
-        ui_text(fb, g->note, BOOK_X + 8, INFO_Y + 24, UI_WHITE);
-    else if (g->bag_held < 0 && on->count)
-        ui_text(fb, s < BAG_SLOTS ? g->oven < 0 ? "*: PUT THE STACK IN THE CHEST" : takes(SLOT_OVEN, on->item) ? "*: PUT IT IN TO BE MADE INTO SOMETHING"
-                    : takes(SLOT_OVEN + OVEN_FUEL, on->item) ? "*: PUT IT IN TO BURN" : what_for(on) : "*: TAKE THE STACK", BOOK_X + 8, INFO_Y + 24, UI_WHITE);
-    ui_text(fb, g->bag_held >= 0 ? "ENTER: PUT ALL   +: ONE   %: HALF" : "ENTER: PICK UP   ESC: CLOSE",
-            BOOK_X + 8, INFO_Y + 40, UI_GREY);
-    box_at(kind_of(g), 0, g->bag_cur, &x, &y);
-    ui_cursor(fb, x, y, UI_CELL, UI_WHITE);
-    if (g->bag_held >= 0 && s != g->bag_held)     /* in hand */
-        draw_item(fb, slot_at(g, g->bag_held)->item, x + 9, y - 7);
+    const Slot *const on = slot_at(g, s);
+    boxes(g, fb, s == SLOT_OVEN + OVEN_FUEL ? "Fuel" : s == SLOT_OVEN + OVEN_IN ? "What is to be baked" : 0);
+    const int in = oven && on->count && s < BAG_SLOTS;
+    foot(g, fb, g->bag_held >= 0 ? KEYS_HELD : !on->count ? "Enter: pick up    Esc: close"
+                : in && takes(SLOT_OVEN + OVEN_IN, on->item) ? "Enter: pick up    *: put it in to bake    Esc: close"
+                : in && takes(SLOT_OVEN + OVEN_FUEL, on->item) ? "Enter: pick up    *: put it in to burn    Esc: close"
+                : in ? "Enter: pick up    Esc: close" : s < BAG_SLOTS ? "Enter: pick up    *: into the chest    Esc: close" : "Enter: pick up    *: into your bag    Esc: close");
 }
 
 static void creative_draw(Game *g, uint16_t *fb)
 {
+    static const char *const TITLE[ALL_TABS] = {"Everything", "Blocks", "Tools and Armour", "Food", "Materials"};
+    static const uint8_t SIGN[ALL_TABS] = {B_CHEST, B_BRICKS, I_IRON_PICK, I_APPLE, I_IRON};
     uint8_t list[256];
-    const int n = bag_creative_blocks(list), rows = ALL_ROWS, all_rows = (n + ALL_COLS - 1) / ALL_COLS;
-    const int bar_x = (SCREEN_W - HOTBAR_SLOTS * UI_CELL) / 2, bar_y = ALL_Y + rows * UI_CELL + 18;
-    ui_panel(fb, ALL_X - 8, ALL_Y - 20, ALL_COLS * UI_CELL + 16, rows * UI_CELL + 68);
-    ui_text(fb, "BLOCKS AND THINGS", ALL_X, ALL_Y - 12, UI_HINT);
-    draw_fill(fb, ALL_X + ALL_COLS * UI_CELL + 1, ALL_Y, 4, rows * UI_CELL, UI_SLOT);
-    draw_fill(fb, ALL_X + ALL_COLS * UI_CELL + 1, ALL_Y + rows * UI_CELL * g->book_row / all_rows, 4,
-              rows * UI_CELL * rows / all_rows, UI_HINT);
-    for (int k = 0; k < rows * ALL_COLS; k++) {
+    const int n = bag_creative_tab(g->all_tab, list), all_rows = (n + ALL_COLS - 1) / ALL_COLS;
+    const int wide = 195, high = ALL_ROWS * UI_CELL + 47, bar_y = ALL_Y + ALL_ROWS * UI_CELL + 4;
+    const int cur = g->bag_cur < n ? g->bag_cur : 0;
+    /* the tabs, the open one joined to the panel */
+    for (int pass = 0; pass < 2; pass++) {
+        for (int k = 0; k < ALL_TABS; k++) {
+            const int x = ALL_PX + k * 30, open = k == g->all_tab;
+            if (open != pass)
+                continue;
+            ui_panel(fb, x, ALL_PY - 26 + (open ? 0 : 2), 28, 34);
+            if (!open)
+                draw_fill(fb, x + 3, ALL_PY - 21, 22, 28, RGB(150, 150, 150));
+        }
+        if (!pass)
+            ui_panel(fb, ALL_PX, ALL_PY, wide, high);
+    }
+    const int ox = ALL_PX + g->all_tab * 30;               /* (its foot runs into the panel) */
+    draw_fill(fb, ox + 3, ALL_PY - 2, 22, 12, RGB(198, 198, 198));
+    draw_fill(fb, ox + (g->all_tab ? 0 : 3), ALL_PY + 3, 28 - (g->all_tab ? 0 : 3), 6, RGB(198, 198, 198));
+    if (g->all_tab)
+        draw_fill(fb, ox, ALL_PY + 1, 1, 2, UI_WHITE);
+    else                                                   /* (the first: its left side is the panel's) */
+        draw_fill(fb, ox, ALL_PY - 4, 1, 16, 0), draw_fill(fb, ox + 1, ALL_PY - 4, 2, 16, UI_WHITE);
+    for (int k = 0; k < ALL_TABS; k++)
+        draw_item(fb, SIGN[k], ALL_PX + 6 + k * 30, ALL_PY - 20 + (k == g->all_tab ? 0 : 2));
+    ui_ink(fb, TITLE[g->all_tab], ALL_PX + 8, ALL_PY + 6);
+    /* how far down the list this is */
+    const int track = high - 24, room = all_rows > ALL_ROWS ? all_rows - ALL_ROWS : 1;
+    ui_well(fb, ALL_PX + 174, ALL_Y, 14, track, UI_SLOT);
+    const int ky = ALL_Y + 1 + (track - 17) * g->book_row / room;
+    draw_fill(fb, ALL_PX + 175, ky, 12, 15, RGB(198, 198, 198));
+    draw_fill(fb, ALL_PX + 175, ky, 12, 1, UI_WHITE), draw_fill(fb, ALL_PX + 175, ky, 1, 15, UI_WHITE);
+    draw_fill(fb, ALL_PX + 175, ky + 14, 12, 1, UI_INK), draw_fill(fb, ALL_PX + 186, ky, 1, 15, UI_INK);
+    for (int k = 0; k < ALL_ROWS * ALL_COLS; k++) {
         const int q = k + g->book_row * ALL_COLS;
-        const int x = ALL_X + k % ALL_COLS * UI_CELL, y = ALL_Y + k / ALL_COLS * UI_CELL;
-        ui_slot(fb, x, y, UI_CELL, UI_SLOT);
+        const int x = ALL_X - 1 + k % ALL_COLS * UI_CELL, y = ALL_Y + k / ALL_COLS * UI_CELL;
+        ui_slot(fb, x, y, UI_CELL, q == cur ? PICKED : UI_SLOT);
         if (q < n)
             draw_item(fb, list[q], x + 1, y + 1);
     }
-    ui_text(fb, "HOTBAR", bar_x, bar_y - 11, UI_HINT);
-    for (int k = 0; k < HOTBAR_SLOTS; k++) {
-        ui_slot(fb, bar_x + k * UI_CELL, bar_y, UI_CELL, UI_SLOT);
-        slot_things(fb, &g->inv[k], bar_x + k * UI_CELL, bar_y);
-    }
-    ui_cursor(fb, bar_x + g->slot * UI_CELL, bar_y, UI_CELL, UI_HINT);
-    ui_cursor(fb, ALL_X + g->bag_cur % ALL_COLS * UI_CELL, ALL_Y + (g->bag_cur / ALL_COLS - g->book_row) * UI_CELL, UI_CELL, UI_WHITE);
-    ui_panel(fb, BOOK_X, INFO_Y + 22, SCREEN_W - 2 * BOOK_X, INFO_H - 22);
-    ui_text(fb, item_name(list[g->bag_cur]), BOOK_X + 8, INFO_Y + 28, UI_HINT);
-    ui_text(fb, "ENTER: PUT IN HOTBAR  + -: SLOT  TAB: CLOSE", BOOK_X + 8, INFO_Y + 41, UI_GREY);
+    for (int k = 0; k < HOTBAR_SLOTS; k++)
+        box_things(fb, &g->inv[k], ALL_X - 1 + k * UI_CELL, bar_y, UI_CELL, 0);
+    ui_cursor(fb, ALL_X - 1 + g->slot * UI_CELL, bar_y, UI_CELL, UI_HALF);
+    const int x = ALL_X - 1 + cur % ALL_COLS * UI_CELL, y = ALL_Y + (cur / ALL_COLS - g->book_row) * UI_CELL;
+    ui_cursor(fb, x, y, UI_CELL, UI_WHITE);
+    const Slot on = {.item = list[cur], .count = 1};
+    tell(fb, &on, x, y, UI_CELL, 0);
+    ui_centred(fb, "*: next tab    + -: which hotbar slot", SCREEN_W / 2, KEYS_Y - 12, UI_GREY);
+    foot(g, fb, "Enter: put it in the hotbar    Tab: close");
 }
 
 static void runes_draw(Game *g, uint16_t *fb)
 {
     const Slot *s = &g->inv[g->slot];
-    char line[48], num[12];
+    char line[64], num[12];
     int into, of;
     const int level = xp_level(g->xp, &into, &of), have = inv_count(g->inv, I_CRYSTAL), free = g->mode == MODE_CREATIVE;
-    ui_panel(fb, 40, 14, 240, 190);
-    ui_text(fb, "RUNE TABLE", 50, 23, UI_HINT);
-    ui_slot(fb, 50, 38, UI_CELL, UI_SLOT);
-    slot_things(fb, s, 50, 38);
+    const int px = ALONE_X, py = ALONE_Y;
+    ui_panel(fb, px, py, PANEL_W, PANEL_H);
+    ui_ink(fb, "Rune Table", px + 8, py + 6);
     int i = 0;
     line[0] = 0;
-    append(line, &i, s->count ? item_name(s->item) : "NOTHING IN YOUR HAND");
-    if (s->count && s->enchant)
-        append(line, &i, ", "), append(line, &i, enchant_name(s->enchant));
-    ui_text(fb, line, 76, 39, UI_WHITE);
-    i = 0;
-    append(line, &i, "LEVEL "), append(line, &i, fmt_int(num, level));
-    append(line, &i, "   CRYSTALS "), append(line, &i, fmt_int(num, have));
-    ui_text(fb, line, 76, 50, UI_GREY);
+    append(line, &i, "Level "), append(line, &i, fmt_int(num, level));
+    ui_ink(fb, line, px + 8, py + 26);
+    box_things(fb, s, px + 10, py + 46, UI_CELL, 0);
+    const Slot stones = {.item = I_CRYSTAL, .count = (uint8_t)(have > 99 ? 99 : have)};
+    box_things(fb, &stones, px + 32, py + 46, UI_CELL, 0);
+    ui_ink(fb, "Inventory", px + 8, py + 73);
+    /* the three runes: strips of old paper, dark while they can't be had */
     for (int k = 0; k < 3; k++) {
         const Rune r = bag_rune(g, s->count ? s->item : 0, k);
-        const int can = r.enchant && !s->enchant && (free || (level >= r.from && have >= r.crystals));
-        i = 0;
-        line[0] = 0;
+        const int can = r.enchant && !s->enchant && (free || (level >= r.from && have >= r.crystals)), on = g->bag_cur == k;
+        const int x = px + 60, y = py + 14 + 19 * k;
+        ui_well(fb, x, y, 109, 19, can ? on ? RGB(214, 196, 240) : RGB(206, 184, 146) : RGB(112, 100, 84));
+        if (on)
+            draw_frame(fb, x, y, 109, 19, UI_WHITE);
         if (r.enchant) {
-            append(line, &i, "LEVEL "), append(line, &i, fmt_int(num, r.from));
-            append(line, &i, ": -"), append(line, &i, fmt_int(num, r.levels));
-            append(line, &i, k ? " LEVELS, -" : " LEVEL, -"), append(line, &i, fmt_int(num, r.crystals));
-            append(line, &i, k ? " CRYSTALS" : " CRYSTAL");
+            draw_text(fb, enchant_name(r.enchant), x + 6, y + 6, 1, can ? RGB(70, 46, 30) : RGB(66, 58, 48));
+            fmt_int(num, r.from);
+            ui_text(fb, num, x + 104 - draw_text_width(num, 1), y + 8, can ? RGB(128, 255, 32) : RGB(64, 127, 16));
         }
-        ui_button(fb, 50, 66 + 36 * k, 220, 33, r.enchant ? enchant_name(r.enchant) : "---", line, g->bag_cur == k);
-        if (!can)
-            draw_dim(fb, 53, 69 + 36 * k, 214, 27);
     }
-    if (g->note_ms > 0 && g->note)
-        ui_text(fb, g->note, 50, 178, UI_WHITE);
-    ui_text(fb, "ENTER: PUT ON  + -: SLOT  ESC: CLOSE", 50, 190, UI_GREY);
+    bag_rows(g, fb, px, py, 1);
+    const Rune r = bag_rune(g, s->count ? s->item : 0, g->bag_cur);
+    ui_tip(fb, px - 24, py + PANEL_H + 4, PANEL_W + 48, 28);
+    if (r.enchant) {
+        i = 0, line[0] = 0;
+        append(line, &i, enchant_name(r.enchant)), append(line, &i, " on your "), append(line, &i, item_name(s->item));
+        ui_text(fb, line, px - 18, py + PANEL_H + 9, UI_WHITE);
+        i = 0, line[0] = 0;
+        append(line, &i, "Needs level "), append(line, &i, fmt_int(num, r.from));
+        ui_text(fb, line, px - 18, py + PANEL_H + 20, free || level >= r.from ? UI_GOOD : UI_BAD);
+        const int w = draw_text_width(line, 1);
+        i = 0, line[0] = 0;
+        append(line, &i, "Takes "), append(line, &i, fmt_int(num, r.levels)), append(line, &i, r.levels > 1 ? " levels, " : " level, ");
+        append(line, &i, fmt_int(num, r.crystals)), append(line, &i, r.crystals > 1 ? " crystals" : " crystal");
+        ui_text(fb, line, px - 18 + w + 12, py + PANEL_H + 20, free || have >= r.crystals ? UI_GREY : UI_BAD);
+    } else {
+        ui_text(fb, "No rune fits what you hold.", px - 18, py + PANEL_H + 9, UI_GREY);
+        ui_text(fb, "Hold a tool, a weapon or armour.", px - 18, py + PANEL_H + 20, UI_GREY);
+    }
+    foot(g, fb, "Enter: put on    + -: another slot    Esc: close");
+}
+
+/* a small arrow, 10 x 7 (crossed out: no more of it) */
+static void small_arrow(uint16_t *fb, int x, int y, int crossed)
+{
+    for (int k = 0; k < 10; k++) {
+        const int half = k < 6 ? 0 : 9 - k;
+        draw_fill(fb, x + k, y - half, 1, 2 * half + 1, UI_WHITE);
+    }
+    for (int k = -4; k <= 4 && crossed; k++)
+        draw_fill(fb, x + 5 + k, y + k, 2, 1, RGB(220, 30, 30)), draw_fill(fb, x + 5 + k, y - k, 2, 1, RGB(220, 30, 30));
 }
 
 static void trade_draw(Game *g, uint16_t *fb)
 {
-    static const char *const JOBS[FOLK_JOBS] = {"FARMER", "LIBRARIAN", "CLERIC", "SMITH", "COOK"};
+    static const char *const JOBS[FOLK_JOBS] = {"Farmer", "Librarian", "Cleric", "Smith", "Cook"};
     char line[48], num[12];
-    int i = 0;
-    ui_panel(fb, 30, 8, 260, 210);
-    ui_text(fb, JOBS[g->trade - 1], 40, 16, UI_HINT);
-    line[0] = 0;
-    append(line, &i, "YOUR AMBER "), append(line, &i, fmt_int(num, inv_count(g->inv, I_AMBER)));
-    ui_text(fb, line, 280 - draw_text_width(line, 1), 16, UI_WHITE);
-    if (g->trade_says)
-        ui_text(fb, g->trade_says, 40, 28, UI_GREY);
+    const int px = TRADE_X, py = ALONE_Y, right = px + 100;
+    ui_panel(fb, px, py, TRADE_W, PANEL_H);
+    ui_ink(fb, "Trades", px + 5 + (92 - draw_text_width("Trades", 1)) / 2, py + 6);
+    ui_ink(fb, JOBS[g->trade - 1], right + (PANEL_W - draw_text_width(JOBS[g->trade - 1], 1)) / 2, py + 6);
     for (int k = 0; k < TRADES; k++) {
         const Trade *t = &BAG_TRADES[g->trade - 1][k];
         const Slot want = {.item = t->want, .count = t->wants}, give = {.item = t->give, .count = t->gives};
-        const int y = 41 + 24 * k, sold = g->traded[g->trade - 1][k] >= TRADE_MOST, on = g->bag_cur == k;
-        ui_button(fb, 38, y, 244, 23, "", 0, on);
-        ui_slot(fb, 44, y + 2, UI_CELL, UI_SLOT), slot_things(fb, &want, 44, y + 2);
-        for (int a = 0; a < 5; a++)             /* an arrow */
-            for (int b = -a; b <= a; b++)
-                fb[(y + 11 + b) * SCREEN_W + 78 - a] = UI_WHITE;
-        for (int a = 0; a < 9; a++)
-            fb[(y + 11) * SCREEN_W + 66 + a] = fb[(y + 10) * SCREEN_W + 66 + a] = fb[(y + 12) * SCREEN_W + 66 + a] = UI_WHITE;
-        ui_slot(fb, 84, y + 2, UI_CELL, UI_SLOT), slot_things(fb, &give, 84, y + 2);
-        i = 0, line[0] = 0;
-        append(line, &i, fmt_int(num, t->gives)), append(line, &i, " "), append(line, &i, item_name(t->give));
-        ui_text(fb, sold ? "SOLD OUT" : line, 108, y + 3, sold ? UI_BAD : on ? UI_HINT : UI_WHITE);
-        i = 0, line[0] = 0;
-        const int have = inv_count(g->inv, t->want);
-        append(line, &i, "FOR "), append(line, &i, fmt_int(num, t->wants)), append(line, &i, " "), append(line, &i, item_name(t->want));
-        append(line, &i, " (HAVE "), append(line, &i, fmt_int(num, have)), append(line, &i, ")");
-        ui_text(fb, line, 108, y + 13, have >= t->wants || g->mode == MODE_CREATIVE ? UI_GREY : UI_BAD);
+        const int y = py + 17 + 20 * k;
+        ui_button(fb, px + 5, y, 92, 20, "", g->bag_cur == k);
+        slot_things(fb, &want, px + 11, y + 1), slot_things(fb, &give, px + 68, y + 1);
+        small_arrow(fb, px + 45, y + 9, g->traded[g->trade - 1][k] >= TRADE_MOST);
     }
-    ui_text(fb, g->note_ms > 0 && g->note ? g->note : "8 2: CHOOSE  ENTER: TRADE  ESC: CLOSE", 40, 200, g->note_ms > 0 && g->note ? UI_WHITE : UI_GREY);
+    const Trade *const t = &BAG_TRADES[g->trade - 1][g->bag_cur];
+    const int have = inv_count(g->inv, t->want), sold = g->traded[g->trade - 1][g->bag_cur] >= TRADE_MOST;
+    const Slot want = {.item = t->want, .count = t->wants}, give = {.item = t->give, .count = t->gives};
+    box_things(fb, &want, right + 40, py + 36, UI_CELL, 0);
+    arrow(fb, right + 76, py + 45, 0);
+    box_things(fb, &give, right + 114, py + 32, BIG_CELL, 0);
+    ui_ink(fb, "Inventory", right + 8, py + 73);
+    bag_rows(g, fb, right, py, 0);
+    /* the one picked in words */
+    int i = 0;
+    line[0] = 0;
+    append(line, &i, fmt_int(num, t->gives)), append(line, &i, " "), append(line, &i, item_name(t->give));
+    ui_tip(fb, px, py + PANEL_H + 4, TRADE_W, 28);
+    ui_text(fb, line, px + 6, py + PANEL_H + 9, UI_WHITE);
+    i = 0, line[0] = 0;
+    append(line, &i, "for "), append(line, &i, fmt_int(num, t->wants)), append(line, &i, " "), append(line, &i, item_name(t->want));
+    append(line, &i, " (you have "), append(line, &i, fmt_int(num, have)), append(line, &i, ")");
+    ui_text(fb, line, px + 6, py + PANEL_H + 20, have >= t->wants || g->mode == MODE_CREATIVE ? UI_GREY : UI_BAD);
+    if (sold)
+        ui_text(fb, "Sold out", px + TRADE_W - 6 - draw_text_width("Sold out", 1), py + PANEL_H + 9, UI_BAD);
+    if (g->trade_says)
+        ui_centred(fb, g->trade_says, SCREEN_W / 2, 10, UI_WHITE);
+    foot(g, fb, "Up and down: choose    Enter: trade    Esc: close");
 }
 
 void bag_draw(Game *g, uint16_t *fb)

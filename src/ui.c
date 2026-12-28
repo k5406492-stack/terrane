@@ -3,9 +3,10 @@
 #include "icons.h"
 #include "world.h"
 
-#define FACE RGB(126, 131, 148)
-#define LIGHT RGB(182, 188, 206)
-#define SHADE RGB(76, 80, 96)
+#define FACE RGB(198, 198, 198)
+#define LIGHT RGB(255, 255, 255)
+#define SHADE RGB(88, 88, 88)
+#define BLACK RGB(0, 0, 0)
 
 /* a colour at n / 16 of its brightness (n up to 16) */
 static uint16_t darker(uint16_t c, unsigned n)
@@ -78,46 +79,83 @@ static void bevel(uint16_t *fb, int x, int y, int w, int h, int n, uint16_t ligh
 
 void ui_panel(uint16_t *fb, int x, int y, int w, int h)
 {
-    draw_frame(fb, x, y, w, h, UI_DARK);
-    draw_fill(fb, x + 1, y + 1, w - 2, h - 2, FACE);
-    bevel(fb, x + 1, y + 1, w - 2, h - 2, 2, LIGHT, SHADE);
+    /* the outline, its corners cut */
+    draw_fill(fb, x + 2, y, w - 4, 1, BLACK), draw_fill(fb, x + 2, y + h - 1, w - 4, 1, BLACK);
+    draw_fill(fb, x, y + 2, 1, h - 4, BLACK), draw_fill(fb, x + w - 1, y + 2, 1, h - 4, BLACK);
+    draw_fill(fb, x + 1, y + 1, w - 2, 1, BLACK), draw_fill(fb, x + 1, y + h - 2, w - 2, 1, BLACK);
+    draw_fill(fb, x + 1, y + 1, 1, h - 2, BLACK), draw_fill(fb, x + w - 2, y + 1, 1, h - 2, BLACK);
+    draw_fill(fb, x + 2, y + 1, w - 4, h - 2, FACE), draw_fill(fb, x + 1, y + 2, w - 2, h - 4, FACE);
+    /* light from the top left */
+    draw_fill(fb, x + 2, y + 1, w - 5, 2, LIGHT), draw_fill(fb, x + 1, y + 2, 2, h - 5, LIGHT);
+    draw_fill(fb, x + 3, y + h - 3, w - 5, 2, SHADE), draw_fill(fb, x + w - 3, y + 3, 2, h - 5, SHADE);
+    draw_fill(fb, x + 3, y + 3, 1, 1, LIGHT), draw_fill(fb, x + w - 4, y + h - 4, 1, 1, SHADE);
 }
 
 void ui_slot(uint16_t *fb, int x, int y, int size, uint16_t inside)
 {
     draw_fill(fb, x, y, size, size, inside);
-    bevel(fb, x, y, size, size, 1, RGB(44, 47, 60), LIGHT);
+    draw_fill(fb, x, y, size - 1, 1, RGB(55, 55, 55)), draw_fill(fb, x, y, 1, size - 1, RGB(55, 55, 55));
+    draw_fill(fb, x + 1, y + size - 1, size - 1, 1, LIGHT), draw_fill(fb, x + size - 1, y + 1, 1, size - 1, LIGHT);
+}
+
+void ui_well(uint16_t *fb, int x, int y, int w, int h, uint16_t inside)
+{
+    draw_fill(fb, x, y, w, h, inside);
+    bevel(fb, x, y, w, h, 1, RGB(55, 55, 55), LIGHT);
 }
 
 void ui_cursor(uint16_t *fb, int x, int y, int size, uint16_t c)
 {
-    draw_frame(fb, x - 1, y - 1, size + 2, size + 2, UI_DARK);
+    draw_frame(fb, x - 1, y - 1, size + 2, size + 2, BLACK);
     draw_frame(fb, x, y, size, size, c);
-    draw_frame(fb, x + 1, y + 1, size - 2, size - 2, c);
 }
 
 void ui_text(uint16_t *fb, const char *s, int x, int y, uint16_t c)
 {
-    draw_text_shadow(fb, s, x, y, 1, c, UI_DARK);
+    draw_text_shadow(fb, s, x, y, 1, c, DRAW_SHADE(c));
 }
 
-void ui_button(uint16_t *fb, int x, int y, int w, int h, const char *s, const char *sub, int on)
+void ui_centred(uint16_t *fb, const char *s, int x, int y, uint16_t c)
 {
-    const uint16_t base = on ? RGB(84, 112, 168) : RGB(98, 103, 120);
-    draw_frame(fb, x, y, w, h, on ? UI_WHITE : UI_DARK);
-    /* specks in the stone: the same ones every time */
+    ui_text(fb, s, x - draw_text_width(s, 1) / 2, y, c);
+}
+
+void ui_ink(uint16_t *fb, const char *s, int x, int y) { draw_text(fb, s, x, y, 1, UI_INK); }
+
+void ui_tip(uint16_t *fb, int x, int y, int w, int h)
+{
+    const uint16_t back = RGB(20, 6, 22), top = RGB(70, 20, 150), low = RGB(42, 10, 92);
+    draw_fill(fb, x + 1, y, w - 2, h, back), draw_fill(fb, x, y + 1, w, h - 2, back);
+    draw_fill(fb, x + 1, y + 1, w - 2, 1, top), draw_fill(fb, x + 1, y + h - 2, w - 2, 1, low);
+    draw_fill(fb, x + 1, y + 1, 1, h / 2, top), draw_fill(fb, x + w - 2, y + 1, 1, h / 2, top);
+    draw_fill(fb, x + 1, y + h / 2, 1, h - h / 2 - 1, low), draw_fill(fb, x + w - 2, y + h / 2, 1, h - h / 2 - 1, low);
+}
+
+void ui_dirt(uint16_t *fb, int y0, int y1, int light)
+{
+    const uint16_t *const t = TEX_PIXELS[TEX_DIRT];
+    uint16_t dim[256];
+    for (int i = 0; i < 256; i++)
+        dim[i] = darker(t[i], (unsigned)light);
+    for (int y = y0; y < y1; y++)
+        for (int x = 0; x < SCREEN_W; x++)
+            fb[y * SCREEN_W + x] = dim[(y >> 1 & 15) << 4 | (x >> 1 & 15)];
+}
+
+void ui_button(uint16_t *fb, int x, int y, int w, int h, const char *s, int on)
+{
+    const uint16_t base = on ? RGB(120, 130, 186) : RGB(111, 111, 111);
+    draw_frame(fb, x, y, w, h, on ? UI_WHITE : BLACK);
+    /* short level grains in the stone: the same ones every time */
     for (int j = y + 1; j < y + h - 1; j++)
         for (int i = x + 1; i < x + w - 1; i++) {
-            const uint32_t k = ((uint32_t)(i >> 1) * 73856093u ^ (uint32_t)(j >> 1) * 19349663u) * 0x5bd1e995u;
-            fb[j * SCREEN_W + i] = k >> 29 ? base : darker(base, 14);
+            const uint32_t k = (((uint32_t)(i - x + (j - y) * 5) >> 2) * 73856093u ^ (uint32_t)(j - y) * 19349663u) * 0x5bd1e995u;
+            fb[j * SCREEN_W + i] = k >> 30 ? base : darker(base, k >> 29 & 1 ? 15 : 14);
         }
-    bevel(fb, x + 1, y + 1, w - 2, h - 2, 2, on ? RGB(150, 182, 236) : RGB(160, 166, 186),
-          on ? RGB(44, 62, 104) : RGB(58, 61, 74));
-    const uint16_t c = on ? UI_HINT : RGB(236, 238, 246);
-    const int two = sub ? 11 : 0, ty = y + (h - 14 - two + 1) / 2;
-    draw_text_shadow(fb, s, x + (w - draw_text_width(s, 2)) / 2, ty, 2, c, UI_DARK);
-    if (sub)
-        ui_text(fb, sub, x + (w - draw_text_width(sub, 1)) / 2, ty + 17, on ? UI_WHITE : UI_GREY);
+    const uint16_t light = on ? RGB(190, 200, 244) : RGB(170, 170, 170), dark = on ? RGB(70, 78, 126) : RGB(86, 86, 86);
+    draw_fill(fb, x + 1, y + 1, w - 2, 1, light), draw_fill(fb, x + 1, y + 1, 1, h - 3, light);
+    draw_fill(fb, x + 1, y + h - 3, w - 2, 2, dark), draw_fill(fb, x + w - 2, y + 2, 1, h - 3, dark);
+    ui_centred(fb, s, x + w / 2, y + (h - 8) / 2, on ? UI_HINT : RGB(224, 224, 224));
 }
 
 void ui_hearts(uint16_t *fb, int x, int y, int n, int look)
@@ -141,10 +179,10 @@ void ui_hearts(uint16_t *fb, int x, int y, int n, int look)
         "krrrrrrrk"
         ".krrrrrk."
         "..kkkkk.."};
-    static const uint16_t FULL[] = {RGB(214, 58, 58), RGB(92, 164, 232), RGB(240, 84, 76), RGB(150, 206, 236), RGB(120, 178, 72)};
+    static const uint16_t FULL[] = {RGB(232, 24, 24), RGB(60, 120, 230), RGB(250, 70, 60), RGB(150, 206, 236), RGB(120, 178, 72)};
     static const uint16_t SHINE[] = {RGB(255, 178, 168), RGB(220, 240, 255), RGB(255, 226, 220), RGB(240, 252, 255), RGB(214, 244, 160)};
-    static const uint16_t EDGE[] = {RGB(28, 14, 20), RGB(30, 52, 92), RGB(255, 255, 255), RGB(34, 54, 84), RGB(24, 40, 18)};
-    const uint16_t full = FULL[look], light = SHINE[look], edge = EDGE[look], empty = RGB(64, 52, 62);
+    static const uint16_t EDGE[] = {RGB(0, 0, 0), RGB(24, 40, 110), RGB(255, 255, 255), RGB(34, 54, 84), RGB(24, 40, 18)};
+    const uint16_t full = FULL[look], light = SHINE[look], edge = EDGE[look], empty = RGB(56, 44, 44);
     for (int i = 0; i < 10; i++, x += 8) {
         const int left = n - 2 * i;
         if (air && left < 1)
@@ -182,7 +220,7 @@ void ui_row(uint16_t *fb, int x, int y, int n, int what)
         "..kkkkk.."};
     static const uint16_t COL[2][3] = {{RGB(176, 104, 52), RGB(232, 168, 104), RGB(236, 226, 204)},
                                        {RGB(190, 194, 206), RGB(250, 252, 255), 0}};
-    const uint16_t edge = RGB(26, 18, 16), empty = RGB(64, 52, 52);
+    const uint16_t edge = RGB(0, 0, 0), empty = RGB(56, 44, 44);
     for (int i = 0; i < 10; i++) {
         const int left = n - 2 * i, at = what == ROW_FOOD ? x + 72 - 8 * i : x + 8 * i;
         const char *a = art[what];
@@ -198,16 +236,17 @@ void ui_row(uint16_t *fb, int x, int y, int n, int what)
 
 void ui_hotbar(uint16_t *fb, int x, int y, int n)
 {
-    const int w = n * UI_CELL + 2, h = UI_CELL + 2;
-    draw_dim(fb, x, y, w, h);                    /* the view shows through, darker */
-    draw_frame(fb, x, y, w, h, UI_DARK);
-    bevel(fb, x + 1, y + 1, w - 2, h - 2, 1, LIGHT, SHADE);
-    for (int i = 1; i < n; i++)
-        draw_fill(fb, x + i * UI_CELL, y + 2, 1, h - 4, SHADE),
-        draw_fill(fb, x + i * UI_CELL + 1, y + 2, 1, h - 4, LIGHT);
+    const int w = n * UI_BAR_CELL + 2, h = UI_BAR_CELL + 2;
+    draw_dim(fb, x + 1, y + 1, w - 2, h - 2);    /* the view shows through, darker */
+    draw_frame(fb, x, y, w, h, BLACK);
+    for (int i = 0; i < n; i++)                  /* a grey rim round each place */
+        bevel(fb, x + 1 + i * UI_BAR_CELL, y + 1, UI_BAR_CELL, UI_BAR_CELL, 1, RGB(140, 140, 140), RGB(96, 96, 96));
 }
 
 void ui_hotbar_pick(uint16_t *fb, int x, int y, int slot)
 {
-    ui_cursor(fb, x + slot * UI_CELL, y, UI_CELL + 2, UI_WHITE);
+    const int at = x - 1 + slot * UI_BAR_CELL, size = UI_BAR_CELL + 4;
+    draw_frame(fb, at, y - 1, size, size, BLACK);
+    draw_frame(fb, at + 1, y, size - 2, size - 2, UI_WHITE), draw_frame(fb, at + 2, y + 1, size - 4, size - 4, RGB(200, 200, 200));
+    draw_frame(fb, at + 3, y + 2, size - 6, size - 6, BLACK);
 }

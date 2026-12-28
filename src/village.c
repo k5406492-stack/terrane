@@ -391,9 +391,9 @@ void village_middle(const Village *v, int *x, int *z) { plan_to_world(v, MID, MI
 
 const char *village_name(const Village *v)
 {
-    static const char *const first[16] = {"AMBER", "BRACKEN", "CINDER", "DUSK", "ELDER", "FENNEL", "GORSE", "HAZEL",
-                                          "IVY", "JUNIPER", "LANTERN", "MARROW", "NETTLE", "OTTER", "PEBBLE", "QUILL"};
-    static const char *const last[8] = {"WICK", "STEAD", "FOLD", "MERE", "COMBE", "DELL", "REACH", "HOLLOW"};
+    static const char *const first[16] = {"Amber", "Bracken", "Cinder", "Dusk", "Elder", "Fennel", "Gorse", "Hazel",
+                                          "Ivy", "Juniper", "Lantern", "Marrow", "Nettle", "Otter", "Pebble", "Quill"};
+    static const char *const last[8] = {"wick", "stead", "fold", "mere", "combe", "dell", "reach", "hollow"};
     static char name[24];
     snprintf(name, sizeof name, "%s%s", first[v->h >> 8 & 15], last[v->h >> 12 & 7]);
     return name;
@@ -406,6 +406,8 @@ typedef struct {
     const Style *s;
     uint8_t *blocks;
     int x0, z0, i, in;                    /* the chunk; the plot, and the house's place in it */
+    int lush;                             /* in the lush land: thin panes, beds, fences for lamp posts */
+    uint8_t glass, lamp;                  /* what its windows and lamp posts are of */
 } Site;
 
 static void set_world(const Site *t, int x, int y, int z, uint8_t b)
@@ -477,12 +479,19 @@ static void build_home(const Site *t, const House *p)
     shell(t, p, 1, q >> 8 & 3 ? t->s->wall : t->s->wall_2, t->s->roof);
     door(t, mid);
     if (wide == 7)
-        put(t, 1, 2, 0, B_GLASS), put(t, 5, 2, 0, B_GLASS);
-    put(t, 0, 2, deep / 2, B_GLASS), put(t, wide - 1, 2, deep / 2, B_GLASS);
-    put(t, mid, 2, back, B_GLASS);
+        put(t, 1, 2, 0, t->glass), put(t, 5, 2, 0, t->glass);
+    put(t, 0, 2, deep / 2, t->glass), put(t, wide - 1, 2, deep / 2, t->glass);
+    put(t, mid, 2, back, t->glass);
     if (p->roof == ROOF_FRONT && wide == 7)
-        put(t, mid, 4, 0, B_GLASS);
+        put(t, mid, 4, 0, t->glass);
     hang_lantern(t, p);
+    if (t->lush) {                                              /* a bed along the side wall */
+        int a, b, x, z, hx, hz;
+        plot_to_plan(t->i, 1 + t->in, 1, &a, &b), plan_to_world(t->v, a, b, &x, &z);
+        plot_to_plan(t->i, 1 + t->in, 2, &a, &b), plan_to_world(t->v, a, b, &hx, &hz);
+        const int way = hx < x ? SIDE_W : hx > x ? SIDE_E : hz < z ? SIDE_N : SIDE_S;
+        put(t, 1, 1, 1, (uint8_t)(S_BED + way)), put(t, 1, 1, 2, (uint8_t)(S_BED + 4 + way));
+    }
     if (q % 4)                                                  /* three in four have a chest */
         put(t, 1, 1, back - 1, B_CHEST);
     put(t, wide - 2, 1, back - 1, q >> 4 & 1 ? B_WORKBENCH : B_FURNACE);
@@ -494,14 +503,14 @@ static void build_library(const Site *t, const House *p)
 {
     shell(t, p, 1, t->s->wall_2, t->s->roof);
     door(t, 3);
-    put(t, 1, 2, 0, B_GLASS), put(t, 5, 2, 0, B_GLASS), put(t, 3, 4, 0, B_GLASS);
+    put(t, 1, 2, 0, t->glass), put(t, 5, 2, 0, t->glass), put(t, 3, 4, 0, t->glass);
     for (int d = 2; d <= 4; d++)
-        put(t, 0, 2, d, B_GLASS), put(t, 6, 2, d, B_GLASS);
+        put(t, 0, 2, d, t->glass), put(t, 6, 2, d, t->glass);
     for (int u = 1; u <= 5; u++)                                /* books along the back */
         for (int y = 1; y <= 3; y++)
             if (u != 3 || y == 3)
                 put(t, u, y, 5, B_BOOKSHELF);
-    put(t, 3, 1, 5, B_CHEST), put(t, 3, 2, 6, B_GLASS);
+    put(t, 3, 1, 5, B_CHEST), put(t, 3, 2, 6, t->glass);
     put(t, 1, 1, 3, B_WORKBENCH);
     hang_lantern(t, p);
 }
@@ -521,8 +530,8 @@ static void build_tower(const Site *t, const House *p)
         }
     door(t, 2);
     for (int y = 2; y <= 6; y += y == 2 ? 3 : 1)
-        put(t, 0, y, 2, B_GLASS), put(t, 4, y, 2, B_GLASS), put(t, 2, y, 4, B_GLASS);
-    put(t, 2, 5, 0, B_GLASS), put(t, 2, 6, 0, B_GLASS);
+        put(t, 0, y, 2, t->glass), put(t, 4, y, 2, t->glass), put(t, 2, y, 4, t->glass);
+    put(t, 2, 5, 0, t->glass), put(t, 2, 6, 0, t->glass);
     put(t, 2, 1, 3, t->s->roof), put(t, 1, 1, 3, B_BOOKSHELF), put(t, 3, 1, 3, B_BOOKSHELF);
     put(t, 2, TOWER_H + 1, 2, B_LANTERN);
     hang_lantern(t, p);
@@ -536,7 +545,7 @@ static void build_store(const Site *t, const House *p)
             put(t, u, 1, 0, B_PLANKS);
     for (int u = 0; u < PLOT; u++)                              /* a striped awning */
         put(t, u, 3, -1, B_AWNING);
-    put(t, 0, 2, 3, B_GLASS), put(t, 6, 2, 3, B_GLASS);
+    put(t, 0, 2, 3, t->glass), put(t, 6, 2, 3, t->glass);
     put(t, 1, 1, 5, B_CHEST), put(t, 5, 1, 5, B_CHEST);
     put(t, 2, 1, 5, B_HAY), put(t, 2, 2, 5, B_HAY), put(t, 4, 1, 5, B_HAY);
     put(t, 1, 1, 4, B_BERRY_BUSH), put(t, 5, 1, 3, B_WORKBENCH);
@@ -605,7 +614,7 @@ static void build_yard(const Site *t)
                 put(t, u, 2, d, B_HAY);
         }
     put(t, 2, 3, 5, B_HAY);
-    put(t, 5, 1, 1, t->s->post), put(t, 5, 2, 1, B_LANTERN);
+    put(t, 5, 1, 1, t->lamp), put(t, 5, 2, 1, B_LANTERN);
 }
 
 /* the well in the middle of the square: a stone rim round the water, a roof on four posts
@@ -629,7 +638,9 @@ static void build_well(const Site *t)
 void village_build(const Village *v, uint8_t *blocks, int x0, int z0, uint8_t h[CHUNK][CHUNK])
 {
     const Style *s = &STYLE[v->style];
-    Site t = {v, s, blocks, x0, z0, 0, 0};
+    const int lush = worldgen_land_kind() >= LAND_LUSH;
+    const Site at = {v, s, blocks, x0, z0, 0, 0, lush, lush ? S_PANE : B_GLASS, lush && !s->flat ? S_FENCE : s->post};
+    Site t = at;
     /* the streets and the square, on the ground wherever it is */
     for (int lx = 0; lx < CHUNK; lx++)
         for (int lz = 0; lz < CHUNK; lz++) {
@@ -670,11 +681,11 @@ void village_build(const Village *v, uint8_t *blocks, int x0, int z0, uint8_t h[
     for (int k = 0; k < 4; k++) {
         const int du = round[k][0], dw = round[k][1];
         const int cu = MID + (k & 1 ? 5 : -5), cw = MID + (k & 2 ? 5 : -5);
-        set_plan(&t, cu, 1, cw, k ? s->post : s->base), set_plan(&t, cu, 2, cw, k ? s->post : B_BELL);
+        set_plan(&t, cu, 1, cw, k ? t.lamp : s->base), set_plan(&t, cu, 2, cw, k ? t.lamp : B_BELL);
         if (k)
             set_plan(&t, cu, 3, cw, B_LANTERN);
         const int eu = MID + du * 23 + dw * 2, ew = MID + dw * 23 + du * 2;
-        set_plan(&t, eu, 1, ew, s->post), set_plan(&t, eu, 2, ew, B_LANTERN);
+        set_plan(&t, eu, 1, ew, t.lamp), set_plan(&t, eu, 2, ew, B_LANTERN);
     }
 }
 

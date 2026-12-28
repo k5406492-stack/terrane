@@ -13,7 +13,7 @@ from PySide6.QtGui import QGuiApplication, QImage
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "art"))
 
-# Our own 5x7 font: '#' is ink. Uppercase, digits and a few signs are enough for menus.
+# Our own font, 5 dots wide at most and 7 high (tails an eighth): '#' is ink. A letter is as wide as its ink.
 FONT = {
     "A": ".###.|#...#|#...#|#####|#...#|#...#|#...#",
     "B": "####.|#...#|#...#|####.|#...#|#...#|####.",
@@ -66,6 +66,37 @@ FONT = {
     "*": ".....|#...#|.#.#.|..#..|.#.#.|#...#|.....",   # the calculator's times key
     "%": ".....|..#..|.....|#####|.....|..#..|.....",   # and its divide key
     " ": ".....|.....|.....|.....|.....|.....|.....",
+    # the small letters: five rows high, a row of tails below the line
+    "a": ".....|.....|.###.|....#|.####|#...#|.####",
+    "b": "#....|#....|####.|#...#|#...#|#...#|####.",
+    "c": ".....|.....|.###.|#...#|#....|#...#|.###.",
+    "d": "....#|....#|.####|#...#|#...#|#...#|.####",
+    "e": ".....|.....|.###.|#...#|#####|#....|.####",
+    "f": "..##|.#..|####|.#..|.#..|.#..|.#..|....",
+    "g": ".....|.....|.####|#...#|#...#|.####|....#|####.",
+    "h": "#....|#....|####.|#...#|#...#|#...#|#...#",
+    "i": "#|.|#|#|#|#|#|.",
+    "j": "...#|....|...#|...#|...#|#..#|#..#|.##.",
+    "k": "#...|#...|#..#|#.#.|##..|#.#.|#..#|....",
+    "l": "#.|#.|#.|#.|#.|#.|.#|..",
+    "m": ".....|.....|##.#.|#.#.#|#.#.#|#.#.#|#.#.#|.....",
+    "n": ".....|.....|####.|#...#|#...#|#...#|#...#",
+    "o": ".....|.....|.###.|#...#|#...#|#...#|.###.",
+    "p": ".....|.....|####.|#...#|#...#|####.|#....|#....",
+    "q": ".....|.....|.####|#...#|#...#|.####|....#|....#",
+    "r": ".....|.....|#.##.|##..#|#....|#....|#....",
+    "s": ".....|.....|.####|#....|.###.|....#|####.",
+    "t": ".#.|.#.|###|.#.|.#.|.#.|..#|...",
+    "u": ".....|.....|#...#|#...#|#...#|#...#|.####",
+    "v": ".....|.....|#...#|#...#|.#.#.|.#.#.|..#..|.....",
+    "w": ".....|.....|#...#|#.#.#|#.#.#|#.#.#|.#.#.|.....",
+    "x": ".....|.....|#...#|.#.#.|..#..|.#.#.|#...#",
+    "y": ".....|.....|#...#|#...#|#...#|.####|....#|####.",
+    "z": ".....|.....|#####|...#.|..#..|.#...|#####",
+    "<": "...#|..#.|.#..|#...|.#..|..#.|...#|....",
+    ">": "#...|.#..|..#.|...#|..#.|.#..|#...|....",
+    "=": "....|....|####|....|####|....|....|....",
+    '"': "#.#|#.#|...|...|...|...|...|...",
 }
 
 
@@ -88,8 +119,9 @@ def main():
     out += ["};", "", "#ifndef ASSETS_DEFINE",
             "extern const char *const TEX_NAMES[TEX_COUNT];",
             "extern uint16_t TEX_PIXELS[TEX_COUNT][TEX_SIZE * TEX_SIZE];",
-            "typedef struct { char ch; uint8_t rows[7]; } Glyph;",
-            f"#define FONT_COUNT {len(FONT)}",
+            "/* the letters from ' ' to 'z' in order: how wide each is, and its rows, bit 4 its leftmost dot */",
+            "typedef struct { uint8_t w, rows[8]; } Glyph;",
+            "#define FONT_FIRST ' '", "#define FONT_COUNT ('z' - ' ' + 1)",
             "extern const Glyph FONT[FONT_COUNT];",
             "extern const int32_t SIN_TABLE[4096];",
             "#else  /* the data itself: only src/assets.c defines ASSETS_DEFINE */", "",
@@ -105,16 +137,18 @@ def main():
                 px.append((c.red() >> 3) << 11 | (c.green() >> 2) << 5 | (c.blue() >> 3))
         rows = [", ".join(f"0x{v:04X}" for v in px[r:r + 16]) for r in range(0, 256, 16)]
         out.append("    {\n        " + ",\n        ".join(rows) + "\n    },")
-    out += ["};", "", "/* 5x7 font: bit 4 is the leftmost pixel of a row */",
-            "typedef struct { char ch; uint8_t rows[7]; } Glyph;",
-            f"#define FONT_COUNT {len(FONT)}",
+    out += ["};", "",
+            "typedef struct { uint8_t w, rows[8]; } Glyph;",
+            "#define FONT_COUNT ('z' - ' ' + 1)",
             "const Glyph FONT[FONT_COUNT] = {"]
-    for ch, pattern in FONT.items():
-        rows = pattern.split("|")
-        assert len(rows) == 7 and all(len(r) == 5 for r in rows), ch
-        bits = [int(r.replace("#", "1").replace(".", "0"), 2) for r in rows]
-        esc = "\\'" if ch == "'" else ch
-        out.append(f"    {{'{esc}', {{{', '.join(f'0x{b:02X}' for b in bits)}}}}},")
+    for code in range(32, ord("z") + 1):
+        rows = FONT.get(chr(code), FONT[" "]).split("|")
+        rows += ["." * len(rows[0])] * (8 - len(rows))
+        assert len(rows) == 8 and all(len(r) == len(rows[0]) <= 5 for r in rows), chr(code)
+        ink = [x for x in range(len(rows[0])) if any(r[x] == "#" for r in rows)]
+        lo, hi = (ink[0], ink[-1]) if ink else (0, 2)        # (a space: three dots)
+        bits = [int(r[lo:hi + 1].replace("#", "1").replace(".", "0").ljust(5, "0"), 2) for r in rows]
+        out.append(f"    /* {chr(code) if chr(code) not in '*/' else 'a sign'} */ {{{hi - lo + 1}, {{{', '.join(f'0x{b:02X}' for b in bits)}}}}},")
     out += ["};", ""]
     # sine in 16.16 fixed point, 4096 steps per full turn (so no floating point at run time)
     import math

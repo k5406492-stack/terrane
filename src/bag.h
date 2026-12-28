@@ -41,6 +41,10 @@ uint32_t bag_key(const Game *g);
 void bag_close(Game *g);
 /* Creative's list: every block and thing you can hold, in order (at most 256). Returns how many. */
 int bag_creative_blocks(uint8_t *out);
+/* ... and only the part under one of its tabs (g->all_tab; times and divide go through them). */
+enum { TAB_ALL, TAB_BLOCKS, TAB_TOOLS, TAB_FOOD, TAB_REST, ALL_TABS };
+#define ALL_TABS ALL_TABS
+int bag_creative_tab(int tab, uint8_t *out);
 /* What the rune table offers for item now, k 0 .. 2: the enchantment (0: none fits), and the
  * level it asks for, the levels and the crystals it takes. */
 typedef struct { uint8_t enchant; int from, levels, crystals; } Rune;

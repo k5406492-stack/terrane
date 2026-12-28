@@ -180,10 +180,14 @@ static int in_the_way(uint8_t b)
 {
     if (!block_firm(b))
         return FREE;
+    if (b == B_GLASS || b == S_PANE)
+        return MOVES;
+    if (b == B_CHEST || b == B_RUNE_TABLE)
+        return STOPS;
     if (block_shaped(b))
         return shape_slab(b) || shape_stairs(b) || b == S_FENCE || (shape_piston(b) && !piston_out(b)) ? MOVES
              : shape_door(b) || shape_bed(b) || shape_piston(b) || shape_head(b) || shape_portal(b) ? STOPS : BREAKS;
-    return b == B_OBSIDIAN || b == B_CHEST || b == B_FURNACE || b == B_FURNACE_LIT || b == B_RUNE_TABLE || b == B_DOOR || b == B_DOOR_TOP
+    return b == B_OBSIDIAN || b == B_FURNACE || b == B_FURNACE_LIT || b == B_DOOR || b == B_DOOR_TOP
          ? STOPS : MOVES;
 }
 

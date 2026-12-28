@@ -2567,7 +2567,8 @@ typedef struct {
 
 /* The moving picture's own hot tables (Hot): they follow the others */
 typedef struct {
-    Post posts[2][POSTS], before[POSTS];
+    Post posts[2][POSTS];
+    uint32_t before[POSTS];             /* the hits of the row of posts above */
     uint8_t done[2][POSTS];
     RowNote notes[2], mid;
     RowRays rays[SCREEN_H / 2 + 1], half[SCREEN_H + 8];
@@ -2621,7 +2622,7 @@ static DRAW_CODE void post_row(const Squares *q, int row, const Post *p, const u
 
 /* The rows between two with posts (notes a and b): row + 2, then row + 1 and row + 3 */
 static DRAW_CODE void rows_between(const Squares *q, int row, const uint8_t *done, const RowNote *a,
-                         const RowNote *b, const Post *p)
+                         const RowNote *b, const uint32_t *above)
 {
     RowNote *const mid = &hot_rows->mid;
     const uint32_t lim = (uint32_t)WIDE_T2 << 16 < q->r->tmax ? (uint32_t)WIDE_T2 << 16 : q->r->tmax;
@@ -2631,7 +2632,7 @@ static DRAW_CODE void rows_between(const Squares *q, int row, const uint8_t *don
         uint32_t *const h = mid->hit;
         for (int i = 0; i < SCREEN_W / 2; i += 2) {
             if (done[i >> 2]) {
-                h[i] = h[i + 1] = h[i + 2] = h[i + 3] = p[i >> 2].hit;
+                h[i] = h[i + 1] = h[i + 2] = h[i + 3] = above[i >> 2];
                 i += 2;
                 continue;
             }
@@ -2679,7 +2680,8 @@ static DRAW_CODE void rows_between(const Squares *q, int row, const uint8_t *don
 
 static void draw_squares(const Squares *q)
 {
-    Post (*const posts)[POSTS] = hot_rows->posts, *const before = hot_rows->before;
+    Post (*const posts)[POSTS] = hot_rows->posts;
+    uint32_t *const before = hot_rows->before;
     uint8_t (*const done)[POSTS] = hot_rows->done;
     RowNote *const notes = hot_rows->notes;
     const int rh = SCREEN_H / 2;
@@ -2712,7 +2714,8 @@ static void draw_squares(const Squares *q)
         }
         if (g > 0)
             rows_between(q, g * 4 - 4, done[~g & 1], &notes[~g & 1], &notes[g & 1], before);
-        memcpy(before, p, sizeof hot_rows->before);
+        for (int i = 0; i < POSTS; i++)
+            before[i] = p[i].hit;
     }
 }
 #undef SQ_ROW
@@ -3723,26 +3726,24 @@ static int shapes_n;
 static int32_t shape_target = -1;
 int render_shapes_drawn;
 
-/* a sprite in the light and the fog there; the last few kept */
+/* a sprite in the light and the fog there; the last few kept (never one of this shape's own given up) */
+static unsigned shape_now;
 static const uint16_t *sprite_lit(const BoxScene *s, int spr, int shade, int f)
 {
-    enum { KEPT = 64 };
-    static struct { uint32_t key; uint16_t px[256]; } kept[KEPT];
-    static uint32_t light_was;
-    const int glow = spr == SPR_TORCH || spr == SPR_FLAME;
+    enum { KEPT_LOG = 7, KEPT = 1 << KEPT_LOG };
+    static struct { uint32_t key, air; unsigned by; uint16_t px[256]; } kept[KEPT];
+    const int glow = spr == SPR_TORCH || spr == SPR_FLAME || spr == SPR_LANTERN || spr == SPR_LANTERN_TOP;
     const uint32_t light = (uint32_t)s->light[0] | (uint32_t)s->light[1] << 10 | (uint32_t)s->light[2] << 20;
     const uint32_t air = light * 31u ^ (uint32_t)(s->fog[0] << 16 | s->fog[1] << 8 | s->fog[2]);
-    if (air != light_was) {
-        light_was = air;
-        for (int i = 0; i < KEPT; i++)
-            kept[i].key = 0;
-    }
     f &= ~15;
     const uint32_t key = 1u << 31 | (uint32_t)spr << 20 | (uint32_t)shade << 9 | (uint32_t)f;
-    const int at = (int)((key * 2654435761u) >> 26);
-    if (kept[at].key == key)
+    int at = (int)(((key ^ air * 0x9E3779u) * 2654435761u) >> (32 - KEPT_LOG));
+    while (kept[at].key && (kept[at].key != key || kept[at].air != air) && kept[at].by == shape_now)
+        at = (at + 1) & (KEPT - 1);
+    kept[at].by = shape_now;
+    if (kept[at].key == key && kept[at].air == air)
         return kept[at].px;
-    kept[at].key = key;
+    kept[at].key = key, kept[at].air = air;
     for (int i = 0; i < 256; i++) {
         const uint16_t p = SPRITE_PIXELS[spr][i];
         const int c[3] = {(p >> 11) << 3, ((p >> 5) & 63) << 2, (p & 31) << 3};
@@ -3781,6 +3782,8 @@ static int part_sides(const BoxScene *s, const ShapePart *p, const fix cell[3], 
         const int far_one = hi[axis] < 0;          /* the side of its higher coordinate */
         const int tex = p->tex[axis != 1 ? 1 : far_one ? 0 : 2];
         const int face = axis == 0 ? F_X : axis == 2 ? F_Z : far_one ? F_TOP : F_BOTTOM;
+        if (p->hide >> (2 * axis + far_one) & 1)
+            continue;
         Side *o = &out[n++];
         o->axis = (uint8_t)axis, o->c = far_one ? hi[axis] : lo[axis];
         o->a = axis == 0 ? 2 : 0, o->b = axis == 1 ? 2 : 1;
@@ -3940,7 +3943,7 @@ typedef struct {
     const int *clip;
     int e[3], to[3];             /* the eye's cell and its own */
     int water, clear, lit;
-    int loose;                   /* far off: what hides a part of one row hides as much of the next */
+    int loose;                   /* far off: what hides a part of one row hides as much of the next (3: next three) */
 } Sight;
 
 static int sees(const Sight *g, int x, int y)
@@ -4166,11 +4169,12 @@ static int draw_side(uint16_t *fb, const Sight *g, const Side *o)
         if (x0 >= x1)
             continue;
         if (!g->clear) {
-            if (cut && (y & 1)) {
+            const int with = y & (g->loose | 1);              /* goes with the row before */
+            if (cut && with) {
                 x0 = cut0 > x0 ? cut0 : x0, x1 = cut1 < x1 ? cut1 : x1;
                 if (x0 >= x1)
                     continue;
-            } else if ((state == 2 && !g->loose) || y == y0 || !(y & 1)) {
+            } else if ((state == 2 && !g->loose) || y == y0 || !with) {
                 const int w0 = x0, w1 = x1;
                 cut = 0;
                 if (!seen_part(g, y, &x0, &x1)) {
@@ -4259,7 +4263,7 @@ static int may_hide(const fix a[2][3], const fix b[2][3], int later)
     return apart || later;
 }
 
-/* A plant some way off: is all of it seen (1), or none (0)? Four looks at it, for they stand about
+/* A plant (or a window, a lamp) some way off: is all of it seen (1), or none (0)? Four looks at it, for they stand about
  * by the hundred; -1: some of it, so row by row. */
 int render_plant_looks = 1;
 static int plant_seen(const Sight *g, const fix cell[3])
@@ -4282,6 +4286,12 @@ static int plant_seen(const Sight *g, const fix cell[3])
     return n == 4 ? 1 : n ? -1 : 0;
 }
 
+/* thin things that grow: two or four sheets, much air between them */
+static int leafy(uint8_t b)
+{
+    return shape_plant(b) || shape_wild(b) || shape_wheat(b) || b == B_WHEAT || b == B_REEDS || b == B_BERRY_BUSH;
+}
+
 static void draw_shape(uint16_t *fb, const World *w, const BoxScene *s, const ShapeAt *a, const int clip[4])
 {
     Sight g = {.w = w, .s = s, .clip = clip, .e = {FLOOR(s->ex), FLOOR(s->ey), FLOOR(s->ez)}, .to = {a->x, a->y, a->z}};
@@ -4298,15 +4308,21 @@ static void draw_shape(uint16_t *fb, const World *w, const BoxScene *s, const Sh
         f = open_fog((int)(dist >> 12));
 #endif
     g.water = (unsigned)g.e[1] < WORLD_H && w->blocks[WIDX(g.e[0], g.e[1], g.e[2])] == B_WATER;
-    const int far_plant = shape_plant(a->id) && dist > FIX(8) && render_plant_looks, look = far_plant ? plant_seen(&g, cell) : -1;
+    const int far_off = dist > FIX(8) && render_plant_looks, far_plant = far_off && leafy(a->id), look = far_off ? plant_seen(&g, cell) : -1;
     if (!look)
         return;
-    g.loose = shape_plant(a->id) && dist > FIX(4) && render_plant_looks;
+    g.loose = !render_plant_looks ? 0 : dist > FIX(16) ? 3 : dist > (leafy(a->id) ? FIX(4) : FIX(8));
     g.clear = look == 1 || all_clear(w, s, g.e, g.to, g.water);
     g.lit = (int32_t)WIDX(a->x, a->y, a->z) == shape_target;
+    shape_now++;
     ShapePart part[SHAPE_PARTS];
     fix at[SHAPE_PARTS][2][3];
-    const int parts = shape_parts(a->id, world_joins(w, a->x, a->y, a->z, a->id), part);
+    int parts = shape_parts(a->id, world_joins(w, a->x, a->y, a->z, a->id), part);
+    if (far_plant && parts == 4) {                      /* corn a way off: two sheets do for its four */
+        for (int i = 0; i < 2; i++)
+            part[i] = (ShapePart){(uint8_t)(PART_D1 + i), {0, 0, 0}, {16, 16, 16}, {0, part[0].tex[1], 0}, {0, 0, 0}, SIDE_N, 0};
+        parts = 2;
+    }
     for (int i = 0; i < parts; i++)
         for (int k = 0; k < 3; k++)
             at[i][0][k] = cell[k] + part[i].lo[k] * (FIX_ONE / 16), at[i][1][k] = cell[k] + part[i].hi[k] * (FIX_ONE / 16);
@@ -4440,12 +4456,16 @@ static void sprites_find(const BoxScene *s)
 }
 
 /* The shaped blocks that could show, the farthest first. */
+#ifndef PLANT_VIEW
+#define PLANT_VIEW 11
+#endif
 static void shapes_find(const World *w, const BoxScene *s, int view)
 {
     const int cx = chunk_of(FLOOR(s->ex)), cz = chunk_of(FLOOR(s->ez)), n = view / CHUNK + 1;
     const View *v = &s->v;
     const fix tw = SCREEN_W / 2 * PIX_K, th = SCREEN_H / 2 * PIX_K, ball = FIX_FRAC(9, 10);
     const fix rw = fmul(ball, FIX_ONE + tw), rh = fmul(ball, FIX_ONE + th);
+    const fix plants = FIX(view) * PLANT_VIEW / 16;      /* small plants: not quite so far (a few dots high there) */
     shapes_n = 0;
     for (int i = cx - n; i <= cx + n; i++)
         for (int k = cz - n; k <= cz + n; k++) {
@@ -4456,7 +4476,7 @@ static void shapes_find(const World *w, const BoxScene *s, int view)
                 const int x = i * CHUNK + (q->at[m] >> 10), z = k * CHUNK + (q->at[m] >> 6 & 15), y = q->at[m] & 63;
                 const fix dx = FIX(x) + FIX_ONE / 2 - s->ex, dy = FIX(y) + FIX_ONE / 2 - s->ey, dz = FIX(z) + FIX_ONE / 2 - s->ez;
                 const fix a = fmul(dx, v->f[0]) + fmul(dy, v->f[1]) + fmul(dz, v->f[2]);
-                if (a < -ball || a > FIX(view))
+                if (a < -ball || a > FIX(view) || (a > plants && leafy(q->id[m])))
                     continue;
                 fix h = fmul(dx, v->r[0]) + fmul(dz, v->r[2]);
                 h = h < 0 ? -h : h;
@@ -4499,7 +4519,7 @@ static const BoxScene *scene_at(const BoxScene *s, int x, int y, int z)
     const uint32_t i = WIDX(x, y, z);
     const int dark = sun_map && !s->cave && light_shaded(sun_map->shade, i);
     const int lamp = lamps_on && abs(x - FLOOR(s->ex)) < VIEW_MOVE && abs(z - FLOOR(s->ez)) < VIEW_MOVE &&
-                     lamp_map->any[LAMP_SLOT(LAMP_AT(i))] ? lamp_gain[lamp_map->cell[LAMP_AT(i)]] : 0;
+                     lamp_map->any[LAMP_SLOT(LAMP_AT(i))] ? (lamp_gain[lamp_map->cell[LAMP_AT(i)]] + 1) & ~3 : 0;     /* (in steps: fewer pictures to make) */
     if (!dark && !lamp)
         return s;
     in = *s;

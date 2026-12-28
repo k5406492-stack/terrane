@@ -8,11 +8,15 @@ A first-person 3D block-building game for the TI-Nspire CX II calculator, writte
 | | |
 |---|---|
 | ![A village, with its iron guard](docs/village.png) | ![Goats in a blossom grove](docs/blossom.png) |
-| ![Monsters in the woods at night](docs/night.png) | ![Wiring: a lever, spark dust, lamps, pistons and kegs](docs/wiring.png) |
+| ![A desert pyramid](docs/pyramid.png) | ![A temple in the rainforest](docs/jungle_temple.png) |
+| ![A raiders' outpost](docs/outpost.png) | ![A broken gate and its chest](docs/broken_gate.png) |
+| ![Wheat, berries and glass by a house](docs/farm.png) | ![The sand showing through shallow water](docs/shallows.png) |
+| ![Monsters in the woods at night](docs/night.png) | ![Lanterns lighting a village by night](docs/lamplight.png) |
+| ![Wiring: a lever, spark dust, lamps, pistons and kegs](docs/wiring.png) | ![Wolves among the ice spires](docs/spires.png) |
 | ![A portal in the Ember, and a tusker](docs/portal.png) | ![An Ember fortress, a drifter and a cinder wisp](docs/fortress.png) |
-| ![Trading with a smith](docs/trading.png) | ![Crafting at a workbench](docs/crafting.png) |
-| ![Wolves among the ice spires](docs/spires.png) | ![A bone knight in the Hollow](docs/hollow.png) |
-| ![Lanterns lighting a village by night](docs/lamplight.png) | ![The sand showing through shallow water](docs/shallows.png) |
+| ![The bag, with what you wear and the recipes](docs/bag.png) | ![Crafting at a workbench](docs/crafting.png) |
+| ![Trading with a smith](docs/trading.png) | ![Everything there is, in creative](docs/creative.png) |
+| ![A bone knight in the Hollow](docs/hollow.png) | |
 
 ![All the animals and monsters](docs/creatures.png)
 
@@ -23,6 +27,8 @@ picture; shown at twice the calculator's 320 x 240.)
 
 - An endless world from a seed: seas, rivers, mountain ranges, canyons, caves, sixteen kinds of
   land and villages.
+- Buildings to find: desert pyramids, rainforest temples, snow huts, raiders' outposts, wrecks and
+  broken gates. Tall grass, ferns, flowers, canes and big trees grow thick (in worlds made with 2.3 or later).
 - Land drawn out to 960 blocks, the shadows of trees, houses and hills moving with the sun, water you
   can see the bottom of near the shore, and torches and lanterns that light what is round them.
 - Survival (gather, craft, eat, mind the drops) or creative (any block, any time, and flying).
@@ -34,7 +40,7 @@ picture; shown at twice the calculator's 320 x 240.)
 - Villagers who trade for amber, wolves and cats to win over, and iron guards who keep the village safe.
 - Nineteen monsters in survival: zombies, skeletons, spiders, slimes, witches and more, at night, in
   caves, in deep water and in the two worlds below. Lanterns, villages and closed houses keep them
-  away, and MONSTERS: OFF in the options stops them. A puffcap's burst breaks blocks. Make a sword
+  away, and "Monsters: OFF" in the options stops them. A puffcap's burst breaks blocks. Make a sword
   before the first night: bare hands hardly hold them off.
 - Tools and swords of wood, stone, iron and umbrite, a recipe book, a 2 x 2 grid in the bag and 3 x 3 at a workbench, and chests.
 - Animals to feed, villagers who go about their work and go home at night, a twenty-minute day.
@@ -74,7 +80,8 @@ unplug the cable and turn the calculator off and on.
 | Enter, held | eat; draw the bow (let go to shoot) |
 | Shift + Enter | place a block against a chest |
 | + and - | next and previous slot |
-| Tab | the bag and recipes; in creative, every block |
+| Tab | the bag and recipes; in creative, everything there is |
+| × and ÷ | creative: next and previous tab of that list; the next thing in your hand while it is closed |
 | 7 9 1 3 | turn left and right, look down and up |
 | V | the camera: your eyes, behind you, in front of you |
 | T | creative: move the time of day on |

@@ -36,12 +36,15 @@ enum {
     I_BLOSSOM_SAPLING = I_PLANT + PLANTS, I_DARK_SAPLING,
     I_STEW, I_APPLE, I_GOLD_APPLE, I_PIE, I_MELON_SLICE,
     I_CUBES,
-    I_END = I_CUBES + B_COUNT - B_CUBES
+    /* shapes that came later */
+    I_MORE = I_CUBES + B_COUNT - B_CUBES,
+    I_BLUE_FLOWER = I_MORE, I_WHITE_FLOWER, I_PANE,
+    I_END
 };
 #define ICON_COUNT (I_CUBES - ITEM_FIRST)
 /* The item a block is held as, and the block an item is put down as (0: it is no cube). */
 #define ITEM_OF(b) ((b) < B_CUBES ? (int)(b) : I_CUBES + (int)(b) - B_CUBES)
-static inline int item_cube(int i) { return i < B_HELD ? i : i >= I_CUBES && i < I_END ? i - I_CUBES + B_CUBES : 0; }
+static inline int item_cube(int i) { return i < B_HELD ? i : i >= I_CUBES && i < I_MORE ? i - I_CUBES + B_CUBES : 0; }
 
 #define STACK_MAX 64
 #define HOTBAR_SLOTS 9

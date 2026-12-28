@@ -808,27 +808,26 @@ def pane():
 
 
 def chest_face(top):
-    """A chest of warm boards in a dark frame, its lid's seam and an iron catch."""
+    """A chest of warm boards in a dark frame. It is a box 14 wide and 14 high (shapes.c), so its
+    side lies in columns 1 to 14 and rows 2 to 15; its catch is a box of its own."""
     pal = [(140, 92, 36), (156, 106, 44), (168, 118, 52), (184, 132, 62)]
     rim, seam = (72, 46, 20), (54, 34, 16)
     px = tones(pal, (18, 32, 34, 16), field(190 + top, 6, 1, .15))
-    for i in range(S):
-        px[0][i] = px[15][i] = px[i][0] = px[i][15] = rim
-        if 0 < i < 15:
-            px[1][i] = pal[3]
-            px[14][i] = mul(pal[0], .85)
-            if top:
-                px[5][i] = px[10][i] = mul(pal[0], .8)
-            else:
-                px[5][i] = seam
-                px[6][i] = mul(pal[0], .85)
-                px[10][i] = mul(pal[0], .86)
+    y0 = 1 if top else 2
+    y1 = 14 if top else 15
+    for y in range(S):
+        for x in range(S):
+            if x <= 1 or x >= 14 or y <= y0 or y >= y1:
+                px[y][x] = rim
+    for i in range(2, 14):
+        px[y0 + 1][i] = pal[3]
+        px[y1 - 1][i] = mul(pal[0], .85)
+        if not top:
+            px[6][i], px[7][i] = seam, mul(pal[1], .8)
+            px[11][i] = mul(pal[0], .86)
     if not top:
-        for y in range(4, 9):
-            for x in (7, 8):
-                px[y][x] = [(214, 216, 220), (190, 192, 198), (168, 170, 178), (130, 132, 140), (96, 98, 106)][y - 4]
-            px[y][6] = mul(px[y][6], .7)
-            px[y][9] = mul(px[y][9], .6)
+        for x in (1, 14):
+            px[6][x] = seam
     return px
 
 
@@ -1052,8 +1051,8 @@ def rune(top):
         return base
     for x in range(S):
         deep = (3, 4, 4, 5, 6, 5, 4, 4)[x % 8]                 # the cloth hangs down in points
-        for y in range(deep):
-            base[y][x] = cloth_[y][x] if y < deep - 1 else (196, 140, 60)
+        for y in range(deep + 3):                               # (the table is 12 high: rows 4 to 15)
+            base[y][x] = cloth_[y][x] if y < deep + 2 else (196, 140, 60)
     for x0, mark in ((2, ["#.#", "###", "..#", ".##"]), (7, [".#.", "#.#", ".#.", "###"]), (11, ["##.", ".#.", "###", "#.."])):
         for y, r in enumerate(mark):
             for x, c in enumerate(r):
@@ -1063,18 +1062,14 @@ def rune(top):
 
 
 def bell():
-    """A golden bell hung in a dark frame."""
-    px = tones([(38, 34, 34), (46, 41, 40), (54, 48, 46)], (30, 40, 30), field(230, 3, 3))
-    for y in range(S):
-        for x in (0, 1, 14, 15):
-            px[y][x] = DARKPLANK[(y // 3 + x) % 3]
-        px[0][y] = px[1][y] = DARKPLANK[1 + (y // 4) % 2]
-        px[15][y] = DARKPLANK[0]
-    wide = {2: 1, 3: 2, 4: 3, 5: 3, 6: 3, 7: 3, 8: 4, 9: 4, 10: 5, 11: 5, 12: 1}
-    for y, w in wide.items():
-        for x in range(8 - w, 8 + w):
-            c = [(250, 224, 116), (236, 190, 62), (206, 152, 40), (160, 110, 26)]
-            px[y][x] = c[0] if x == 8 - w + 1 else c[3] if x == 7 + w or y in (9, 12) else c[2] if x > 8 else c[1]
+    """The gold a bell is of: its body is rows 3 to 9 of it, its lip rows 10 and 11 (shapes.c)."""
+    px = tones([(214, 156, 38), (232, 180, 54), (244, 198, 74), (252, 218, 108)], (14, 34, 36, 16), field(230, 2, 4))
+    for x in range(S):
+        px[3][x] = px[10][x] = (255, 232, 140)
+        px[9][x] = px[11][x] = (168, 114, 28)
+    for y in range(4, 9):
+        px[y][5] = px[y][6] = (255, 238, 160) if y < 7 else (250, 214, 100)
+        px[y][10] = (186, 130, 32)
     return px
 
 

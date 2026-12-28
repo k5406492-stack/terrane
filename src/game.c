@@ -264,7 +264,7 @@ void game_wake(Game *g)
         by_bed = shape_bed(world_get(&g->world, g->bed_x, g->bed_y, g->bed_z)) &&
                  beside_bed(&g->world, g->bed_x, g->bed_y, g->bed_z, &x, &y, &z);
         if (!by_bed)
-            g->has_bed = 0, game_note(g, "YOUR BED IS GONE");
+            g->has_bed = 0, game_note(g, "Your bed is gone");
     }
     if (!by_bed)
         go_to(g, REALM_SURFACE, FLOOR(x), FLOOR(z));
@@ -425,7 +425,7 @@ void game_portal(Game *g)
     if (!known || !shape_portal(world_get(w, px, py, pz)))
         make_portal(w, x, z, &px, &py, &pz);
     arrive(g, FIX(px) + FIX_ONE / 2, FIX(py), FIX(pz) + FIX_ONE / 2, yaw);
-    game_note(g, down ? "THE EMBER" : "BACK UNDER THE SKY");
+    game_note(g, down ? "The Ember" : "Back under the sky");
 }
 
 void game_travel(Game *g)
@@ -440,7 +440,7 @@ void game_travel(Game *g)
         world_to_realm(w, REALM_HOLLOW);
         worldgen_at(w, w->seed, x, z);
         px = FIX(x) + FIX_ONE / 2, py = FIX(hollow_arrival(w, x, z)), pz = FIX(z) + FIX_ONE / 2;
-        game_note(g, "THE HOLLOW");
+        game_note(g, "The Hollow");
     } else {
         world_to_realm(w, REALM_SURFACE);
         const int rx = g->has_ring ? g->ring_x : FLOOR(g->spawn_x);
@@ -449,7 +449,7 @@ void game_travel(Game *g)
         px = g->has_ring ? FIX(rx) + FIX_ONE / 2 : g->spawn_x;
         py = g->has_ring ? FIX(g->ring_y) : g->spawn_y;
         pz = g->has_ring ? FIX(rz) + FIX_ONE / 2 : g->spawn_z;
-        game_note(g, "BACK UNDER THE SKY");
+        game_note(g, "Back under the sky");
     }
     arrive(g, px, py, pz, yaw);
 }
@@ -627,7 +627,7 @@ static void village_name_note(Game *g)
     const int in = v && village_clear(v, x, z);
     if (in && !g->in_village) {
         static char note[40];
-        snprintf(note, sizeof note, "WELCOME TO %s", village_name(v));
+        snprintf(note, sizeof note, "Welcome to %s", village_name(v));
         game_note(g, note);
         g->note_ms = 3000;
     }
@@ -650,7 +650,7 @@ static void wear_held(Game *g, int by)
     if (g->mode != MODE_SURVIVAL || !slot_wear(s, by, rnd(g) >> 4))
         return;
     static char note[40];
-    snprintf(note, sizeof note, "YOUR %s BROKE", item_name(item));
+    snprintf(note, sizeof note, "Your %s broke", item_name(item));
     game_note(g, note);
 }
 
@@ -672,12 +672,12 @@ static void meet_folk(Game *g, int i, int item, char *note, size_t size)
         {B_LANTERN, 1}, {B_GLASS, 3}, {I_BREAD, 2}, {I_COAL, 3}, {I_COPPER, 2}, {I_IRON, 1}, {I_AMBER, 1},
         {B_BRICKS, 6}, {I_ARROW, 6}, {I_SEEDS, 4}};
     static const char *const WORDS[] = {
-        "GOOD LIGHT TO YOU, TRAVELLER", "BERRIES! I WOULD TRADE FOR BERRIES", "THE STORE HAS TWO CHESTS. HELP YOURSELF",
-        "THE FORGE IS WARM ALL NIGHT", "SHELLBACKS LIKE REEDS, YOU KNOW", "DOORS HERE NEED NO KEY. DO CLOSE THEM",
-        "THE WHEAT IS GOLDEN THIS YEAR", "MIND THE RIFTS. IT IS DIM DOWN THERE"};
+        "Good light to you, traveller", "Berries! I would trade for berries", "The store has two chests. Help yourself",
+        "The forge is warm all night", "Shellbacks like reeds, you know", "Doors here need no key. Do close them",
+        "The wheat is golden this year", "Mind the rifts. It is dim down there"};
     Animal *a = &g->animals.a[i];
     if (animal_likes(A_FOLK, item) && a->fed_ms > 0) {
-        snprintf(note, size, "I AM FULL. COME BACK IN A WHILE");
+        snprintf(note, size, "I am full. Come back in a while");
         return;
     }
     a->act = 0, a->greet_ms = 0, a->walk_ms = a->walk_ms > 0 ? a->walk_ms : 1;      /* stops, and looks at you */
@@ -688,9 +688,9 @@ static void meet_folk(Game *g, int i, int item, char *note, size_t size)
         if (g->mode == MODE_SURVIVAL) {
             use_one(g);
             drops_item(&g->drops, gift, n, a->x, a->y + FIX_ONE, a->z);
-            snprintf(note, size, "THANK YOU! HAVE %d %s", n, item_name(gift));
+            snprintf(note, size, "Thank you! Have %d %s", n, item_name(gift));
         } else {
-            snprintf(note, size, "THANK YOU, TRAVELLER!");
+            snprintf(note, size, "Thank you, traveller!");
         }
         return;
     }
@@ -702,9 +702,9 @@ static void meet_folk(Game *g, int i, int item, char *note, size_t size)
             int vx, vz;
             village_middle(v, &vx, &vz);
             const int dx = vx - x, dz = vz - z, ax = abs(dx), az = abs(dz);
-            snprintf(note, size, "%s IS %d STEPS %s%s OF HERE", village_name(v), (ax > az ? ax : az) / 10 * 10,
-                     2 * az > ax ? dz > 0 ? "NORTH" : "SOUTH" : "",
-                     2 * ax > az ? dx < 0 ? (2 * az > ax ? "-WEST" : "WEST") : (2 * az > ax ? "-EAST" : "EAST") : "");
+            snprintf(note, size, "%s is %d steps %s%s of here", village_name(v), (ax > az ? ax : az) / 10 * 10,
+                     2 * az > ax ? dz > 0 ? "north" : "south" : "",
+                     2 * ax > az ? dx < 0 ? (2 * az > ax ? "-west" : "west") : (2 * az > ax ? "-east" : "east") : "");
             return;
         }
     }
@@ -749,12 +749,12 @@ static void act_on_animal(Game *g, const Input *in)
                 return;
             }
         } else if (kind == A_GUARD) {
-            snprintf(note, sizeof note, "THE IRON GUARD WATCHES OVER THE VILLAGE");
+            snprintf(note, sizeof note, "The iron guard watches over the village");
         } else if (item == I_BUCKET && (kind == A_COW || kind == A_GOAT)) {
             const int young = g->animals.a[i].baby_ms > 0;
             if (!young)
                 held_becomes(g, I_MILK_BUCKET);
-            snprintf(note, sizeof note, young ? "IT IS TOO YOUNG" : "A BUCKET OF MILK");
+            snprintf(note, sizeof note, young ? "It is too young" : "A bucket of milk");
         } else if (item == I_SHEARS && kind == A_SHEEP) {
             const Animal *a = &g->animals.a[i];
             const int wool = animals_shear(&g->animals, i);
@@ -762,21 +762,21 @@ static void act_on_animal(Game *g, const Input *in)
                 drops_item(&g->drops, B_WOOL, wool, a->x, a->y + FIX_ONE, a->z);
             if (wool)
                 wear_held(g, 1);
-            snprintf(note, sizeof note, wool ? "SHORN. IT WILL GROW BACK" : a->baby_ms ? "IT IS TOO YOUNG" : "ITS WOOL IS GROWING BACK");
+            snprintf(note, sizeof note, wool ? "Shorn. It will grow back" : a->baby_ms ? "It is too young" : "Its wool is growing back");
         } else if ((fed = animals_feed(&g->animals, i, item)) != 0) {
             const Animal *a = &g->animals.a[i];
             const int pet = kind == A_WOLF || kind == A_CAT;
             use_one(g);
             g->changes++;
-            snprintf(note, sizeof note, fed == 2 ? "THE %s SNIFFS AT YOU. ANOTHER?" : pet && !a->love_ms ? "THE %s IS YOURS. USE IT: IT SITS" : !a->kept ? "THE %s FOLLOWS YOU. YOU KEEP ENOUGH" : a->baby_ms ? "THE YOUNG %s GROWS"
-                     : a->love_ms ? "THE %s FOLLOWS YOU. FEED ANOTHER" : "THE %s FOLLOWS YOU", animal_name(kind));
+            snprintf(note, sizeof note, fed == 2 ? "The %s sniffs at you. Another?" : pet && !a->love_ms ? "The %s is yours. Use it: it sits" : !a->kept ? "The %s follows you. You keep enough" : a->baby_ms ? "The young %s grows"
+                     : a->love_ms ? "The %s follows you. Feed another" : "The %s follows you", animal_name(kind));
         } else if ((fed = animals_tell(&g->animals, i)) >= 0) {
             g->changes++;
-            snprintf(note, sizeof note, fed ? "THE %s STAYS HERE" : "THE %s COMES WITH YOU", animal_name(kind));
+            snprintf(note, sizeof note, fed ? "The %s stays here" : "The %s comes with you", animal_name(kind));
         } else if (kind == A_SQUID || kind == A_BAT) {
             snprintf(note, sizeof note, "A %s", animal_name(kind));
         } else {
-            snprintf(note, sizeof note, "IT WOULD LIKE %s", item_name(animal_food(kind)));
+            snprintf(note, sizeof note, "It would like %s", item_name(animal_food(kind)));
         }
         game_note(g, note);
         hand_do(&g->hand, HAND_PUT);
@@ -797,7 +797,7 @@ static void hurt(Game *g, int points, int by, int from)
                 const int item = g->worn[i].item;
                 if (slot_wear(&g->worn[i], 1 + points / 5, rnd(g) >> 4)) {
                     static char note[40];
-                    snprintf(note, sizeof note, "YOUR %s BROKE", item_name(item));
+                    snprintf(note, sizeof note, "Your %s broke", item_name(item));
                     game_note(g, note);
                 }
             }
@@ -853,7 +853,7 @@ static void foes(Game *g, int dt)
     hurt(g, b.points, HURT_FOE + b.by, FROM_FRONT + ((off + DEG(45)) & ANGLE_MASK) / DEG(90) % 4);
     if (b.chill_ms) {
         g->player.chill_ms = b.chill_ms, g->chill_by = b.by;
-        game_note(g, b.by == F_WITCH ? "THE BREW SLOWS YOU" : "CHILLED TO THE BONE");
+        game_note(g, b.by == F_WITCH ? "The brew slows you" : "Chilled to the bone");
     }
 }
 
@@ -1076,6 +1076,16 @@ static int stands(const World *w, uint8_t b, int x, int y, int z)
     }
     if (shape_wheat(b) || shape_sapling(b) || shape_plant(b))
         return growth_holds(b, under);
+    if (b == B_REEDS)
+        return under == B_REEDS || block_solid(under);
+    if (b == S_WILD + WILD_TALL_TOP)
+        return under == S_WILD + WILD_TALL;
+    if (b == S_WILD + WILD_TALL && world_get(w, x, y + 1, z) != S_WILD + WILD_TALL_TOP)
+        return 0;
+    if (shape_wild(b))
+        return growth_holds(S_PLANT + PLANT_TUFT, under);
+    if (b == B_BERRY_BUSH || b == B_WHEAT || b == S_LAYER)
+        return block_solid(under);
     if (shape_wire(b) || shape_plate(b) || shape_repeater(b))
         return holds(under);
     if (shape_lever(b) || shape_button(b) || shape_spark_torch(b)) {
@@ -1168,7 +1178,7 @@ static void open_chest(Game *g)
         game_chest_things(g, t->x, t->y, t->z, s);
         i = chests_add(&g->chests, realm, t->x, t->y, t->z);
         if (i < 0) {
-            game_note(g, "NOT ENOUGH MEMORY");
+            game_note(g, "Not enough memory");
             return;
         }
         memcpy(g->chests.all[i].s, s, sizeof s);
@@ -1246,8 +1256,8 @@ static void break_survival(Game *g, const Input *in, int dt)
         g->break_done = 0;
         g->break_need = break_ms_rune(block, game_held(g), g->inv[g->slot].count ? enchant_level(g->inv[g->slot].enchant, E_SWIFT) : 0);
         if (!block_gives(block, game_held(g))) {
-            static const char *const need[5] = {"", "GIVES NOTHING WITHOUT A PICK", "GIVES NOTHING WITHOUT A STONE PICK",
-                                                "GIVES NOTHING WITHOUT AN IRON PICK", "GIVES NOTHING WITHOUT AN UMBRITE PICK"};
+            static const char *const need[5] = {"", "Gives nothing without a pick", "Gives nothing without a stone pick",
+                                                "Gives nothing without an iron pick", "Gives nothing without an umbrite pick"};
             game_note(g, need[block_needs(block)]);
         }
     }
@@ -1303,7 +1313,7 @@ static void blast(Game *g, int bx, int by, int bz, int most)
                 if (y < 1 || y >= WORLD_H || !world_loaded(&g->world, x, z))
                     continue;
                 const uint8_t b = world_get(&g->world, x, y, z);
-                const int hard = block_shaped(b) ? 10 : BLOCK_HARDNESS[b];
+                const int hard = shape_only(b) ? 10 : BLOCK_HARDNESS[b];
                 /* in tenths of a block: so far, and so much more for a hard one */
                 if (!b || !hard || block_liquid(b) ||
                     (dx * dx + dy * dy + dz * dz) * 10 + hard * 2 + (int)(rnd(g) >> 8 & 31) > most)
@@ -1415,7 +1425,7 @@ static void open_furnace(Game *g)
     if (i < 0)
         i = furnaces_add(&g->furnaces, g->world.realm, t->x, t->y, t->z);
     if (i < 0) {
-        game_note(g, "NOT ENOUGH MEMORY");
+        game_note(g, "Not enough memory");
         return;
     }
     g->oven = i;
@@ -1435,13 +1445,13 @@ static void lie_down(Game *g)
 {
     const Pick *t = &g->target;
     if (g->world.realm == REALM_EMBER) {
-        game_note(g, "TOO HOT TO SLEEP HERE");
+        game_note(g, "Too hot to sleep here");
         return;
     }
     g->has_bed = 1, g->bed_realm = g->world.realm, g->bed_x = t->x, g->bed_y = t->y, g->bed_z = t->z;
     g->changes++;
     if (!g->animals.night) {
-        game_note(g, "YOU WILL WAKE HERE. YOU CAN SLEEP AT NIGHT");
+        game_note(g, "You will wake here. You can sleep at night");
         return;
     }
     for (int i = 0; i < FOES_MAX; i++) {
@@ -1449,7 +1459,7 @@ static void lie_down(Game *g)
         const fix dx = f->x - g->player.x, dy = f->y - g->player.y, dz = f->z - g->player.z;
         if (f->alive && !f->dying_ms && dx > -FIX(10) && dx < FIX(10) && dz > -FIX(10) && dz < FIX(10) &&
             dy > -FIX(5) && dy < FIX(5)) {
-            game_note(g, "NOT WITH MONSTERS NEAR");
+            game_note(g, "Not with monsters near");
             return;
         }
     }
@@ -1519,7 +1529,11 @@ static int use_block(Game *g, int press)
 }
 
 /* grass and dry twigs give way to what is put there */
-static int soft(uint8_t b) { return b == S_PLANT + PLANT_TUFT || b == S_PLANT + PLANT_DEAD; }
+static int soft(uint8_t b)
+{
+    return b == S_PLANT + PLANT_TUFT || b == S_PLANT + PLANT_DEAD || b == S_LAYER || b == S_WILD + WILD_FERN ||
+           b == S_WILD + WILD_TALL || b == S_WILD + WILD_TALL_TOP;
+}
 
 /* Could block b go there: the cell free, nobody in it? */
 static int fits(const Game *g, uint8_t b, int x, int y, int z)
@@ -1587,7 +1601,7 @@ static void put_shape_down(Game *g, int item)
         b += t->ny || in ? 0 : 1 + against;
     } else if (b == S_BUTTON) {
         if (t->ny || !holds(at)) {
-            game_note(g, "A BUTTON GOES ON A WALL");
+            game_note(g, "A button goes on a wall");
             return;
         }
         b += against;
@@ -1597,7 +1611,7 @@ static void put_shape_down(Game *g, int item)
         b += g->player.pitch < -DEG(50) ? DIR_UP : side_across(side);
     } else if (b == S_LADDER) {
         if (t->ny || !holds(at)) {
-            game_note(g, "A LADDER HANGS ON A WALL");
+            game_note(g, "A ladder hangs on a wall");
             return;
         }
         b += against;
@@ -1613,7 +1627,7 @@ static void put_shape_down(Game *g, int item)
         b += side;
         if (!block_solid(world_get(w, x, y - 1, z)) || !block_solid(world_get(w, hx, y - 1, hz)) ||
             !fits(g, (uint8_t)b, x, y, z) || !fits(g, (uint8_t)(b + 4), hx, y, hz)) {
-            game_note(g, "NO ROOM FOR A BED");
+            game_note(g, "No room for a bed");
             return;
         }
         world_edit(&g->world, hx, y, hz, (uint8_t)(b + 4));
@@ -1621,7 +1635,7 @@ static void put_shape_down(Game *g, int item)
         return;
     } else if (shape_wheat((uint8_t)b) || shape_sapling((uint8_t)b) || shape_plant((uint8_t)b)) {
         if (!growth_holds((uint8_t)b, world_get(w, x, y - 1, z))) {
-            game_note(g, shape_wheat((uint8_t)b) ? "SEEDS NEED TILLED SOIL: USE A HOE" : "IT NEEDS EARTH OR GRASS");
+            game_note(g, shape_wheat((uint8_t)b) ? "Seeds need tilled soil: use a hoe" : "It needs earth or grass");
             return;
         }
     }
@@ -1655,7 +1669,7 @@ static void eat(Game *g, int item, int dt)
     if (g->food >= FOOD_MAX) {
         g->eat_ms = 0;
         if (!g->use_held)
-            game_note(g, "YOU ARE NOT HUNGRY");
+            game_note(g, "You are not hungry");
         return;
     }
     if (g->eat_ms / 220 != (g->eat_ms + dt) / 220)
@@ -1714,7 +1728,7 @@ static void bucket(Game *g, int item)
             return;
         const uint8_t b = world_get(w, x, y, z);
         if (b == B_GLOWWATER) {
-            game_note(g, "THE GLOW RUNS OUT OF THE BUCKET");
+            game_note(g, "The glow runs out of the bucket");
             return;
         }
         const int ran = world_edited(w, x, y, z);
@@ -1737,7 +1751,7 @@ static void bucket(Game *g, int item)
     held_becomes(g, I_BUCKET);
     if (item == I_WATER_BUCKET && w->realm == REALM_EMBER) {
         chips_puff(&g->chips, FIX(x) + FIX_ONE / 2, FIX(y) + FIX_ONE / 2, FIX(z) + FIX_ONE / 2, FIX_ONE / 2, 230, 230, 235, 6);
-        game_note(g, "THE WATER BOILS AWAY");
+        game_note(g, "The water boils away");
         return;
     }
     world_edit(w, x, y, z, item == I_LAVA_BUCKET ? B_LAVA : B_WATER);
@@ -1793,7 +1807,7 @@ static void strike_fire(Game *g)
     } else {
         chips_puff(&g->chips, FIX(x) + FIX_ONE / 2, FIX(y) + FIX_ONE / 2, FIX(z) + FIX_ONE / 2, FIX_ONE / 4, 255, 170, 60, 4);
         if (g->world.realm != REALM_HOLLOW && world_get(&g->world, t->x, t->y, t->z) == B_OBSIDIAN && game_open_portal(g, x, y, z))
-            game_note(g, "A PORTAL OPENS");
+            game_note(g, "A portal opens");
     }
     wear_held(g, 1);
 }
@@ -1843,7 +1857,7 @@ static int bow(Game *g, const Input *in, int press, int dt)
     const int free = g->mode == MODE_CREATIVE;
     if (in->place_held && (g->draw_ms || press)) {
         if (!free && !inv_count(g->inv, I_ARROW)) {
-            game_note(g, "YOU HAVE NO ARROWS");
+            game_note(g, "You have no arrows");
             return 0;
         }
         g->draw_ms = g->draw_ms + dt < DRAW_MS ? g->draw_ms + dt : DRAW_MS;
@@ -1869,7 +1883,7 @@ static int bow(Game *g, const Input *in, int press, int dt)
 /* The deep horn, from an older game's bag: what it called is no more. */
 static void blow_horn(Game *g)
 {
-    game_note(g, "IT ECHOES FAR BELOW. NOBODY ANSWERS");
+    game_note(g, "It echoes far below. Nobody answers");
     hand_do(&g->hand, HAND_PUT);
 }
 
@@ -1897,14 +1911,14 @@ static void place(Game *g, const Input *in, int dt)
         const Slot was = *b;
         *b = *a, *a = was;
         hand_do(&g->hand, HAND_PUT);
-        game_note(g, was.count ? "YOU CHANGE ARMOUR" : "YOU PUT IT ON");
+        game_note(g, was.count ? "You change armour" : "You put it on");
     } else if (press && (item == I_BUCKET || item == I_WATER_BUCKET || item == I_LAVA_BUCKET)) {
         bucket(g, item);
     } else if (press && item == I_MILK_BUCKET) {
         g->player.chill_ms = 0;         /* (it cures what ails you) */
         held_becomes(g, I_BUCKET);
         hand_do(&g->hand, HAND_PUT);
-        game_note(g, "FRESH MILK");
+        game_note(g, "Fresh milk");
     } else if (press && item == I_LIGHTER && t->hit) {
         strike_fire(g);
     } else if (press && item == I_BONES && t->hit && feed_plant(g)) {
@@ -1914,7 +1928,7 @@ static void place(Game *g, const Input *in, int dt)
         if (item_tool(item, &level) == TOOL_HOE) {
             till(g);
         } else if (item == B_WHEAT && g->mode == MODE_SURVIVAL) {
-            game_note(g, "PLANT SEEDS ON TILLED SOIL INSTEAD");
+            game_note(g, "Plant seeds on tilled soil instead");
             g->place_wait = 2000;
         } else if (item_shape(item)) {
             put_shape_down(g, item);
@@ -1944,7 +1958,7 @@ static void sleep_on(Game *g, int dt)
     foes_reset(&g->foes, rnd(g));
     g->night_was = 1;
     g->changes++;
-    game_note(g, "GOOD MORNING");
+    game_note(g, "Good morning");
 }
 
 void game_update(Game *g, const Input *in, int dt_ms)
@@ -2006,7 +2020,7 @@ void game_update(Game *g, const Input *in, int dt_ms)
     g->animals.night = !g->clock_off && day_light(g->day_ms, RENDER_LIGHTS) < RENDER_LIGHTS / 3;
     if (g->animals.night && !g->night_was && g->mode == MODE_SURVIVAL && !g->peaceful &&
         g->world.realm == REALM_SURFACE) {
-        game_note(g, "NIGHT FALLS. MONSTERS ARE ABOUT");
+        game_note(g, "Night falls. Monsters are about");
         g->note_ms = 3000;
     }
     g->night_was = g->animals.night;
@@ -2016,7 +2030,7 @@ void game_update(Game *g, const Input *in, int dt_ms)
         g->changes++;
         if (g->mode == MODE_SURVIVAL)
             drops_xp(&g->drops, 1 + (int)(rnd(g) % 7), g->animals.bx, g->animals.by + FIX_ONE / 2, g->animals.bz);
-        game_note(g, "A YOUNG ONE IS BORN");
+        game_note(g, "A young one is born");
     }
     if (!g->clock_off)
         weather_update(&g->weather, &g->world, &g->raining, &g->weather_ms, rnd(g) >> 3, FLOOR(g->player.x), FLOOR(g->player.z), dt_ms);
@@ -2033,7 +2047,7 @@ void game_update(Game *g, const Input *in, int dt_ms)
     if (game_in_ring(g) && g->player.on_ground && !g->bag_open) {
         if (g->rift_armed) {
             if (g->rift_ms == 0)
-                game_note(g, "THE RIFT IS OPENING");
+                game_note(g, "The rift is opening");
             g->rift_ms += dt_ms;
             if (g->rift_ms >= RIFT_MS)
                 g->travelling = 1;
@@ -2049,7 +2063,7 @@ void game_update(Game *g, const Input *in, int dt_ms)
             g->portal_ms = 0;
         } else if (g->portal_ms >= 0 && !g->bag_open) {
             if (g->portal_ms == 0)
-                game_note(g, "THE PORTAL DRAWS YOU IN");
+                game_note(g, "The portal draws you in");
             g->portal_ms += dt_ms;
             if (g->portal_ms >= (g->mode == MODE_CREATIVE ? 800 : PORTAL_MS))
                 g->travelling = 2;
@@ -2102,7 +2116,7 @@ void game_update(Game *g, const Input *in, int dt_ms)
             use_one(g);
             if (g->mode == MODE_SURVIVAL)
                 drops_item(&g->drops, item, n, f->x, f->y + FIX_ONE, f->z);
-            snprintf(note, sizeof note, "THE TUSKER GIVES YOU %d %s", n, item_name(item));
+            snprintf(note, sizeof note, "The Tusker gives you %d %s", n, item_name(item));
             game_note(g, note);
             hand_do(&g->hand, HAND_PUT);
         }
@@ -2155,17 +2169,16 @@ void game_draw_count(uint16_t *fb, int n, int x, int y)
 {
     char num[12];
     const char *s = fmt_int(num, n);
-    draw_text_shadow(fb, s, x + 18 - draw_text_width(s, 1), y + 10, 1, RGB(255, 255, 255),
-                     RGB(30, 30, 40));
+    ui_text(fb, s, x + 18 - draw_text_width(s, 1), y + 10, UI_WHITE);
 }
 
 /* what Enter would do here */
 static const char *hint(const Game *g)
 {
     const uint8_t b = g->target.hit ? world_get(&g->world, g->target.x, g->target.y, g->target.z) : B_AIR;
-    return b == B_CHEST ? "ENTER: OPEN THE CHEST" : b == B_WORKBENCH ? "ENTER: MAKE THINGS" : b == B_FURNACE || b == B_FURNACE_LIT ? "ENTER: USE THE FURNACE"
-         : b == B_RUNE_TABLE ? "ENTER: PUT A RUNE ON WHAT YOU HOLD"
-         : shape_bed(b) ? g->animals.night ? "ENTER: SLEEP" : "ENTER: WAKE HERE FROM NOW ON" : 0;
+    return b == B_CHEST ? "Enter: open the chest" : b == B_WORKBENCH ? "Enter: make things" : b == B_FURNACE || b == B_FURNACE_LIT ? "Enter: use the furnace"
+         : b == B_RUNE_TABLE ? "Enter: put a rune on what you hold"
+         : shape_bed(b) ? g->animals.night ? "Enter: sleep" : "Enter: wake here from now on" : 0;
 }
 
 /* how much of a thing's life is left, along the bottom of its slot */
@@ -2215,11 +2228,19 @@ static void draw_kept(uint16_t *fb, const uint16_t *t, int x, int y)
     }
 }
 
+/* a line at the top left on a darker strip; row: where, moved on to the next */
+static void info_line(uint16_t *fb, const char *s, int *row)
+{
+    draw_dim(fb, 1, *row - 1, draw_text_width(s, 1) + 3, 9);
+    draw_text(fb, s, 2, *row, 1, RGB(224, 224, 224));
+    *row += 9;
+}
+
 static void draw_hud(Game *g, uint16_t *fb)
 {
     if (g->hud_off)
         return;
-    const uint16_t white = RGB(255, 255, 255), dark = RGB(30, 30, 40);
+    const uint16_t dark = RGB(0, 0, 0);
     /* crosshair: from outside, on the spot your eyes look at */
     int cx = SCREEN_W / 2, cy = SCREEN_H / 2, aim = 1;
     Camera c;
@@ -2233,45 +2254,43 @@ static void draw_hud(Game *g, uint16_t *fb)
     } else {
         hand_draw(fb, &g->hand);
     }
-    if (aim) {
-        draw_fill(fb, cx - 5, cy, 11, 2, dark);
-        draw_fill(fb, cx, cy - 5, 2, 11, dark);
-        draw_fill(fb, cx - 5, cy - 1, 11, 2, white);
-        draw_fill(fb, cx - 1, cy - 5, 2, 11, white);
-    }
-    /* how far a block is broken */
-    if (aim && g->mode == MODE_SURVIVAL && g->break_at >= 0 && g->break_need > 0) {
-        const int w = 30 * (g->break_done < g->break_need ? g->break_done : g->break_need) /
-                      g->break_need;
-        draw_fill(fb, cx - 16, cy + 10, 32, 5, dark);
-        draw_fill(fb, cx - 15, cy + 11, w, 3, RGB(255, 236, 160));
-    }
+    if (aim)                             /* the view turned inside out, so it shows on anything */
+        for (int k = -4; k <= 4; k++)
+            for (int up = 0; up < 2; up++) {
+                uint16_t *const p = &fb[(up ? cy + k : cy) * SCREEN_W + (up ? cx : cx + k)];
+                if (up && !k)
+                    continue;
+                const int g6 = *p >> 5 & 63;
+                *p = g6 > 22 && g6 < 42 ? RGB(255, 255, 255) : (uint16_t)~*p;     /* (grey turned round is grey) */
+            }
 
     /* a bow, how far it is drawn */
     if (aim && g->draw_ms) {
-        draw_fill(fb, cx - 16, cy + 10, 32, 5, dark);
-        draw_fill(fb, cx - 15, cy + 11, 30 * g->draw_ms / DRAW_MS, 3, g->draw_ms < DRAW_MS ? RGB(236, 236, 236) : RGB(128, 232, 60));
+        draw_fill(fb, cx - 9, cy + 9, 18, 4, dark);
+        draw_fill(fb, cx - 8, cy + 10, 16 * g->draw_ms / DRAW_MS, 2, g->draw_ms < DRAW_MS ? RGB(236, 236, 236) : RGB(128, 255, 32));
     }
     /* the creature you are fighting: its name and what health it has left */
     if (g->foe_ms > 0 && g->foe_of) {
         const char *s = foe_name(g->foe_kind);
-        const int w = 60, x = (SCREEN_W - w) / 2, left = (w - 2) * (g->foe_hp > 0 ? g->foe_hp : 0) / g->foe_of;
-        draw_text_shadow(fb, s, (SCREEN_W - draw_text_width(s, 1)) / 2, 8, 1, white, dark);
-        draw_fill(fb, x, 19, w, 5, dark);
-        if (g->foe_hp > 0)
-            draw_fill(fb, x + 1, 20, left ? left : 1, 3, RGB(226, 70, 56));
+        const int w = 182, x = (SCREEN_W - w) / 2, left = w * (g->foe_hp > 0 ? g->foe_hp : 0) / g->foe_of;
+        ui_centred(fb, s, SCREEN_W / 2, 3, UI_WHITE);
+        draw_fill(fb, x, 13, w, 5, RGB(76, 0, 8)), draw_fill(fb, x + 1, 14, w - 2, 1, RGB(110, 8, 20));
+        if (left)
+            draw_fill(fb, x, 13, left, 5, RGB(200, 10, 40)), draw_fill(fb, x, 14, left, 1, RGB(255, 90, 110));
+        for (int k = 1; k < 10; k++)                  /* in ten parts */
+            draw_fill(fb, x + k * w / 10, 13, 1, 5, RGB(50, 0, 6));
     }
 
     /* hotbar, hearts and air */
-    const int n = HOTBAR_SLOTS, x0 = (SCREEN_W - n * UI_CELL - 2) / 2, y0 = SCREEN_H - UI_CELL - 5;
+    const int n = HOTBAR_SLOTS, x0 = (SCREEN_W - n * UI_BAR_CELL - 2) / 2, y0 = SCREEN_H - UI_BAR_CELL - 2;
     ui_hotbar(fb, x0, y0, n);
     for (int i = 0; i < n; i++) {
-        const int x = x0 + 1 + i * UI_CELL;
+        const int x = x0 + 2 + i * UI_BAR_CELL;
         if (g->inv[i].count) {
-            draw_kept(fb, picture_of(g->inv[i].item), x + 1, y0 + 2);
+            draw_kept(fb, picture_of(g->inv[i].item), x + 1, y0 + 3);
             if (g->mode == MODE_SURVIVAL && g->inv[i].count > 1)
-                game_draw_count(fb, g->inv[i].count, x, y0 + 1);
-            game_draw_wear(fb, &g->inv[i], x, y0 + 1);
+                game_draw_count(fb, g->inv[i].count, x, y0 + 2);
+            game_draw_wear(fb, &g->inv[i], x, y0 + 2);
         }
     }
     ui_hotbar_pick(fb, x0, y0, g->slot);
@@ -2279,55 +2298,61 @@ static void draw_hud(Game *g, uint16_t *fb)
         /* experience, over the hotbar; hearts left, food right; armour and air over them */
         int into, of;
         const int level = xp_level(g->xp, &into, &of);
-        draw_fill(fb, x0, y0 - 6, 164, 5, dark);
-        draw_fill(fb, x0 + 1, y0 - 5, 162, 3, RGB(52, 62, 48));
-        draw_fill(fb, x0 + 1, y0 - 5, 162 * into / of, 3, RGB(128, 232, 60));
-        ui_row(fb, x0 + 83, y0 - 16, g->food, ROW_FOOD);
+        draw_fill(fb, x0, y0 - 7, 182, 5, RGB(0, 0, 0)), draw_fill(fb, x0 + 1, y0 - 6, 180, 3, RGB(48, 60, 36));
+        if (into)
+            draw_fill(fb, x0 + 1, y0 - 6, 180 * into / of, 3, RGB(128, 255, 32)),
+            draw_fill(fb, x0 + 1, y0 - 4, 180 * into / of, 1, RGB(80, 180, 20));
+        for (int k = 1; k < 18; k++)                  /* in eighteen parts */
+            draw_fill(fb, x0 + k * 182 / 18, y0 - 6, 1, 3, RGB(20, 40, 10));
+        ui_row(fb, x0 + 101, y0 - 17, g->food, ROW_FOOD);
         int points = 0;
         for (int i = 0; i < WORN_SLOTS; i++)
             points += g->worn[i].count ? item_armour(g->worn[i].item) : 0;
         if (points)
-            ui_row(fb, x0, y0 - 26, points, ROW_ARMOUR);
-        ui_hearts(fb, x0, y0 - 16, g->health,
+            ui_row(fb, x0, y0 - 27, points, ROW_ARMOUR);
+        ui_hearts(fb, x0, y0 - 17, g->health,
                   g->hurt_ms > 0 ? HEARTS_HURT : !g->player.chill_ms ? HEARTS
                   : g->chill_by == F_WITCH ? HEARTS_BREWED : HEARTS_CHILLED);
         if (g->air_ms < AIR_MS)
-            ui_hearts(fb, x0 + 83, y0 - 26, (g->air_ms * 20 + AIR_MS - 1) / AIR_MS, BUBBLES);
+            ui_hearts(fb, x0 + 101, y0 - 27, (g->air_ms * 20 + AIR_MS - 1) / AIR_MS, BUBBLES);
         if (level) {                                  /* its number, over the bar */
             char lv[12];
             const char *l = fmt_int(lv, level);
-            const int lx = (SCREEN_W - draw_text_width(l, 1)) / 2 + 1, ly = y0 - 8;
+            const int lx = (SCREEN_W - draw_text_width(l, 1)) / 2, ly = y0 - 13;
             for (int k = 0; k < 4; k++)
                 draw_text(fb, l, lx + (k == 0) - (k == 1), ly + (k == 2) - (k == 3), 1, dark);
-            draw_text(fb, l, lx, ly, 1, RGB(170, 255, 96));
+            draw_text(fb, l, lx, ly, 1, RGB(128, 255, 32));
         }
     }
     const char *line = g->note_ms > 0 && g->note ? g->note
                      : g->name_ms > 0 ? item_name(game_held(g))
                      : hint(g);
     if (line && *line)
-        draw_text_shadow(fb, line, (SCREEN_W - draw_text_width(line, 1)) / 2,
-                         y0 - (g->mode == MODE_SURVIVAL ? 38 : 24), 1,
-                         g->note_ms > 0 ? RGB(255, 220, 160) : white, dark);
+        ui_centred(fb, line, SCREEN_W / 2, y0 - (g->mode == MODE_SURVIVAL ? 38 : 18), g->note_ms > 0 ? RGB(255, 236, 190) : UI_WHITE);
 
-    /* frame rate, and position when asked */
+    /* frame rate, and position when asked: each line on a grey strip */
     char buf[48], num[12];
+    int row = g->foe_ms > 0 && g->foe_of ? 21 : 2;    /* (under the bar of what you fight) */
     if (g->fps > 0) {
         int i = 0;
-        append(buf, &i, "FPS ");
         append(buf, &i, fmt_int(num, g->fps));
-        draw_text_shadow(fb, buf, 4, 4, 1, white, dark);
+        append(buf, &i, " fps");
+        info_line(fb, buf, &row);
     }
     if (g->show_info) {
-        const int vals[4] = {FLOOR(g->player.x), FLOOR(g->player.y), FLOOR(g->player.z),
-                             g->player.yaw * 360 / ANGLE_STEPS};
-        const char *names[4] = {"X ", " Y ", " Z ", " FACING "};
+        static const char *const WAY[8] = {"north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west"};
+        const int vals[3] = {FLOOR(g->player.x), FLOOR(g->player.y), FLOOR(g->player.z)};
+        const int turn = g->player.yaw * 360 / ANGLE_STEPS;
         int i = 0;
-        for (int k = 0; k < 4; k++) {
-            append(buf, &i, names[k]);
+        for (int k = 0; k < 3; k++) {
+            append(buf, &i, k ? " / " : "XYZ: ");
             append(buf, &i, fmt_int(num, vals[k]));
         }
-        draw_text_shadow(fb, buf, 4, 14, 1, white, dark);
+        info_line(fb, buf, &row);
+        i = 0;
+        append(buf, &i, "Facing: "), append(buf, &i, WAY[(turn + 22) / 45 & 7]);
+        append(buf, &i, " ("), append(buf, &i, fmt_int(num, turn)), append(buf, &i, ")");
+        info_line(fb, buf, &row);
     }
     /* the rift opening: a violet edge that grows */
     if (g->rift_ms > 0) {
@@ -2355,19 +2380,26 @@ static void draw_hud(Game *g, uint16_t *fb)
 
 static void draw_knocked_out(const Game *g, uint16_t *fb)
 {
-    char by[40];
+    char by[48];
     if (g->hurt_by >= HURT_FOE)
-        snprintf(by, sizeof by, "BY A %s", foe_name(g->hurt_by - HURT_FOE));
+        snprintf(by, sizeof by, "A %s got you", foe_name(g->hurt_by - HURT_FOE));
     else
-        snprintf(by, sizeof by, "%s", g->hurt_by == HURT_AIR ? "OUT OF AIR" : g->hurt_by == HURT_HUNGER ? "BY HUNGER" : g->hurt_by == HURT_LAVA ? "IN LAVA"
-                 : g->hurt_by == HURT_FIRE ? "BY FIRE" : g->hurt_by == HURT_BLAST ? "IN A BLAST" : "BY A LONG FALL");
-    draw_dim(fb, 0, 0, SCREEN_W, SCREEN_H);
-    draw_dim(fb, 0, 0, SCREEN_W, SCREEN_H);
-    draw_label(fb, "KNOCKED OUT", 58, 3, RGB(255, 200, 180));
-    draw_label(fb, by, 88, 2, RGB(255, 200, 180));
-    draw_label(fb, g->has_bed ? "YOU WAKE UP BY YOUR BED," : "YOU WAKE UP WHERE THE WORLD STARTED,", 124, 1, RGB(240, 240, 250));
-    draw_label(fb, "WITH EVERYTHING IN YOUR BAG", 136, 1, RGB(240, 240, 250));
-    draw_label(fb, "ENTER: WAKE UP      ESC: SAVE AND QUIT", 170, 1, RGB(255, 236, 160));
+        snprintf(by, sizeof by, "%s", g->hurt_by == HURT_AIR ? "You ran out of air" : g->hurt_by == HURT_HUNGER ? "You had nothing to eat"
+                 : g->hurt_by == HURT_LAVA ? "You fell in the lava" : g->hurt_by == HURT_FIRE ? "You burned up"
+                 : g->hurt_by == HURT_BLAST ? "You were too near the blast" : "You fell too far");
+    /* the view, red: a third of it, more red further down */
+    for (int y = 0; y < SCREEN_H; y++) {
+        const uint16_t red = (uint16_t)((7 + y * 7 / SCREEN_H) << 11);
+        for (uint16_t *p = fb + y * SCREEN_W, *const end = p + SCREEN_W; p < end; p++)
+            *p = (uint16_t)((*p >> 2 & 0x39E7) + (*p >> 3 & 0x18E3) + red);
+    }
+    const char *const title = "You Died!";
+    draw_text_shadow(fb, title, (SCREEN_W - draw_text_width(title, 2)) / 2, 58, 2, UI_WHITE, DRAW_SHADE(UI_WHITE));
+    ui_centred(fb, by, SCREEN_W / 2, 86, UI_WHITE);
+    ui_centred(fb, g->has_bed ? "You wake up by your bed," : "You wake up where the world started,", SCREEN_W / 2, 102, UI_GREY);
+    ui_centred(fb, "with everything still in your bag.", SCREEN_W / 2, 112, UI_GREY);
+    ui_button(fb, 60, 132, 200, 20, "Enter: Wake Up", 1);
+    ui_button(fb, 60, 156, 200, 20, "Esc: Save and Quit", 0);
 }
 
 /* Can animal i be on the screen? A ball 2 blocks round it, its heart too; a squid only with your
@@ -2556,13 +2588,17 @@ void game_draw(Game *g, uint16_t *fb, int scale)
     if (game_bag_still(g))
         return;
     if (g->bag_open && !g->knocked_out) {
-        /* the view once, dimmed, and the Tab screen's boxes over it; after that only the
-         * boxes, when something in them changes */
+        /* the view once, dimmed and kept, and the Tab screen over it; after that only that, when
+         * something in it changes */
+        static uint16_t under_bag[SCREEN_W * SCREEN_H];
         if (!g->bag_drawn) {
             Camera c;
             view_setup(g, &c);
             render_world(fb, &g->world, &c, scale, -1);
-            draw_dim(fb, 0, 0, SCREEN_W, SCREEN_H);
+            draw_dim(fb, 0, 0, SCREEN_W, SCREEN_H), draw_dim(fb, 0, 0, SCREEN_W, SCREEN_H);
+            memcpy(under_bag, fb, sizeof under_bag);
+        } else {
+            memcpy(fb, under_bag, sizeof under_bag);
         }
         bag_draw(g, fb);
         g->bag_drawn = 1, g->bag_shown = bag_key(g);
@@ -2572,22 +2608,16 @@ void game_draw(Game *g, uint16_t *fb, int scale)
     if (g->knocked_out && g->out_drawn)
         return;                         /* still on screen: it cost 114 ms a frame redrawn */
     if (g->sleep_ms > 0) {
-        draw_fill(fb, 0, 0, SCREEN_W, SCREEN_H, RGB(10, 12, 26));
-        draw_label(fb, "SLEEPING", 100, 2, RGB(170, 180, 230));
-        draw_label(fb, "THE NIGHT GOES BY", 128, 1, RGB(130, 138, 180));
+        draw_fill(fb, 0, 0, SCREEN_W, SCREEN_H, RGB(8, 10, 22));
+        ui_centred(fb, "Sleeping...", SCREEN_W / 2, 104, UI_WHITE);
+        ui_centred(fb, "The night goes by", SCREEN_W / 2, 122, UI_GREY);
         return;
     }
     if (g->travelling) {                /* shown while the other realm is made */
-        if (g->travelling == 2) {
-            draw_fill(fb, 0, 0, SCREEN_W, SCREEN_H, RGB(34, 12, 40));
-            draw_label(fb, g->world.realm == REALM_SURFACE ? "INTO THE EMBER" : "BACK TO THE SURFACE", 104, 2, RGB(240, 150, 110));
-            draw_label(fb, "THROUGH THE PORTAL", 132, 1, RGB(200, 130, 240));
-            return;
-        }
-        draw_fill(fb, 0, 0, SCREEN_W, SCREEN_H, RGB(18, 12, 30));
-        draw_label(fb, g->world.realm == REALM_SURFACE ? "INTO THE HOLLOW" : "BACK TO THE SURFACE",
-                   104, 2, RGB(190, 160, 250));
-        draw_label(fb, "THE RIFT IS OPEN", 132, 1, RGB(140, 220, 210));
+        const int ember = g->travelling == 2;
+        ui_dirt(fb, 0, SCREEN_H, 4);
+        ui_centred(fb, g->world.realm != REALM_SURFACE ? "Back to the surface" : ember ? "Into the Ember" : "Into the Hollow", SCREEN_W / 2, 100, UI_WHITE);
+        ui_centred(fb, ember ? "Through the portal..." : "Through the rift...", SCREEN_W / 2, 122, ember ? RGB(200, 130, 240) : RGB(140, 220, 210));
         return;
     }
     Camera c;

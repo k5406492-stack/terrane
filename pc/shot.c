@@ -393,7 +393,7 @@ static int view(uint32_t seed, const char *out, int argc, char **argv)
         Pause p = {0};
         p.sel = atoi(getenv("SHOT_PAUSE")) % 10, p.page = atoi(getenv("SHOT_PAUSE")) / 10;   /* 13: options, 3 */
         p.full_detail = scale == 1;
-        p.message = pause_button(p.page, p.sel) == PAUSE_SAVE ? "SAVED" : 0;
+        p.message = pause_button(p.page, p.sel) == PAUSE_SAVE ? "Saved" : 0;
         pause_dim(fb);
         pause_draw(fb, &p, &g);
     }
@@ -442,7 +442,7 @@ int main(int argc, char **argv)
         t.changes = 1234;
         t.picture = getenv("SHOT_PICTURE") ? (unsigned)atoi(getenv("SHOT_PICTURE")) : 0;
         if (!strcmp(m, "loading")) {
-            title_message(fb, t.picture, "MAKING A NEW WORLD...", "THIS TAKES A FEW SECONDS");
+            title_message(fb, "Making a new world...", "This takes a few seconds");
             return write_ppm(argv[2], fb, SCREEN_W, SCREEN_H);
         }
         t.damaged = !strcmp(m, "damaged");
@@ -450,7 +450,7 @@ int main(int argc, char **argv)
         t.mode_choice = TITLE_SURVIVAL;
         title_draw(fb, &t);
         if (!strcmp(m, "saving"))
-            title_notice(fb, "SAVING...");
+            title_notice(fb, "Saving...");
         return write_ppm(argv[2], fb, SCREEN_W, SCREEN_H);
     }
     if (argc >= 5 && !strcmp(argv[1], "play")) {
@@ -474,7 +474,7 @@ int main(int argc, char **argv)
         g.fps = 24;
         if (!strcmp(what, "hud")) {
             g.break_at = 0, g.break_need = 1500, g.break_done = 900;
-            game_note(&g, "NEEDS A STONE PICK");
+            game_note(&g, "Needs a stone pick");
         } else if (!strcmp(what, "bag") || !strcmp(what, "creative")) {
             g.bag_open = 1, g.bag_cur = 7, g.bag_held = -1;
             if (g.mode == MODE_CREATIVE)

@@ -511,7 +511,7 @@ class File:
 def as_part(shapes):
     """The bytes after the pictures, from {name: (boxes, hip, shoulder, neck)}."""
     animals, foes = kinds("animals.c"), kinds("foes.c")
-    foe_names = set(re.findall(r'\[F_\w+\] = \{"([^"]+)"', open(os.path.join(HERE, "src", "foes.c"), encoding="utf-8").read()))
+    foe_names = set(n.upper() for n in re.findall(r'\[F_\w+\] = \{"([^"]+)"', open(os.path.join(HERE, "src", "foes.c"), encoding="utf-8").read()))
     f, mods, parts = File(), [], []
     for name, (boxes, hip, shoulder, neck) in shapes.items():
         of = foes if name.split("/")[0] in foe_names else animals
