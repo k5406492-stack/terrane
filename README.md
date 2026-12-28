@@ -20,6 +20,8 @@ A first-person 3D block-building game for the TI-Nspire CX II calculator, writte
 
 ![All the animals and monsters](docs/creatures.png)
 
+![The items](docs/items.png)
+
 (Drawn by the PC build, which runs the same game code, with the creatures put in place for the
 picture; shown at twice the calculator's 320 x 240.)
 

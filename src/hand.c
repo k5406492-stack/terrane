@@ -279,7 +279,15 @@ static void make(const Hand *h)
     made.item = h->item;
     for (int k = 0; k < 3; k++)
         made.light[k] = h->light[k];
-    const uint16_t *const icon = item_icon(h->item);
+    const uint16_t *icon = item_icon(h->item);
+    int level;
+    const int tool = item_tool(h->item, &level);
+    if (icon && (tool == TOOL_AXE || tool == TOOL_HOE)) {     /* over its handle, so its blade faces forward */
+        static uint16_t over[256];
+        for (int k = 0; k < 256; k++)
+            over[k] = icon[(15 - k % 16) * 16 + 15 - k / 16];
+        icon = over;
+    }
     if (icon) {
         lit(made.face[0], icon, h->light, 256);
         lit(made.face[1], icon, h->light, 120);
