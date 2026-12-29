@@ -395,7 +395,7 @@ const uint8_t BLOCK_HARDNESS[B_COUNT] = {
 };
 
 uintptr_t world_lay_from;
-int world_lay[WORLD_MAPS] = {[MAP_BLOCKS] = 768, [MAP_COLS] = 32, [MAP_GAP_LO] = 32, [MAP_GAP_HI] = 32, [MAP_TOPS] = 768, 1024, 32};
+int world_lay[WORLD_MAPS] = {[MAP_BLOCKS] = 768, [MAP_COLS] = 32, [MAP_GAPS] = 32, [MAP_BARE] = 1408, [MAP_TOPS] = 768, 1024, 32};
 
 void *cache_place(void *room, uintptr_t from, int lay)
 {
@@ -416,9 +416,9 @@ int world_alloc(World *w)
     int ok = (w->blocks = map_alloc(w, MAP_BLOCKS, WORLD_VOLUME)) != 0;
     for (int i = 0; i < TOP_LEVELS; i++)
         ok &= (w->tops[i] = map_alloc(w, MAP_TOPS + i, TOP_SIZE(i))) != 0;
-    ok &= (w->gap_lo = map_alloc(w, MAP_GAP_LO, TOP_SIZE(TOP_LEVELS - 1))) != 0;
-    ok &= (w->gap_hi = map_alloc(w, MAP_GAP_HI, TOP_SIZE(TOP_LEVELS - 1))) != 0;
+    ok &= (w->gaps = (uint16_t *)(void *)map_alloc(w, MAP_GAPS, TOP_SIZE(TOP_LEVELS - 1) * 2)) != 0;
     ok &= (w->cols = map_alloc(w, MAP_COLS, WORLD_XZ * WORLD_XZ)) != 0;
+    ok &= (w->bare = (uint16_t *)(void *)map_alloc(w, MAP_BARE, WORLD_XZ * WORLD_XZ * 2)) != 0;
     w->top = 0;
     w->seed = 0;
     for (int i = 0; i < SLOTS; i++)
@@ -692,7 +692,8 @@ void world_free(World *w)
         free(w->had[i]), w->had[i] = 0;
     for (int i = 0; i < TOP_LEVELS; i++)
         w->tops[i] = 0;
-    w->blocks = w->gap_lo = w->gap_hi = w->cols = 0;
+    w->blocks = w->cols = 0;
+    w->gaps = w->bare = 0;
 }
 
 /* 1 + the highest block's y in column (x, z); 0 if all air. Columns start on 32-byte boundaries (map_alloc, WIDX), so they are read 4 blocks at a
@@ -708,6 +709,34 @@ static uint8_t column_height(const World *w, int x, int z)
     return 0;
 }
 
+/* Column (x, z)'s tallest empty stretch under its top (world.h: bare; what is over that if there
+ * is none), a word of four blocks at a time. */
+static uint16_t column_bare(const World *w, int x, int z)
+{
+    const word4 *const col = (const word4 *)(const void *)(w->blocks + WIDX(x, 0, z));
+    const uint8_t *const at = (const uint8_t *)col;
+    const int high = w->cols[COL_IDX(x, z)];
+    int lo = high, n = 0, from = 0;
+    if (high && at[high - 1] == B_WATER) {         /* (the sea or a pond: down to its bottom) */
+        while (lo && (at[lo - 1] == B_WATER || !at[lo - 1]))
+            lo--;
+        return (uint16_t)(lo | BARE_WET | (WORLD_H - lo) << 8);
+    }
+    for (int y = 0; y < high;) {
+        if (!(y & 3) && !col[y >> 2]) {
+            y += 4;
+            continue;
+        }
+        if (at[y]) {
+            if (y - from > n)
+                lo = from, n = y - from;
+            from = y + 1;
+        }
+        y++;
+    }
+    return (uint16_t)(n ? lo | n << 8 : high | (WORLD_H - high) << 8);
+}
+
 /* The finest patch holding column (x, z): the highest of its columns. */
 static uint8_t finest_height(const World *w, int x, int z)
 {
@@ -721,7 +750,7 @@ static uint8_t finest_height(const World *w, int x, int z)
     return top;
 }
 
-/* The empty stretch of the finest patch holding column (x, z): gap_lo, gap_hi. */
+/* The empty stretch of the finest patch holding column (x, z) (world.h: gaps). */
 static void find_gap(World *w, int x, int z)
 {
     const int n = 1 << FINEST_LOG, at = TOP_IDX(TOP_LEVELS - 1, x, z);
@@ -741,7 +770,7 @@ static void find_gap(World *w, int x, int z)
                 lo = from, hi = y;
             from = y + 1;
         }
-    w->gap_lo[at] = (uint8_t)lo, w->gap_hi[at] = (uint8_t)hi;
+    w->gaps[at] = (uint16_t)(lo | hi << 8);
 }
 
 /* A level-i patch's height (i below the finest): the highest of its four quarters. */
@@ -763,7 +792,7 @@ void world_refresh_chunk(World *w, int cx, int cz)
     const int x0 = cx * CHUNK, z0 = cz * CHUNK, f = TOP_LEVELS - 1;
     for (int x = x0; x < x0 + CHUNK; x++)
         for (int z = z0; z < z0 + CHUNK; z++)
-            w->cols[COL_IDX(x, z)] = column_height(w, x, z);
+            w->cols[COL_IDX(x, z)] = column_height(w, x, z), w->bare[COL_IDX(x, z)] = column_bare(w, x, z);
     for (int x = x0; x < x0 + CHUNK; x += 1 << FINEST_LOG)
         for (int z = z0; z < z0 + CHUNK; z += 1 << FINEST_LOG)
             w->tops[f][TOP_IDX(f, x, z)] = finest_height(w, x, z);
@@ -785,7 +814,7 @@ void world_refresh(World *w)
     const int f = TOP_LEVELS - 1;
     for (int x = 0; x < WORLD_XZ; x++)
         for (int z = 0; z < WORLD_XZ; z++)
-            w->cols[COL_IDX(x, z)] = column_height(w, x, z);
+            w->cols[COL_IDX(x, z)] = column_height(w, x, z), w->bare[COL_IDX(x, z)] = column_bare(w, x, z);
     for (int x = 0; x < WORLD_XZ; x += 1 << FINEST_LOG)
         for (int z = 0; z < WORLD_XZ; z += 1 << FINEST_LOG)
             w->tops[f][TOP_IDX(f, x, z)] = finest_height(w, x, z);
@@ -1033,6 +1062,7 @@ void world_set(World *w, int x, int y, int z, Block b)
     if (b != B_AIR) {
         if (y + 1 > *col)
             *col = (uint8_t)(y + 1);
+        w->bare[COL_IDX(x, z)] = column_bare(w, x, z);
         for (int i = 0; i < TOP_LEVELS; i++) {
             uint8_t *t = &w->tops[i][TOP_IDX(i, x, z)];
             if (y + 1 > *t)
@@ -1043,9 +1073,12 @@ void world_set(World *w, int x, int y, int z, Block b)
         return;
     }
     /* removing a block can only lower patches whose height it set, finest first */
-    if (y + 1 != *col)
+    const int was_top = y + 1 == *col;
+    if (was_top)
+        *col = column_height(w, x, z);
+    w->bare[COL_IDX(x, z)] = column_bare(w, x, z);
+    if (!was_top)
         return;
-    *col = column_height(w, x, z);
     const int f = TOP_LEVELS - 1;
     uint8_t *t = &w->tops[f][TOP_IDX(f, x, z)];
     if (y + 1 != *t)

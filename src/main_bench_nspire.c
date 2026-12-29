@@ -349,6 +349,34 @@ static unsigned memory_left(void)
     return n * 64;
 }
 
+/* The largest single piece to be had, in KB: the blocks are one piece of 4 MB */
+static unsigned memory_piece(void)
+{
+    unsigned kb = 0;
+    for (unsigned step = 16384; step >= 16; step /= 2) {
+        void *const p = malloc((size_t)(kb + step) * 1024);
+        if (p)
+            kb += step;
+        free(p);
+    }
+    return kb;
+}
+
+/* All the pieces there are, the largest first, in KB, into the log */
+static void memory_pieces(const char *when)
+{
+    static void *took[24];
+    static char line[200];
+    int n = 0, at = 0;
+    for (unsigned kb; n < 24 && (kb = memory_piece()) >= 16; n++) {
+        took[n] = malloc((size_t)kb * 1024);
+        at += snprintf(line + at, sizeof line - (size_t)at, " %u", kb);
+    }
+    while (n-- > 0)
+        free(took[n]);
+    glog_line(&glog, clock_ms(), "memory: pieces in KB, %s:%s", when, line);
+}
+
 static Camera look(fix x, fix y, fix z, int yaw, int pitch)
 {
     game.player.x = x, game.player.y = y, game.player.z = z;
@@ -364,6 +392,7 @@ static void finish(const char *why)
     glog_close(&glog, clock_ms(), why);
     clock_restore();
     game_free(&game);
+    render_room_free();
     lcd_init(SCR_TYPE_INVALID);
     wait_release();
 }
@@ -467,11 +496,11 @@ static void layout_put(int what, int lay)
         render_hot_in((uint8_t *)(void *)fb + sizeof fb_own);
     } else {
         const int i = what - 2;
-        uint8_t **const map = i == MAP_BLOCKS ? &w->blocks : i == MAP_COLS ? &w->cols : i == MAP_GAP_LO ? &w->gap_lo
-                            : i == MAP_GAP_HI ? &w->gap_hi : &w->tops[i - MAP_TOPS];
+        uint8_t **const map = i == MAP_BLOCKS ? &w->blocks : i == MAP_COLS ? &w->cols : i == MAP_GAPS ? (uint8_t **)(void *)&w->gaps
+                            : i == MAP_BARE ? (uint8_t **)(void *)&w->bare : &w->tops[i - MAP_TOPS];
         uint8_t *const to = cache_place(w->had[i], world_lay_from, world_lay[i] = lay);
         memmove(to, *map, i == MAP_BLOCKS ? WORLD_VOLUME : i == MAP_COLS ? WORLD_XZ * WORLD_XZ
-                        : i >= MAP_TOPS ? TOP_SIZE(i - MAP_TOPS) : TOP_SIZE(TOP_LEVELS - 1));
+                        : i == MAP_BARE ? WORLD_XZ * WORLD_XZ * 2 : i >= MAP_TOPS ? TOP_SIZE(i - MAP_TOPS) : TOP_SIZE(TOP_LEVELS - 1) * 2);
         *map = to;
     }
 }
@@ -504,6 +533,88 @@ static void layout_trial(void)
 }
 #endif
 
+/* Real ponds of the game's first world, from the shore and from in the water (until 2.5.1 these were
+ * places in world 605544043, by then inside its hills). Drawn first until every table is made. */
+static void ponds(void)
+{
+    static const struct { int16_t x, z, yaw, pitch; int y; } POND[] = {
+        {-287, 282, 180, -12, FIX_FRAC(2662, 100)}, {-117, 261, 270, -20, FIX_FRAC(2662, 100)}, {-316, 4, 270, -12, FIX_FRAC(2662, 100)},
+        {-331, 4, 90, 0, FIX_FRAC(234, 10)}, {-287, 271, 45, 10, FIX_FRAC(232, 10)}};
+    enum { ALL = (int)(sizeof POND / sizeof *POND) };
+    if (esc())
+        return;
+    message("BENCHMARK", "PONDS");
+    game_free(&game);
+    if (game_init(&game, SEED, MODE_CREATIVE))
+        return;
+    game.clock_off = 1;
+    uint32_t sum = 0;
+    for (int v = 0; v < ALL && !esc(); v++) {
+        world_stream(&game.world, POND[v].x, POND[v].z, SLOTS * SLOTS);
+        far_update(&game.far, &game.world, POND[v].x, POND[v].z, FAR_ALL);
+        render_set_far(&game.far);
+        const Camera c = look(FIX(POND[v].x) + FIX_ONE / 2, POND[v].y - P_EYE, FIX(POND[v].z) + FIX_ONE / 2, POND[v].yaw, POND[v].pitch);
+        for (int f = 0; f < (v ? 1 : 60); f++)
+            render_world(fb, &game.world, &c, 2, -1);
+        const uint32_t us = time_view(&c, 2, 0, 0);
+        sum += us;
+        glog_line(&glog, clock_ms(), "pond %d at %d %d facing %d up %d, %s: game %u.%u ms", v + 1, POND[v].x, POND[v].z, POND[v].yaw,
+                  POND[v].pitch, v < 3 ? "from the shore" : "in the water", MS(us));
+    }
+    glog_line(&glog, clock_ms(), "ponds: game average %u.%u ms", MS(sum / ALL));
+    glog_flush(&glog);
+}
+
+static void hollow_trip(const Player *start)
+{
+    /* the Hollow: the trip (the window made again there, the cave table relit), two views */
+    message("BENCHMARK", "THE HOLLOW");
+    {
+        game.player = *start;
+        const uint32_t a = clock_us();
+        game_travel(&game);
+        const uint32_t trip = clock_us() - a;
+        const Player at = game.player;
+        Camera c = game_camera(&game);
+        uint32_t first = clock_us();       /* builds the cave table if it isn't (1c) */
+        render_world(fb, &game.world, &c, 2, -1);
+        first = clock_us() - first;
+        c = look(at.x, at.y, at.z, 30, -5);
+        const uint32_t v1 = time_view(&c, 2, 0, 0);
+        c = look(at.x, at.y, at.z, 200, -8);
+        const uint32_t v2 = time_view(&c, 2, 0, 0);
+        glog_line(&glog, clock_ms(), "the Hollow: trip %u ms, first frame there %u ms; at %d %d %d "
+                  "facing 30 %u.%u ms, facing 200 %u.%u ms", (unsigned)(trip / 1000),
+                  (unsigned)(first / 1000), FLOOR(at.x), FLOOR(at.y), FLOOR(at.z), MS(v1), MS(v2));
+    }
+}
+
+static void arrivals(void)
+{
+    game_free(&game);
+    if (game_init(&game, 605544043u, MODE_CREATIVE))
+        return;
+    game.clock_off = 1;
+    /* ---- the Hollow and the Ember, where you arrive ---- */
+    for (int which = 0; which < 2 && !esc(); which++) {
+        message("BENCHMARK", which ? "THE EMBER" : "THE HOLLOW");
+        if (game.world.realm != REALM_SURFACE)
+            game_travel(&game);
+        const uint32_t a = clock_us();
+        which ? game_portal(&game) : game_travel(&game);
+        const uint32_t made = clock_us() - a;
+        uint32_t ms[4], sum = 0;
+        for (int v = 0; v < 4; v++) {
+            game.player.yaw = DEG(45 + 90 * v) & ANGLE_MASK, game.player.pitch = DEG(-10);
+            const Camera c = game_camera(&game);
+            sum += ms[v] = time_view(&c, 2, 0, 0);
+        }
+        glog_line(&glog, clock_ms(), "%s: made in %u ms; drawing %u.%u %u.%u %u.%u %u.%u ms, average %u.%u",
+                  which ? "the Ember" : "the Hollow", (unsigned)(made / 1000), MS(ms[0]), MS(ms[1]), MS(ms[2]), MS(ms[3]), MS(sum / 4));
+        glog_flush(&glog);
+    }
+}
+
 int main(int argc, char **argv)
 {
     clock_start();
@@ -524,11 +635,28 @@ int main(int argc, char **argv)
     message("BENCHMARK", "MAKING THE WORLD");
     world_lay_from = render_place();
     uint32_t t_world = clock_us();
-    glog_line(&glog, clock_ms(), "memory: %u KB to be had before the world", memory_left());
-    if (game_init(&game, SEED, MODE_CREATIVE)) {
+    {
+        const unsigned piece = memory_piece(), all = memory_left();
+        glog_line(&glog, clock_ms(), "memory: %u KB to be had before the world, the largest piece %u KB (%u after looking)",
+                  all, piece, memory_piece());
+    }
+    memory_pieces("before the world");
+    void *const held = malloc(WORLD_VOLUME + CACHE_WAY);    /* (the world's place, as in the game) */
+    const int no_room = render_room();
+    memory_pieces(no_room ? "NO ROOM for the renderer" : held ? "the world's place held" : "NO PLACE for the world");
+    free(held);
+    if (no_room || game_init(&game, SEED, MODE_CREATIVE)) {
         finish("not enough memory");
         return 1;
     }
+#ifdef BENCH_MEM                         /* only: is there room for the world? */
+    static volatile int only = 1;        /* (volatile: the program must stay as big as the whole benchmark) */
+    if (only) {
+        glog_line(&glog, clock_ms(), "memory: %u KB left with the world made, the largest piece %u KB", memory_left(), memory_piece());
+        finish("done");
+        return 0;
+    }
+#endif
     t_world = clock_us() - t_world;
     speed_check("at the start");
     onchip_check("at the start");
@@ -589,6 +717,13 @@ int main(int argc, char **argv)
     }
 
     const Player start = game.player;
+#ifdef BENCH_PONDS                         /* make ... PONDS=1: only the ponds and the Hollow, in about 25 s */
+    hollow_trip(&start);
+    ponds();
+    arrivals();
+    finish("done");
+    return 0;
+#endif
     uint64_t total_us[NRENDERERS] = {0};
     uint32_t worst_us[NRENDERERS] = {0};
     int mismatches = 0;
@@ -1254,100 +1389,9 @@ int main(int argc, char **argv)
         return 0;
     }
 
-    /* the Hollow: the trip (the window made again there, the cave table relit), two views */
-    message("BENCHMARK", "THE HOLLOW");
-    {
-        game.player = start;
-        const uint32_t a = clock_us();
-        game_travel(&game);
-        const uint32_t trip = clock_us() - a;
-        const Player at = game.player;
-        Camera c = game_camera(&game);
-        uint32_t first = clock_us();       /* builds the cave table if it isn't (1c) */
-        render_world(fb, &game.world, &c, 2, -1);
-        first = clock_us() - first;
-        c = look(at.x, at.y, at.z, 30, -5);
-        const uint32_t v1 = time_view(&c, 2, 0, 0);
-        c = look(at.x, at.y, at.z, 200, -8);
-        const uint32_t v2 = time_view(&c, 2, 0, 0);
-        glog_line(&glog, clock_ms(), "the Hollow: trip %u ms, first frame there %u ms; at %d %d %d "
-                  "facing 30 %u.%u ms, facing 200 %u.%u ms", (unsigned)(trip / 1000),
-                  (unsigned)(first / 1000), FLOOR(at.x), FLOOR(at.y), FLOOR(at.z), MS(v1), MS(v2));
-    }
-    /* ---- ponds: the slowest views of the first game after the plan (2026-12-21, world
-     * 605544043) and a quick one ---- */
-    if (!esc()) {
-        message("BENCHMARK", "PONDS");
-        game_free(&game);
-        if (game_init(&game, 605544043u, MODE_CREATIVE)) {
-            finish("not enough memory for the pond world");
-            return 1;
-        }
-        game.clock_off = 1;
-        world_stream(&game.world, 42, 52, SLOTS * SLOTS);
-        far_update(&game.far, &game.world, 42, 52, FAR_ALL);
-        render_set_far(&game.far);
-        static const struct { int x, y, z, yaw, pitch; } POND[] = {
-            {44, 32, 57, 169, -32}, {44, 30, 52, 177, -27}, {44, 28, 48, 158, -8},
-            {44, 27, 44, 178, -12}, {41, 34, 70, 112, 4},
-        };
-        uint32_t total[NRENDERERS] = {0};
-        unsigned differ = 0;
-        for (int v = 0; v < (int)(sizeof POND / sizeof POND[0]) && !esc(); v++) {
-            const Camera c = look(FIX(POND[v].x) + FIX_ONE / 2,
-                                  FIX(POND[v].y) + FIX_ONE / 2 - P_EYE,
-                                  FIX(POND[v].z) + FIX_ONE / 2, POND[v].yaw, POND[v].pitch);
-            uint32_t us[NRENDERERS];
-            for (int k = 0; k < NRENDERERS; k++) {
-                RENDERERS[k].draw(fb, &game.world, &c, 2, -1);
-                const uint32_t a = clock_us();
-                for (int f = 0; f < FRAMES; f++)
-                    RENDERERS[k].draw(fb, &game.world, &c, 2, -1);
-                us[k] = (clock_us() - a) / FRAMES;
-                total[k] += us[k];
-                if (k == 0)
-                    memcpy(fb_game, fb, sizeof fb_game);
-                else
-                    differ += pixels_differing();
-                lcd_blit(fb, SCR_320x240_565);
-            }
-            glog_line(&glog, clock_ms(), "pond view %d at %d %d %d facing %d up %d: game %u.%u ms"
-#ifdef BENCH_VARIANT
-                      ", %s %u.%u ms", v + 1, POND[v].x, POND[v].y, POND[v].z, POND[v].yaw,
-                      POND[v].pitch, MS(us[0]), BENCH_VARIANT, MS(us[NRENDERERS - 1]));
-#else
-                      , v + 1, POND[v].x, POND[v].y, POND[v].z, POND[v].yaw, POND[v].pitch,
-                      MS(us[0]));
-#endif
-        }
-        const int n = (int)(sizeof POND / sizeof POND[0]);
-        glog_line(&glog, clock_ms(), "ponds: game average %u.%u ms"
-#ifdef BENCH_VARIANT
-                  ", %s %u.%u ms; %u px differ", MS(total[0] / n), BENCH_VARIANT,
-                  MS(total[NRENDERERS - 1] / n), differ);
-#else
-                  , MS(total[0] / n));
-#endif
-        glog_flush(&glog);
-    }
-    /* ---- the Hollow and the Ember, where you arrive ---- */
-    for (int which = 0; which < 2 && !esc(); which++) {
-        message("BENCHMARK", which ? "THE EMBER" : "THE HOLLOW");
-        if (game.world.realm != REALM_SURFACE)
-            game_travel(&game);
-        const uint32_t a = clock_us();
-        which ? game_portal(&game) : game_travel(&game);
-        const uint32_t made = clock_us() - a;
-        uint32_t ms[4], sum = 0;
-        for (int v = 0; v < 4; v++) {
-            game.player.yaw = DEG(45 + 90 * v) & ANGLE_MASK, game.player.pitch = DEG(-10);
-            const Camera c = game_camera(&game);
-            sum += ms[v] = time_view(&c, 2, 0, 0);
-        }
-        glog_line(&glog, clock_ms(), "%s: made in %u ms; drawing %u.%u %u.%u %u.%u %u.%u ms, average %u.%u",
-                  which ? "the Ember" : "the Hollow", (unsigned)(made / 1000), MS(ms[0]), MS(ms[1]), MS(ms[2]), MS(ms[3]), MS(sum / 4));
-        glog_flush(&glog);
-    }
+    hollow_trip(&start);
+    ponds();
+    arrivals();
     speed_check("at the end");
     onchip_end();
     onchip_check("at the end");

@@ -110,8 +110,9 @@ typedef struct {
 /* The maps' places in the processor's data cache (8 KB, four ways of 2 KB): how far each starts
  * past a 2 KB line, counted from world_lay_from (the renderer's own tables, render_place), so
  * that every build has them the same way round. */
-enum { MAP_BLOCKS, MAP_COLS, MAP_GAP_LO, MAP_GAP_HI, MAP_TOPS, WORLD_MAPS = MAP_TOPS + TOP_LEVELS };
+enum { MAP_BLOCKS, MAP_COLS, MAP_GAPS, MAP_BARE, MAP_TOPS, WORLD_MAPS = MAP_TOPS + TOP_LEVELS };
 #define CACHE_WAY 2048
+#define BARE_WET 0x80
 extern uintptr_t world_lay_from;
 extern int world_lay[WORLD_MAPS];
 /* the place in room (CACHE_WAY - 1 bytes to spare) that is `lay` past world_lay_from's */
@@ -120,9 +121,14 @@ typedef struct {
     uint8_t *blocks;   /* WORLD_VOLUME bytes */
     uint8_t *tops[TOP_LEVELS]; /* height maps, TOP_SIZE(i) bytes, kept up to date by world_set */
     /* The caverns of the other realms, a patch of the finest size each (TOP_IDX(TOP_LEVELS - 1, ..)):
-     * the tallest stretch with nothing in it across the whole patch, from gap_lo up to below
-     * gap_hi. Rays cross it in one go there, as they do over tops on the surface. */
-    uint8_t *gap_lo, *gap_hi;
+     * the tallest stretch with nothing in it across the whole patch, its lowest y and, from bit
+     * 8 on, the first over it. Rays cross it in one go there, as they do over tops on the surface. */
+    uint16_t *gaps;
+    /* Each column's tallest stretch with nothing in it under its top, at COL_IDX: its lowest y, BARE_WET, and
+     * from bit 8 on how high it is. Under the open sky the water on top counts as nothing, and
+     * BARE_WET says there is some. Rays underground and under water look here first: 16 columns
+     * lie in a cache line, and of the blocks half of one. */
+    uint16_t *bare;
     uint8_t *cols;     /* each column's height, at COL_IDX: a WIDX without its y */
     /* the lines along x (window z, a bit each) where world_set changed one, for light.h */
     uint32_t line_changed[WORLD_XZ / 32];

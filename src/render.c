@@ -163,7 +163,7 @@ static int idle_level = -1, light_shown = RENDER_LIGHTS - 1;    /* render_day_id
 /* The colours by lamplight, for two stretches of distance; a lit face is blended towards
  * them by lamp_gain 32nds, for the light in the cell before it, and lamp_far for how far off */
 #define LAMP_BANDS 2
-static uint16_t lit_lamp[LAMP_BANDS][NFACES][TEX_COUNT][TEX_SIZE * TEX_SIZE];
+static uint16_t (*lit_lamp)[NFACES][TEX_COUNT][TEX_SIZE * TEX_SIZE];      /* [LAMP_BANDS]: render_room */
 static const int LAMP_EDGE[LAMP_BANDS + 1] = {0, 14, 44};
 static int lamp_level = -1;                /* built? */
 static uint8_t lamp_gain[16], lamp_far[VIEW_BLOCKS + 1], lamp_band[VIEW_BLOCKS + 1];
@@ -377,7 +377,10 @@ static void make_ao(void);
 
 /* Texels per level of detail, as 0..255 channels: full, 2x2 averages, 4x4 averages, one
  * average (LOD_FLAT). */
-static uint8_t src[TEX_COUNT][4][TEX_SIZE * TEX_SIZE][3] __attribute__((aligned(4)));
+static uint8_t (*src)[4][TEX_SIZE * TEX_SIZE][3];     /* [TEX_COUNT]: render_room */
+/* What src and lit_lamp took here over whole ways of the data cache (CACHE_WAY): without it all that
+ * lies before them slides against the light tables, and ponds were 2% slower (2026-12-29). */
+static uint8_t slid[(sizeof *src * TEX_COUNT + sizeof *lit_lamp * LAMP_BANDS) % CACHE_WAY + 1] __attribute__((used, aligned(4)));
 
 /* 0: level *lo alone (moved on to hi when share rounds to all of it), else the eighths of hi */
 static int blend_of(int *lo, int hi, int share)
@@ -606,9 +609,24 @@ int render_day_work(void)
     return n;
 }
 
+int render_room(void)
+{
+    if (!src)
+        src = calloc(TEX_COUNT, sizeof *src);
+    if (!lit_lamp)
+        lit_lamp = calloc(LAMP_BANDS, sizeof *lit_lamp);
+    return src && lit_lamp ? 0 : -1;
+}
+
+void render_room_free(void)
+{
+    free(src), free(lit_lamp);
+    src = 0, lit_lamp = 0, ready = 0, lamp_level = -1;
+}
+
 void render_init(void)
 {
-    if (ready)
+    if (ready || render_room())
         return;
     for (int t = 0; t < TEX_COUNT; t++) {
         int full[256][3], sum[3] = {0, 0, 0};
@@ -716,7 +734,8 @@ int render_ball_seen(const Camera *c, fix x, fix y, fix z, fix radius)
 /* Everything a ray needs that is the same for the whole frame. */
 typedef struct {
     const uint8_t *blocks;
-    const uint8_t *gap_lo, *gap_hi;          /* the other realms' caverns (world.h) */
+    const uint16_t *gaps;                    /* the other realms' caverns (world.h) */
+    const uint16_t *bare;                    /* its empty stretch (world.h) */
     const uint8_t *tops[TOP_LEVELS], *cols; /* height maps for jumps (world.h), or no_skip */
     int x, y, z;              /* camera's block */
     fix ox, oy, oz;           /* camera position */
@@ -902,11 +921,12 @@ static DRAW_CODE void ao_refresh(const Ray *r, uint32_t n, int face, uint32_t ke
         ao_mask = *memo & 255;
         return;
     }
+    const int closed = r->cave;            /* (under a roof the heights say nothing) */
     /* the face's u and v steps: u along z (x faces) or x; v down (sides) or along z */
 #define U(i, d) (face == F_X ? ao_z(i, d) : ao_x(i, d))
 #define V(i, d) (face == F_X || face == F_Z ? (i) - (uint32_t)(d) : ao_z(i, d))
     const uint32_t um = U(n, -1), up = U(n, 1);
-#define A(i) ao_at(blocks, cols, i)
+#define A(i) (closed && (i & (WORLD_H - 1)) - (r->bare[i >> WORLD_H_LOG] & 0xFFu) < (uint32_t)r->bare[i >> WORLD_H_LOG] >> 8 ? 0u : ao_at(blocks, cols, i))
     ao_mask = (int)(A(um) | A(up) << 1 | A(V(n, -1)) << 2 | A(V(n, 1)) << 3 | A(V(um, -1)) << 4 |
                     A(V(up, -1)) << 5 | A(V(um, 1)) << 6 | A(V(up, 1)) << 7);
 #undef A
@@ -1201,7 +1221,9 @@ static SHADE_ATTR uint16_t shade_hit(const Ray *r, fix dx, fix dy, fix dz,
 #define COL_OPEN(base, y) ((void)cols, 0)
 #endif
 /* Is there a block in cell base+y that this ray stops at? (sets b) */
-#define SOLID(base, y) (!(!gaps && COL_OPEN(base, y)) && STOPS(base, y))
+/* in its column's empty stretch (world.h: bare)? wet: 0x7F for a camera in the water, else 0xFF */
+#define BARE(base, y, wet) (bare = r->bare[(base) >> WORLD_H_LOG], (uint32_t)(y) - (bare & (wet)) < bare >> 8)
+#define SOLID(base, y) (gaps ? !BARE(base, y, 0xFFu) && STOPS(base, y) : !COL_OPEN(base, y) && STOPS(base, y))
 #define STOPS(base, y) ((!above || (unsigned)(y) < WORLD_H) && \
                         (b = blocks[(base) + (y)]) != 0 && !(skip_water && b == B_WATER))
 
@@ -1284,8 +1306,9 @@ static SHADE_ATTR uint16_t shade_hit(const Ray *r, fix dx, fix dy, fix dz,
  * patch and step from there. The patch edge crossed tells one coordinate; the other is
  * found by counting back from the patch's far edge (at most 2^LOG - 1 lines). y is kept
  * cell-exact all the way by counting y lines off. Ties go as in the step loop. */
-/* ROOF (when gaps): nothing at or above it is known to be empty either: a cavern's (world.h: gap_hi) */
-#define FLY(LOG, MAP, ROOF, FAIL)                                                               \
+/* GAPS (when gaps, in the place of MAP): a cavern's floor and its roof, from where on nothing is
+ * known to be empty either (world.h) */
+#define FLY(LOG, MAP, GAPS, FAIL)                                                               \
     {                                                                                       \
         const int m = (1 << (LOG)) - 1;                                                     \
         const uint32_t cap = T_INF >> 6;                                                    \
@@ -1300,10 +1323,11 @@ static SHADE_ATTR uint16_t shade_hit(const Ray *r, fix dx, fix dy, fix dz,
         const uint32_t tmx0 = tmx, tmz0 = tmz, base0 = base;                                \
         uint32_t tt = t;                               /* where it entered this patch */    \
         for (;;) {                                                                          \
-            const int ptop = (MAP)[((uint32_t)px << (WORLD_XZ_LOG - (LOG))) | (uint32_t)pz];\
+            const uint32_t pat = ((uint32_t)px << (WORLD_XZ_LOG - (LOG))) | (uint32_t)pz;  \
+            const int both = gaps ? (GAPS)[pat] : (MAP)[pat], ptop = gaps ? both & 0xFF : both;\
             FT("patch %d,%d top %d  y %d tmy %u  tpx %u tpz %u  tt %u\n", px, pz, ptop, y, tmy,\
                tpx, tpz, tt);                                                               \
-            const int roof = gaps ? (ROOF)[((uint32_t)px << (WORLD_XZ_LOG - (LOG))) | (uint32_t)pz] : 0;\
+            const int roof = both >> 8;                                                    \
             if (y < ptop || (gaps && y >= roof))                                            \
                 break;                                                                      \
             STAT(stat_tries++);                                                             \
@@ -1643,9 +1667,12 @@ static DRAW_CODE int begin_there(const Ray *r, fix dx, fix dy, fix dz, uint32_t 
     if ((unsigned)y >= (unsigned)r->top)
         return 0;
     const uint32_t base = WIDX(x, 0, z);
-    const uint8_t b = r->blocks[base + (uint32_t)y];
-    if (b && !(r->skip_water && b == B_WATER))
-        return 0;
+    uint32_t bare;
+    if (r->cave ? !BARE(base, y, r->skip_water ? 0x7Fu : 0xFFu) : (unsigned)y < r->cols[base >> WORLD_H_LOG]) {
+        const uint8_t b = r->blocks[base + (uint32_t)y];
+        if (b && !(r->skip_water && b == B_WATER))
+            return 0;
+    }
     const int jx = dx > 0 ? x - r->x : r->x - x, jy = dy > 0 ? y - r->y : r->y - y, jz = dz > 0 ? z - r->z : r->z - z;
     from.tmx = mul16(dx > 0 ? (uint32_t)(FIX_ONE - r->fx) : (uint32_t)r->fx, tdx) + (uint32_t)jx * tdx;
     from.tmy = mul16(dy > 0 ? (uint32_t)(FIX_ONE - r->fy) : (uint32_t)r->fy, tdy) + (uint32_t)jy * tdy;
@@ -1678,6 +1705,8 @@ cast_dir(const Ray *r, fix dx, fix dy, fix dz, uint32_t tdy, uint16_t sky,
     uint32_t base = r->base, t = 0;
     int y = r->y, face = F_X;
     uint8_t b = 0;
+    uint32_t bare = 0;
+    (void)bare;
     STAT(stat_rays++);
 #ifdef FLY_TRACE
     fly_count++;
@@ -1761,7 +1790,7 @@ try_jump:
 #if FLIGHT && FLY_UP_LEVEL >= 0
     FLY_UP(TOP_LOG(FLY_LEVEL), r->tops[FLY_LEVEL], TOP_LOG(FLY_UP_LEVEL), r->tops[FLY_UP_LEVEL], next)
 #elif FLIGHT
-    FLY(TOP_LOG(FLY_LEVEL), gaps ? r->gap_lo : r->tops[FLY_LEVEL], r->gap_hi, next)
+    FLY(TOP_LOG(FLY_LEVEL), r->tops[FLY_LEVEL], r->gaps, next)
 #else
     JUMP(TOP_LOG(0), r->tops[0], try_1)
 try_1:
@@ -1799,6 +1828,8 @@ cave_dir(const Ray *r, fix dx, fix dy, fix dz, uint32_t tdy, uint16_t sky,
     uint32_t base = r->base, t = 0;
     int y = r->y, face = F_X;
     uint8_t b = 0;
+    uint32_t bare;
+    const uint32_t wet = skip_water ? 0x7Fu : 0xFFu;
     STAT(stat_rays++);
 
     if (sy > 0 && y >= top)
@@ -1813,7 +1844,7 @@ cave_dir(const Ray *r, fix dx, fix dy, fix dz, uint32_t tdy, uint16_t sky,
             base += sx > 0 ? (uint32_t)WSTEP_X : (uint32_t)-WSTEP_X;
             base &= WORLD_VOLUME - 1;
             tmx += tdx;
-            if (STOPS(base, y)) {
+            if (!BARE(base, y, wet) && STOPS(base, y)) {
                 face = F_X;
                 break;
             }
@@ -1824,14 +1855,14 @@ cave_dir(const Ray *r, fix dx, fix dy, fix dz, uint32_t tdy, uint16_t sky,
             if (sy > 0) {
                 if (y >= top)
                     return r->up_sky;
-                if (STOPS(base, y)) {
+                if (!BARE(base, y, wet) && STOPS(base, y)) {
                     face = F_BOTTOM;
                     break;
                 }
             } else {
                 if (y < 0)
                     return sky;                 /* (as r->dark: there is only rock and cave here) */
-                if (STOPS(base, y)) {
+                if (!BARE(base, y, wet) && STOPS(base, y)) {
                     face = F_TOP;
                     break;
                 }
@@ -1844,7 +1875,7 @@ cave_dir(const Ray *r, fix dx, fix dy, fix dz, uint32_t tdy, uint16_t sky,
             if (((base >> WORLD_H_LOG) & (WORLD_XZ - 1)) == (sz > 0 ? 0u : WORLD_XZ - 1u))
                 base -= sz > 0 ? (uint32_t)WSTEP_X : (uint32_t)-WSTEP_X;
             tmz += tdz;
-            if (STOPS(base, y)) {
+            if (!BARE(base, y, wet) && STOPS(base, y)) {
                 face = F_Z;
                 break;
             }
@@ -2340,14 +2371,23 @@ static inline uint16_t cast_one(const Squares *q, const RowRays *w, int i, uint3
         q->r, x, w->dy, z, w->tdy, w->sky);
 }
 
-static DRAW_CODE void cast_posts(const Squares *q, int row, Post *p)
+/* The posts themselves: every other one of every other row (up == 0) from the eye, the others
+ * between those; begun no farther off than POST_FAR quarters of a block, up to where a block is
+ * too wide to stand between two of those unseen. */
+#ifndef POST_FAR
+#define POST_FAR 56
+#endif
+static DRAW_CODE void cast_posts(const Squares *q, int row, Post *p, const Post *up, const Post *down)
 {
     const RowRays *const w = &q->rows[row];
     row_of(q, row);
-    for (int i = 0; i < POSTS; i++, p++) {
-        p->c = cast_one(q, w, i * 4, 0);
-        p->hit = hit, p->at = at;
-    }
+    for (int odd = 0; odd < (up ? 1 : 2); odd++)
+        for (int i = odd; i < POSTS; i += up ? 1 : 2) {
+            const uint32_t m = up ? least(FAR_OF(up[i].at.t), FAR_OF(down[i].at.t))
+                                  : odd ? least(FAR_OF(p[i - 1].at.t), FAR_OF(p[i + 1].at.t)) : 0;
+            p[i].c = cast_one(q, w, i * 4, least(m, POST_FAR));
+            p[i].hit = hit, p[i].at = at;
+        }
 }
 
 /* Eight pixels along a face: w: u in the top half, v in the bottom one (16ths bits of a
@@ -2618,7 +2658,7 @@ typedef struct {
 
 /* The moving picture's own hot tables (Hot): they follow the others */
 typedef struct {
-    Post posts[2][POSTS];
+    Post posts[3][POSTS];
     uint32_t before[POSTS];             /* the hits of the row of posts above */
     uint8_t done[2][POSTS];
     uint8_t far[2][4][SCREEN_W / 2 + 4] __attribute__((aligned(4)));   /* FAR_OF every ray of a row of squares, and of the one above */
@@ -2777,13 +2817,16 @@ static void draw_squares(const Squares *q)
     const int rh = SCREEN_H / 2;
     far_end = q->r->tmax >> 14;
     begin_least = !render_fill ? 256 : q->r->cave ? BEGIN_LEAST : LAND_LEAST;
-    cast_posts(q, 0, posts[0]);
+    cast_posts(q, 0, posts[0], 0, 0);
     for (int g = 0; g <= rh / 4; g++) {
-        Post *const p = posts[g & 1], *const n = posts[~g & 1];
+        Post *const p = posts[g % 3], *const n = posts[(g + 1) % 3], *const nn = posts[(g + 2) % 3];
         uint8_t *const dn = done[g & 1];
         uint8_t (*const far)[SCREEN_W / 2 + 4] = hot_rows->far[g & 1], (*const up)[SCREEN_W / 2 + 4] = hot_rows->far[~g & 1];
         if (g < rh / 4) {
-            cast_posts(q, g * 4 + 4, n);
+            if (!(g & 1)) {                     /* two rows on, then the one between */
+                cast_posts(q, g * 4 + 8, nn, 0, 0);
+                cast_posts(q, g * 4 + 4, n, p, nn);
+            }
             row_of(q, g * 4);
             for (int i = 0; i < POSTS - 1; i++) {
                 const uint32_t h = p[i].hit, wide = (uint32_t)WIDE_T2 << 16;
@@ -5539,7 +5582,7 @@ static __attribute__((noinline)) void draw_part(uint16_t *fb, const World *w, co
     lit_now = cave ? lit_cave : lit_open;
     /* (no skipping: plain stepping, for tests) */
     r.cave = !shut || !render_skip_empty ? 0 : cave && !r.skip_water && w->realm != REALM_SURFACE ? 24 : 16;
-    r.gap_lo = w->gap_lo, r.gap_hi = w->gap_hi;
+    r.gaps = w->gaps, r.bare = w->bare;
     band_now = cave ? (cave_realm == REALM_EMBER ? band_ember : band_cave) : r.skip_water ? band_water : band_open;
     if (scale == 1 && band_now == band_open) {  /* a ray per pixel: lit_sharp */
         /* all bands the first time (about 55 ms on the calculator), after that a band a

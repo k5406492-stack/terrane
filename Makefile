@@ -73,6 +73,15 @@ ifneq ($(strip $(VARIANT)),)
 BENCH_VAR_O = build/nspire/render_var.o
 build/nspire/main_bench_nspire.o: NSP_CFLAGS += -DBENCH_VARIANT='"$(VNAME)"'
 endif
+# make build/terrane_bench.tns MEM=1: only whether there is room for the world
+ifneq ($(strip $(MEM)),)
+build/nspire/main_bench_nspire.o: NSP_CFLAGS += -DBENCH_MEM
+endif
+# make build/terrane_bench.tns PONDS=1: only the ponds and the Hollow
+ifneq ($(strip $(PONDS)),)
+build/nspire/main_bench_nspire.o: NSP_CFLAGS += -DBENCH_PONDS
+endif
+
 # make build/terrane_bench.tns LAYOUT=1: only the trial of places in the data cache
 ifneq ($(strip $(LAYOUT)),)
 build/nspire/main_bench_nspire.o: NSP_CFLAGS += -DBENCH_LAYOUT

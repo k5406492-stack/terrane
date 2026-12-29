@@ -228,13 +228,42 @@ static int pause_menu(int *scale, unsigned *saved_changes)
     return result;
 }
 
-/* The screen's own memory back, and what the on-chip memory held: before every way out */
+/* The calculator's memory is often in pieces, and the world's blocks need one of 4 MB. That place
+ * is held from the start, so that the two things below go elsewhere, and let go just before the
+ * world is made. */
+static void *held;
+static uint16_t *sharp_room;            /* two pictures: standing still, sharpened */
+
+static int take_room(void)
+{
+    held = malloc(WORLD_VOLUME + CACHE_WAY);
+    sharp_room = malloc(2 * SCREEN_W * SCREEN_H * sizeof *sharp_room);
+    return render_room() || !sharp_room ? -1 : 0;
+}
+
+/* The screen's own memory back, and what the on-chip memory held: before every way out (our own memory too: the OS doesn't take it back by itself) */
 static void leave_screen(void)
 {
+    free(held), held = 0;
+    free(sharp_room), sharp_room = 0;
+    render_room_free();
     screen_stop();
     screen_draw_in(0);
     render_hot(0);
     onchip_stop();
+}
+
+static int no_room(void)
+{
+    glog_close(&glog, clock_ms(), "not enough memory");
+    clock_restore();
+    message("Not enough memory", "Press Esc");
+    while (!isKeyPressed(KEY_NSPIRE_ESC))
+        msleep(20);
+    leave_screen();
+    lcd_init(SCR_TYPE_INVALID);
+    wait_release();
+    return 1;
 }
 
 int main(int argc, char **argv)
@@ -267,6 +296,8 @@ int main(int argc, char **argv)
     clock_setup(&glog);
     screen_start();                     /* after the clock: it times the screen's refresh */
     glog_line(&glog, clock_ms(), "%s", screen_info());
+    if (take_room())
+        return no_room();
 
     /* the saved world, if there is one */
     Title t = {.picture = picture, .splash = picture / TITLE_PICTURES};
@@ -306,6 +337,7 @@ int main(int argc, char **argv)
     uint32_t gen0 = clock_us();
     unsigned gen_rtc = clock_rtc();
     int failed;
+    free(held), held = 0;               /* (the world's blocks go here) */
     if (choice == TITLE_CONTINUE) {
         failed = game_load(&game, save, save_len) != 0;
     } else {
@@ -321,17 +353,8 @@ int main(int argc, char **argv)
     uint32_t gen_us = clock_catch_up(clock_us() - gen0, clock_rtc() - gen_rtc);
     glog_line(&glog, clock_ms(), "world made in %u ms%s", (unsigned)(gen_us / 1000u),
               failed ? ": not enough memory" : "");
-    if (failed) {
-        glog_close(&glog, clock_ms(), "not enough memory");
-        clock_restore();
-        message("Not enough memory", "Press Esc");
-        while (!isKeyPressed(KEY_NSPIRE_ESC))
-            msleep(20);
-        leave_screen();
-        lcd_init(SCR_TYPE_INVALID);
-        wait_release();
-        return 1;
-    }
+    if (failed)
+        return no_room();
 
     touchpad_info_t *pad = touchpad_getinfo();
     int pad_w = pad && pad->width ? pad->width : 2000;
@@ -341,8 +364,7 @@ int main(int argc, char **argv)
     Still still;                        /* the picture on the screen, and sharpening it */
     still_start(&still, SHARP_PARTS);
     /* the sharp picture shown (no HUD, perhaps no animals), and one being made */
-    static uint16_t sharp_bufs[2][SCREEN_W * SCREEN_H];
-    uint16_t *sharp_clean = sharp_bufs[0], *sharp_work = sharp_bufs[1];
+    uint16_t *sharp_clean = sharp_room, *sharp_work = sharp_room + SCREEN_W * SCREEN_H;
     int draw_ms = 30;                   /* how long drawing the view took */
     unsigned idle_frames = 0;           /* frames the picture was left as it was */
     unsigned sharp_shown = 0;

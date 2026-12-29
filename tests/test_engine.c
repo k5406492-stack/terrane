@@ -1184,6 +1184,73 @@ static void test_caves(World *w, int x0, int z0)
           "pixels differ, %d caves)", differ, total, spots);
 }
 
+/* What the maps of empty stretches say (world.h: bare, gaps) against the blocks themselves, all over
+ * the window: how many columns and patches are wrong. */
+static void stretches_wrong(const World *w, int *columns, int *patches, int *wet)
+{
+    const int n = 1 << FINEST_LOG;
+    *columns = *patches = *wet = 0;
+    for (int x = 0; x < WORLD_XZ; x++)
+        for (int z = 0; z < WORLD_XZ; z++) {
+            const uint8_t *const b = &w->blocks[WIDX(x, 0, z)];
+            const int v = w->bare[COL_IDX(x, z)], lo = v & 0x7F, len = v >> 8, pond = v & BARE_WET;
+            int top = WORLD_H, most = 0, bad = lo + len > WORLD_H;
+            while (top && !b[top - 1])
+                top--;
+            for (int y = lo; y < lo + len && !bad; y++)
+                bad |= b[y] && !(pond && b[y] == B_WATER);
+            for (int y = 0, run = 0; y < top; y++)
+                run = b[y] ? 0 : run + 1, most = run > most ? run : most;
+            if (pond)                              /* from the bottom of the water up */
+                bad |= !top || b[top - 1] != B_WATER || lo + len != WORLD_H || (lo && (!b[lo - 1] || b[lo - 1] == B_WATER));
+            else
+                bad |= (top && b[top - 1] == B_WATER) || len != (most ? most : WORLD_H - top);
+            *columns += bad, *wet += pond != 0;
+        }
+    for (int x = 0; x < WORLD_XZ && w->realm != REALM_SURFACE; x += n)
+        for (int z = 0; z < WORLD_XZ; z += n) {
+            const int v = w->gaps[TOP_IDX(TOP_LEVELS - 1, x, z)], lo = v & 0xFF, hi = v >> 8;
+            int most = 0, run = 0, bad = hi > WORLD_H || lo > hi;
+            for (int y = 0; y < WORLD_H; y++) {
+                int full = 0;
+                for (int k = 0; k < n * n; k++)
+                    full |= w->blocks[WIDX(x + k / n, y, z + k % n)];
+                run = full ? 0 : run + 1, most = run > most ? run : most;
+                bad |= full && y >= lo && y < hi;
+            }
+            *patches += bad || hi - lo != most;
+        }
+}
+
+static void test_stretches(void)
+{
+    static Game sg;
+    CHECK(game_init(&sg, 4242, MODE_CREATIVE) == 0, "a world for its empty stretches");
+    World *const w = &sg.world;
+    static const int REALMS[] = {REALM_SURFACE, REALM_HOLLOW, REALM_EMBER, REALM_DEEPS, REALM_SURFACE};
+    int seas = 0;
+    for (int i = 0; i < (int)(sizeof REALMS / sizeof *REALMS); i++) {
+        if (w->realm != REALMS[i])
+            world_to_realm(w, REALMS[i]), world_forget_window(w);
+        const int x = 40 + 300 * i, z = 70 - 200 * i;
+        world_stream(w, x, z, SLOTS * SLOTS);
+        int columns, patches, wet, columns2, patches2, wet2;
+        stretches_wrong(w, &columns, &patches, &wet);
+        uint32_t h = 77u + (uint32_t)i;            /* then dig, build and pour all over */
+        for (int k = 0; k < 6000; k++) {
+            h = h * 1664525u + 1013904223u;
+            static const Block PUT[] = {B_AIR, B_AIR, B_STONE, B_WATER, B_AIR, B_DIRT, S_FENCE, B_AIR};
+            world_set(w, x + (int)(h >> 8 & 63) - 32, (int)(h >> 14 & 63), z + (int)(h >> 20 & 63) - 32, PUT[h >> 26 & 7]);
+        }
+        stretches_wrong(w, &columns2, &patches2, &wet2);
+        seas += wet2 > 0;
+        CHECK(!columns && !patches && !columns2 && !patches2, "realm %d: the empty stretches are the blocks' own (%d columns and %d "
+              "patches wrong; %d and %d after changes)", REALMS[i], columns, patches, columns2, patches2);
+    }
+    CHECK(seas >= 2, "some of them over water");
+    game_free(&sg);
+}
+
 /* The window's columns: x0 <= x < x0 + WORLD_XZ, likewise z. */
 static void window_of(const World *w, int *x0, int *z0)
 {
@@ -7642,7 +7709,7 @@ static void test_lairs(void)
     game_free(&g);
 }
 
-static void (*const GROUPS[])(void) = {group_shared, group_places, test_animals, test_far,
+static void (*const GROUPS[])(void) = {group_shared, group_places, test_stretches, test_animals, test_far,
                                        test_standing_still, test_save, test_motion, test_outside,
                                        test_sharp_table, test_chests, test_villages, test_dusk, test_foes, test_foes_come,
                                        test_foes_a, test_foes_b, test_kept_animals, test_survival_more,

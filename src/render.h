@@ -41,6 +41,12 @@ void camera_forward(const Camera *c, fix *fx, fix *fy, fix *fz);
  * for leaving out what surely can't (game_picture_key). */
 int render_ball_seen(const Camera *c, fix x, fix y, fix z, fix radius);
 
+/* Room for the colours the light tables are made from and for the lamplight's tables, two pieces of
+ * memory of their own (500 and 660 KB): on the calculator the program and the world's 4 MB must share one free stretch, so what can lie
+ * elsewhere does. 0 if there is room. render_init asks for it if nobody has; render_room_free
+ * gives it back (then nothing may be drawn). */
+int render_room(void);
+void render_room_free(void);
 /* Build the shaded texture tables (once; render_world calls it if needed). */
 void render_init(void);
 /* A checksum of the tables render_init builds (for tests). */
