@@ -116,12 +116,12 @@ static void fly(Game *g, int dt)
             return;
         }
         const int in = y < WORLD_H ? world_get(w, x, y, z) : B_AIR;
-        if (in == B_LAVA) {
+        if (liquid_kind((Block)in) == LIQUID_LAVA) {
             chips_puff(&g->chips, nx, ny, nz, F(20), 250, 150, 40, 4);
             fish_reset(f);
             return;
         }
-        if (block_liquid((uint8_t)in)) {
+        if (block_liquid((Block)in)) {
             int top = y;
             while (top + 1 < WORLD_H && block_liquid(world_get(w, x, top + 1, z)))
                 top++;

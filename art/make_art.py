@@ -1272,6 +1272,23 @@ def slimed():
     return px
 
 
+def slime():
+    """Green jelly: a lighter skin, a darker lump seen in its middle, a gleam at two corners."""
+    px = tones([(92, 158, 68), (108, 178, 80), (126, 196, 96), (146, 212, 114)], (16, 34, 34, 16), field(604, 3, 2, .4))
+    for y in range(S):
+        for x in range(S):
+            edge = min(x, y, S - 1 - x, S - 1 - y)
+            if edge == 0:
+                px[y][x] = mul(px[y][x], .72)
+            elif 4 <= x <= 11 and 4 <= y <= 11:
+                px[y][x] = mul(px[y][x], .66 if edge == 4 else .8)
+            elif edge == 1:
+                px[y][x] = mul(px[y][x], 1.12)
+    for x, y in ((2, 2), (3, 2), (2, 3), (13, 12), (13, 13), (12, 13)):
+        px[y][x] = (206, 242, 176)
+    return px
+
+
 def cloth(pal, seed):
     return tones(pal, (16, 32, 34, 18), field(seed, 2, 2, .7))
 
@@ -1479,6 +1496,8 @@ TEX = {
     "dripstone": dripstone(), "moss": tones(MOSSY, (16, 34, 34, 16), field(504, 3, 2, .5)), "geode": geode(),
     "tuff": tones(TUFF, (18, 32, 32, 18), field(506, 2, 2, .6)), "cage": cage(), "murk": murk(),
     "murk_horn": murk_horn(False), "murk_horn_top": murk_horn(True),
+    # 2.6
+    "slime": slime(),
 }
 ORDER = list(TEX)
 

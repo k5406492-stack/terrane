@@ -64,6 +64,9 @@ typedef struct {
     uint8_t sits;                /* a wolf or a cat of yours, told to stay */
     int chase_ms, bite_ms;       /* a wolf or a guard after a monster at (cx, cz): so long; until it strikes again */
     fix cx, cz;
+    fix tx, ty, tz;              /* thrown by a burst: so fast */
+    uint8_t air;
+    uint8_t rides;               /* in a cart (cart.c moves it) */
 } Animal;
 
 typedef struct {
@@ -99,6 +102,8 @@ void animals_leave(Animals *z, uint32_t seed);
 int animals_kept(const Animals *z);
 void animals_reset(Animals *z, uint32_t seed);
 /* Wander, follow, flee; bring new ones in out of sight and let far ones go. */
+/* A burst throws one so fast. */
+void animals_throw(Animals *z, int i, fix vx, fix vy, fix vz);
 void animals_update(Animals *z, const World *w, fix px, fix py, fix pz, int player_yaw,
                     int dt_ms);
 /* Put one at (x, y, z) facing yaw (tests and pictures); its index, or -1 if all in use. */

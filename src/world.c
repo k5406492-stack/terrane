@@ -63,6 +63,7 @@ const uint8_t BLOCK_TEX[B_COUNT][3] = {
     [B_GLOWCAP_STALK] = {TEX_STALK_TOP, TEX_STALK_SIDE, TEX_STALK_TOP},
     [B_GLOWCAP] = {TEX_CAP_TOP, TEX_CAP_TOP, TEX_CAP_UNDER},
     [B_GLOWWATER] = {TEX_GLOWWATER, TEX_GLOWWATER, TEX_GLOWWATER},
+    [B_SLIME] = {TEX_SLIME, TEX_SLIME, TEX_SLIME},
     [B_BONE] = {TEX_BONE_TOP, TEX_BONE_SIDE, TEX_BONE_TOP},
     [B_RIFT_STONE] = {TEX_RIFT_STONE, TEX_RIFT_STONE, TEX_RIFT_STONE},
     [B_UMBRITE_ORE] = {TEX_UMBRITE_ORE, TEX_UMBRITE_ORE, TEX_UMBRITE_ORE},
@@ -181,6 +182,7 @@ const char *const BLOCK_NAMES[B_COUNT] = {
     [B_GLOWCAP_STALK] = "Glowcap Stalk",
     [B_GLOWCAP] = "Glowcap",
     [B_GLOWWATER] = "Glowwater",
+    [B_SLIME] = "Slime Block",
     [B_BONE] = "Bone Pillar",
     [B_RIFT_STONE] = "Rift Stone",
     [B_UMBRITE_ORE] = "Umbrite Ore",
@@ -344,6 +346,7 @@ const uint8_t BLOCK_HARDNESS[B_COUNT] = {
     [B_SPARK_BLOCK] = 100,
     [B_LAMP] = 6,
     [B_KEG] = 1,
+    [B_SLIME] = 1,
     [B_GOLD_ORE] = 60,
     [B_PALE_PLANKS] = 40,
     [B_RAIN_PLANKS] = 40,
@@ -1166,7 +1169,7 @@ static Pick pick(const World *w, fix ox, fix oy, fix oz, fix dx, fix dy, fix dz,
     }
     if (shaped) {                       /* the one you stand in, too */
         const Block b = world_get(w, p[0], p[1], p[2]);
-        if (block_shaped(b) && pick_shape(w, b, p, o, d, max_dist, &pk))
+        if (block_shaped(b) && !block_liquid(b) && pick_shape(w, b, p, o, d, max_dist, &pk))
             return pk;
     }
     for (int n = 0; n < 256; n++) {
@@ -1178,7 +1181,7 @@ static Pick pick(const World *w, fix ox, fix oy, fix oz, fix dx, fix dy, fix dz,
         tmax[i] += tdelta[i];
         const Block b = world_get(w, p[0], p[1], p[2]);
         if (block_shaped(b)) {
-            if (shaped && pick_shape(w, b, p, o, d, max_dist, &pk))
+            if (shaped && !block_liquid(b) && pick_shape(w, b, p, o, d, max_dist, &pk))
                 break;
             continue;
         }

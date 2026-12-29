@@ -46,6 +46,8 @@ enum {
     I_BOAT = I_LATE, I_MAP, I_COMPASS, I_ROD, I_FISH, I_COOKED_FISH, I_TREASURE_MAP,
     /* 2.5: from under the ground */
     I_DRIP, I_GLOW_BERRIES, I_MOSS_CARPET, I_SHARD, I_CLUSTER, I_WEB, I_RAIL, I_BROADLEAF, I_LICHEN, I_ROOTS,
+    /* 2.6 */
+    I_CART, I_POWER_RAIL,
     I_LATE_END,
     /* 2.5: the later cubes, a way on, so that things to come needn't move them (saves keep numbers) */
     I_CUBES_2 = 320,

@@ -11,6 +11,24 @@ from PIL import Image
 ROOT = Path(__file__).resolve().parent.parent
 
 # dark edges, a lit side up and to the left: as block games draw their items, but our own maps
+CART = """
+................
+................
+................
+oo............oo
+oXoooooooooooooo
+oYYkkkkkkkkkkkYo
+oYZDDDDDDDDDDDZo
+oYYXXXXXXXXXXYYo
+.oYYYYYYYYYYYYo.
+.oYYYYYYYYYYYYo.
+.oZYYYYYYYYYYZo.
+.oZZZZZZZZZZZZo.
+..ooooooooooooo.
+...oZo....oZo...
+...ooo....ooo...
+................
+"""
 PALETTE = {
     "k": (30, 24, 20),                                              # edge
     "e": (42, 30, 14), "d": (72, 52, 22), "W": (104, 78, 34), "w": (142, 108, 48),   # a handle
@@ -1071,6 +1089,8 @@ ICONS = [  # in the order of src/items.h, from I_STICK; (its map, what its head 
     ("DRIP", "sprite DRIP_TIP", None), ("GLOW_BERRIES", BERRIES, "GLOWBERRY"), ("MOSS_CARPET", "shape carpet moss", None),
     ("SHARD", SHARD, "GEODE"), ("CLUSTER", "sprite CLUSTER", None), ("WEB", "sprite WEB", None), ("RAIL", "sprite RAIL", None),
     ("BROADLEAF", "sprite BROADLEAF", None), ("LICHEN", "sprite LICHEN", None), ("ROOTS", "sprite ROOTS", None),
+    # 2.6
+    ("CART", CART, "IRONBAR"), ("POWER_RAIL", "sprite RAIL_POWER", None),
 ]
 BLOCKS = [("DOOR", DOOR, None)]    # after them: blocks shown by a picture (icons.h, item_icon)
 

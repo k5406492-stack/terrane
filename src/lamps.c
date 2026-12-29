@@ -12,6 +12,8 @@ static uint8_t shines[S_END], stops[S_END];
 
 int lamp_of(Block b)
 {
+    if (block_liquid(b))
+        return liquid_kind(b) == LIQUID_LAVA ? 15 : liquid_kind(b) == LIQUID_GLOW ? 10 : 0;
     if (shape_only(b))
         return shape_torch(b) ? 14 : shape_spark_torch(b) && b < S_SPARK_TORCH + 5 ? 7 : shape_portal(b) ? 11 : b == S_VINE + 1 ? 14 : shape_lichen(b) ? 7 : shape_cluster(b) ? 5 : 0;
     switch (b) {

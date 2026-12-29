@@ -38,6 +38,10 @@ void boats_loaded(struct Game *g);
 /* You are no longer in one: through a portal, or waking up somewhere else. */
 void boats_leave(struct Game *g);
 
+/* Sitting in a boat or a cart whose floor is at (x, y, z); and out of it, to land beside it if there is some. */
+void ride_seat(struct Game *g, fix x, fix y, fix z, int yaw, int row);
+void ride_out(struct Game *g, fix x, fix y, fix z);
+
 /* You sit in one: it goes as the keys say and takes you along, and player_update is left out. 0: you don't. */
 struct Input;
 int boats_ride(struct Game *g, const struct Input *in, int dt);
@@ -49,6 +53,8 @@ void boats_aim(struct Game *g);
 int boats_use(struct Game *g, int item);
 /* The break key at the one aimed at. 1: it is for the boat. */
 int boats_struck(struct Game *g, const struct Input *in);
+/* A burst at (x, y, z) throws those near. */
+void boats_blast(struct Game *g, fix x, fix y, fix z);
 /* Those that can be seen, as boxes, but for the one you sit in: that and you (outside: seen from there)
  * are boats_yours, as they are drawn into each other. */
 int boats_boxes(const struct Game *g, const Camera *eye, RBox *out, int max);

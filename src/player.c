@@ -1,4 +1,5 @@
 #include "player.h"
+#include "water.h"
 
 /* (the genre's own numbers, 2026-12-23) */
 #define WALK_SPEED  FIX_FRAC(4317, 1000)   /* blocks per second */
@@ -13,6 +14,7 @@
 #define ACC_STOP    FIX(56)
 #define ACC_AIR     FIX(24)            /* a jump keeps most of its way */
 #define ACC_SWIM    FIX(13)
+#define ACC_ICE     FIX(5)             /* hard to get going on, and to stop */
 #define TAP_MS      300                /* two taps forward this close: run */
 #define EDGE_MS     90                 /* a jump this long after walking off an edge counts */
 /* turning by key: a tap turns about a degree, holding reaches 130 degrees a second */
@@ -43,10 +45,6 @@ static int solid(const World *w, int x, int y, int z)
     return block_solid(world_get(w, x, y, z));
 }
 
-/* The things the body at (x, y, z) is in. ext (or 0): the lowest low edge and the highest
- * high edge of them along x, y and z, for touching them exactly. */
-typedef struct { fix lo[3], hi[3]; } Extent;
-
 static void grow(Extent *e, const fix lo[3], const fix hi[3])
 {
     for (int k = 0; k < 3; k++) {
@@ -75,9 +73,9 @@ static int in_shape(const World *w, Block b, const int c[3], const fix lo[3], co
     return hit;
 }
 
-static int box_touches(const World *w, fix x, fix y, fix z, Extent *ext)
+static inline __attribute__((always_inline)) int touches(const World *w, fix x, fix y, fix z, fix half, fix high, Extent *ext)
 {
-    const fix lo[3] = {x - P_HALF, y, z - P_HALF}, hi[3] = {x + P_HALF, y + P_HEIGHT, z + P_HALF};
+    const fix lo[3] = {x - half, y, z - half}, hi[3] = {x + half, y + high, z + half};
     const int x0 = FLOOR(lo[0]), x1 = FLOOR(hi[0] - 1), y0 = FLOOR(y), y1 = FLOOR(hi[1] - 1);
     const int z0 = FLOOR(lo[2]), z1 = FLOOR(hi[2] - 1);
     int hit = 0;
@@ -105,6 +103,10 @@ static int box_touches(const World *w, fix x, fix y, fix z, Extent *ext)
         }
     return hit;
 }
+
+static int box_touches(const World *w, fix x, fix y, fix z, Extent *ext) { return touches(w, x, y, z, P_HALF, P_HEIGHT, ext); }
+
+int body_touches(const World *w, fix x, fix y, fix z, fix half, fix high, Extent *ext) { return touches(w, x, y, z, half, high, ext); }
 
 static int box_hits(const World *w, fix x, fix y, fix z) { return box_touches(w, x, y, z, 0); }
 
@@ -257,6 +259,18 @@ static void eyes(Player *p, fix dt)
     }
 }
 
+/* What you stand on: under your middle, or else under a corner of you. */
+static Block under_feet(const Player *p, const World *w)
+{
+    static const int8_t AT[5][2] = {{0, 0}, {-1, -1}, {1, -1}, {-1, 1}, {1, 1}};
+    for (int k = 0; k < 5; k++) {
+        const Block b = world_get(w, FLOOR(p->x + AT[k][0] * (P_HALF - 64)), FLOOR(p->y - FIX_ONE / 16), FLOOR(p->z + AT[k][1] * (P_HALF - 64)));
+        if (block_solid(b))
+            return b;
+    }
+    return B_AIR;
+}
+
 static void step(Player *p, const World *w, const Input *in, int ms)
 {
     fix dt = FIX_FRAC(ms, 1000);
@@ -264,9 +278,9 @@ static void step(Player *p, const World *w, const Input *in, int ms)
     p->pitch = clampi(p->pitch + ease_turn(&p->turn_v[1], &p->turn_rem[1], in->turn_y, ms),
                       -PITCH_MAX, PITCH_MAX);
     const int was_in_water = p->in_water;
-    p->in_water = block_liquid(world_get(w, FLOOR(p->x), FLOOR(p->y + FIX_FRAC(1, 2)), FLOOR(p->z)));
-
-    p->in_lava = p->in_water && (world_get(w, FLOOR(p->x), FLOOR(p->y + FIX_FRAC(1, 2)), FLOOR(p->z)) == B_LAVA);
+    const int knee = water_at(w, p->x, p->y + FIX_FRAC(1, 2), p->z), foot = water_at(w, p->x, p->y + FIX_FRAC(1, 16), p->z);
+    p->in_water = knee != LIQUID_NONE;
+    p->in_lava = knee == LIQUID_LAVA || foot == LIQUID_LAVA;
     if (p->in_water && !was_in_water && p->vy < -FIX(4))
         p->splash = -p->vy;
 
@@ -283,10 +297,14 @@ static void step(Player *p, const World *w, const Input *in, int ms)
     const fix speed = (p->flying ? p->running ? 2 * FLY_SPEED : FLY_SPEED : p->in_water ? SWIM_SPEED : p->slowed ? WALK_SPEED / 4
                        : p->sneaking ? SNEAK_SPEED : p->running ? RUN_SPEED : WALK_SPEED) * (web ? 2 : p->chill_ms || p->in_lava ? 5 : 8) / 8;
     p->chill_ms = p->chill_ms > ms ? p->chill_ms - ms : 0;
-    const fix acc = fmul(p->flying ? ACC_START : p->in_water ? ACC_SWIM : !p->on_ground ? ACC_AIR
+    const Block on = p->on_ground ? under_feet(p, w) : B_AIR;
+    const fix acc = fmul(p->flying ? ACC_START : p->in_water ? ACC_SWIM : !p->on_ground ? ACC_AIR : on == B_ICE || on == B_PACKED_ICE ? ACC_ICE
                          : in->move_x || in->move_z ? ACC_START : ACC_STOP, dt);
-    p->vx = toward(p->vx, fmul(wx, speed), acc);
-    p->vz = toward(p->vz, fmul(wz, speed), acc);
+    fix along_x = 0, along_z = 0;           /* running water takes you along */
+    if (foot && !p->flying)
+        water_drift(w, p->x, p->y + FIX_FRAC(1, 16), p->z, &along_x, &along_z);
+    p->vx = toward(p->vx, fmul(wx, speed) + along_x, acc);
+    p->vz = toward(p->vz, fmul(wz, speed) + along_z, acc);
 
     if (p->flying) {
         p->vy = toward(p->vy, in->jump ? FIX_FRAC(75, 10) : in->sneak ? -FIX_FRAC(75, 10) : 0, 60 * dt);
@@ -296,8 +314,7 @@ static void step(Player *p, const World *w, const Input *in, int ms)
             p->vy += fmul(-FIX(3) - p->vy, 12 * dt);
         if (in->jump) {
             /* up; slowly once at the surface, so you float there rather than hop */
-            const int under = block_liquid(world_get(w, FLOOR(p->x), FLOOR(p->y + FIX_FRAC(3, 4)),
-                                                     FLOOR(p->z)));
+            const int under = water_at(w, p->x, p->y + FIX_FRAC(3, 4), p->z);
             p->vy = toward(p->vy, under ? FIX(3) : FIX_FRAC(12, 10), 40 * dt);
         }
     } else {
@@ -324,8 +341,8 @@ static void step(Player *p, const World *w, const Input *in, int ms)
      * and the head out of it (at the surface, or wading) jumps as from the ground, which
      * clears a bank a block above the water. Deeper down nothing happens: swim up first. */
     if (blocked && (wx || wz) && p->vy <= 0 &&
-        block_liquid(world_get(w, FLOOR(p->x), FLOOR(p->y + FIX_FRAC(1, 8)), FLOOR(p->z))) &&
-        !block_liquid(world_get(w, FLOOR(p->x), FLOOR(p->y + P_HEIGHT), FLOOR(p->z))))
+        (p->in_water || (foot && liquid_high(world_get(w, FLOOR(p->x), FLOOR(p->y + FIX_FRAC(1, 8)), FLOOR(p->z))) == 8)) &&
+        water_at(w, p->x, p->y + FIX_FRAC(1, 8), p->z) && !water_at(w, p->x, p->y + P_HEIGHT, p->z))
         p->vy = JUMP_SPEED;
     fix dy = fmul(p->vy, dt);
     int stopped = move_axis(p, w, 1, dy);
@@ -334,6 +351,8 @@ static void step(Player *p, const World *w, const Input *in, int ms)
     if (p->on_ground && !was_on_ground && p->vy < -FIX(3))
         player_knock(p, -p->vy * 2 / 5);        /* landing: a dip as deep as the fall */
     p->off_ms = p->on_ground ? 0 : p->off_ms < EDGE_MS ? p->off_ms + ms : EDGE_MS;
+    const fix fell_at = p->vy;
+    const Block onto = p->on_ground && !was_on_ground ? under_feet(p, w) : B_AIR;
     if (stopped)
         p->vy = 0;
     /* falls: from the highest point since last on the ground or in water */
@@ -342,15 +361,17 @@ static void step(Player *p, const World *w, const Input *in, int ms)
     if (p->in_water || p->flying || p->on_ladder || web || p->y > p->fall_top || was_on_ground)
         p->fall_top = p->y;
     if (p->on_ground && !was_on_ground) {
-        const fix fell = p->fall_top - p->y;
-        p->landed += fell;
+        const fix fell = water_at(w, p->x, p->y + FIX_ONE / 16, p->z) ? 0 : p->fall_top - p->y;
+        p->landed += onto == B_SLIME && !p->sneaking ? 0 : onto == B_HAY ? fell / 5 : shape_bed(onto) ? fell / 2 : fell;
         if (fell > FIX_ONE && (world_get(w, FLOOR(p->x), FLOOR(p->y - FIX_ONE / 16), FLOOR(p->z)) == S_DRIP + DRIP_TIP || at_feet == S_DRIP + DRIP_TIP))
             p->landed += fell + FIX(2);     /* onto a spike: twice as far, and two more */
         p->fall_top = p->y;
+        if (!p->sneaking && fell_at < -FIX(3) && (onto == B_SLIME || shape_bed(onto)))        /* up again */
+            p->vy = -fell_at * (onto == B_SLIME ? 13 : 9) / 16, p->on_ground = 0, p->off_ms = EDGE_MS, p->dip_v = 0;
     }
     p->duck = toward(p->duck, p->sneaking ? SNEAK_DOWN : 0, 3 * dt);
     eyes(p, dt);
-    p->head_in_water = block_liquid(world_get(w, FLOOR(p->x), FLOOR(p->y + P_EYE), FLOOR(p->z)));
+    p->head_in_water = water_at(w, p->x, p->y + P_EYE, p->z) != LIQUID_NONE;
 }
 
 void player_update(Player *p, const World *w, const Input *in, int dt_ms)

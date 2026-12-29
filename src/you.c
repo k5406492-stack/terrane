@@ -333,7 +333,7 @@ int you_boxes(const You *y, const Player *p, const Hand *h, int hurt, const Worl
         while (block_liquid(world_get(w, x, top, z)))
             top++;
         if (cam->y > FIX(top) && block_liquid(in))
-            o.wet = FIX(top), o.water = average(TEX_PIXELS[BLOCK_TEX[in][0]]);
+            o.wet = FIX(top - 1) + liquid_high(world_get(w, x, top - 1, z)) * (FIX_ONE / 8), o.water = average(TEX_PIXELS[BLOCK_TEX[liquid_source(liquid_kind(in))][0]]);
     }
     /* the stride: legs and arms opposite; spread in the air; strokes in the water */
     const fix amp = p->step_amp;

@@ -565,6 +565,92 @@ static void ponds(void)
     glog_flush(&glog);
 }
 
+/* What moves (2.6): a yard with nothing in it, then a stream of 40 cells, the same as whole blocks, and 24 loose
+ * blocks in the air. */
+static uint32_t moving_view(const Camera *c, const RFall *falls, int n)
+{
+    static RBox boxes[CARTS_BOXES];
+    uint32_t a = 0;
+    for (int f = 0; f <= 2 * FRAMES; f++) {
+        if (f == 1)
+            a = clock_us();
+        render_set_falls(falls, n);
+        render_set_boxes(boxes, carts_boxes(&game, c, boxes, CARTS_BOXES));
+        render_world(fb, &game.world, c, 2, -1);
+    }
+    a = (clock_us() - a) / (2 * FRAMES);
+    lcd_blit(fb, SCR_320x240_565);
+    return a;
+}
+
+static void moving(void)
+{
+    if (esc())
+        return;
+    message("BENCHMARK", "WHAT MOVES");
+    game_free(&game);
+    if (game_init(&game, SEED, MODE_CREATIVE))
+        return;
+    game.clock_off = 1;
+    World *const w = &game.world;
+    const int x0 = FLOOR(game.player.x), y0 = FLOOR(game.player.y), z0 = FLOOR(game.player.z);
+    far_update(&game.far, w, x0, z0, FAR_ALL);
+    for (int x = -9; x <= 9; x++)
+        for (int z = -2; z <= 16; z++)
+            for (int y = -2; y < 9; y++)
+                world_edit(w, x0 + x, y0 + y, z0 + z, y < -1 ? B_DIRT : y < 0 ? B_GRASS : B_AIR);
+    render_set_far(&game.far);
+    const Camera c = look(FIX(x0) + FIX_ONE / 2, FIX(y0), FIX(z0) + FIX_ONE / 2, 0, -14);
+    for (int f = 0; f < 40; f++)
+        render_world(fb, w, &c, 2, -1);
+    const uint32_t rest = moving_view(&c, 0, 0);
+    uint32_t stream[2];
+    int drawn = 0;
+    for (int whole = 1; whole >= 0; whole--) {
+        for (int z = 0; z < 8; z++)
+            for (int x = -2; x <= 2; x++)
+                world_edit(w, x0 + x, y0, z0 + 3 + z, whole ? B_WATER : S_FLOW + clampi(6 - z + (x < 0 ? x : -x), 0, 6));
+        stream[whole] = moving_view(&c, 0, 0), drawn = render_shapes_drawn;
+    }
+    glog_line(&glog, clock_ms(), "what moves: a yard %u.%u ms, a stream of 40 cells in it %u.%u ms (%d drawn), as whole blocks %u.%u ms",
+              MS(rest), MS(stream[0]), drawn, MS(stream[1]));
+    for (int z = 0; z < 8; z++)
+        for (int x = -2; x <= 2; x++)
+            world_edit(w, x0 + x, y0, z0 + 3 + z, B_AIR);
+    static RFall falls[24];
+    static const uint8_t OF[4] = {B_SAND, B_GRAVEL, B_RED_SAND, B_ASH_SAND};
+    for (int i = 0; i < 24; i++)
+        falls[i] = (RFall){FIX(x0 - 3 + i % 6), FIX(y0 + i / 6) + FIX_ONE / 3 * (i % 3), FIX(z0 + 4 + i * 5 % 9), OF[i % 4], 0};
+    const uint32_t some = moving_view(&c, falls, 6), many = moving_view(&c, falls, 24);
+    glog_line(&glog, clock_ms(), "what moves: 6 loose blocks in the air %u.%u ms, 24 %u.%u ms (%d drawn)", MS(some), MS(many), render_shapes_drawn);
+    /* three carts on a ring of rails, one of them on a slope; then all of it at once */
+    for (int k = 0; k < 24; k++) {
+        const int x = k < 7 ? k - 3 : k < 12 ? 3 : k < 19 ? 15 - k : -3, z = k < 7 ? 3 : k < 12 ? k - 3 : k < 19 ? 9 : 27 - k;
+        world_edit(w, x0 + x, y0, z0 + z, S_RAIL), rails_join(w, x0 + x, y0, z0 + z);
+    }
+    const uint32_t rails = moving_view(&c, 0, 0);
+    for (int i = 0; i < 3; i++)
+        carts_put(&game.carts, w->realm, FIX(x0 + (i == 2 ? 3 : 2 * i - 2)) + FIX_ONE / 2, FIX(y0) + FIX_ONE / 16, FIX(z0 + (i == 2 ? 6 : 3)) + FIX_ONE / 2, DEG(90) * (i != 2));
+    carts_update(&game, 25);
+    const uint32_t carts = moving_view(&c, 0, 0);
+    uint32_t goes = clock_us();
+    for (int k = 0; k < 200; k++) {
+        for (int i = 0; i < 3 && !(k % 40); i++)
+            game.carts.c[i].go = FIX(6);
+        carts_update(&game, 25);
+    }
+    goes = (clock_us() - goes) / 200;
+    for (int z = 0; z < 8; z++)
+        for (int x = -2; x <= 2; x++)
+            if (world_get(w, x0 + x, y0, z0 + 3 + z) == B_AIR)
+                world_edit(w, x0 + x, y0, z0 + 3 + z, S_FLOW + clampi(6 - z + (x < 0 ? x : -x), 0, 6));
+    const uint32_t both = moving_view(&c, falls, 24);
+    glog_line(&glog, clock_ms(), "what moves: 24 rails %u.%u ms, with three carts %u.%u ms (they go on in %u us), with a stream and 24 blocks %u.%u ms",
+              MS(rails), MS(carts), (unsigned)goes, MS(both));
+    carts_reset(&game.carts);
+    glog_flush(&glog);
+}
+
 static void hollow_trip(const Player *start)
 {
     /* the Hollow: the trip (the window made again there, the cave table relit), two views */
@@ -717,6 +803,11 @@ int main(int argc, char **argv)
     }
 
     const Player start = game.player;
+#ifdef BENCH_MOVING                        /* make ... MOVING=1: only what moves */
+    moving();
+    finish("done");
+    return 0;
+#endif
 #ifdef BENCH_PONDS                         /* make ... PONDS=1: only the ponds and the Hollow, in about 25 s */
     hollow_trip(&start);
     ponds();
@@ -1392,6 +1483,7 @@ int main(int argc, char **argv)
     hollow_trip(&start);
     ponds();
     arrivals();
+    moving();
     speed_check("at the end");
     onchip_end();
     onchip_check("at the end");

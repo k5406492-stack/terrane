@@ -24,6 +24,10 @@ typedef struct {
 } Drops;
 
 void drops_reset(Drops *q, uint32_t seed);
+/* A burst at (x, y, z) throws what lies near. */
+void drops_blast(Drops *q, const World *w, fix x, fix y, fix z);
+/* How a burst at (x, y, z) throws what is at (ax, ay, az): less behind a wall; 0: not at all (game.c). */
+int blast_throw(const World *w, fix x, fix y, fix z, fix ax, fix ay, fix az, fix *vx, fix *vy, fix *vz);
 /* Lay a stack down at (x, y, z): it jumps a little. Joins one of the same lying near. */
 void drops_thing(Drops *q, const Slot *s, fix x, fix y, fix z);
 /* The same, thrown so that it comes down (dx, dy, dz) further on. */

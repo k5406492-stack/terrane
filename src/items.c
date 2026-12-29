@@ -29,6 +29,7 @@ static const char *const NAMES[ICON_COUNT] = {
     "Boat", "Map", "Compass", "Fishing Rod", "Raw Fish", "Cooked Fish", "Treasure Map",
     "Pointed Dripstone", "Glow Berries", "Moss Carpet", "Geode Shard", "Crystal Cluster", "Cobweb", "Rail", "Broadleaf",
     "Glow Lichen", "Hanging Roots",
+    "Minecart", "Powered Rail",
 };
 _Static_assert((int)I_END < (int)RG_ANY_LOG, "items and groups would share numbers");
 _Static_assert(sizeof(Slot) == 6, "a slot has padding (slots are compared as bytes)");
@@ -36,7 +37,7 @@ _Static_assert(sizeof(Slot) == 6, "a slot has padding (slots are compared as byt
 int item_valid(int i)
 {
     return (i > B_AIR && i < B_HELD && !block_liquid((Block)i) && i != B_DOOR_TOP && i != B_FURNACE_LIT &&
-            i != B_SOIL && i != B_WET_SOIL) || (i >= ITEM_FIRST && i < I_LATE_END) || (i >= I_CUBES_2 && i < I_END);
+            i != B_SOIL && i != B_WET_SOIL) || (i >= ITEM_FIRST && i < I_LATE_END) || (i >= I_CUBES_2 && i < I_END && !block_liquid((Block)item_cube(i)));
 }
 
 const char *item_name(int i)
@@ -102,7 +103,7 @@ int item_shape(int i)
          : i == I_STICKY_PISTON ? S_PISTON + 10 : i == I_BLUE_FLOWER ? S_WILD + WILD_BLUE
          : i == I_WHITE_FLOWER ? S_WILD + WILD_WHITE : i == I_PANE ? S_PANE
          : i == I_DRIP ? S_DRIP : i == I_GLOW_BERRIES ? S_VINE : i == I_MOSS_CARPET ? S_CARPET : i == I_CLUSTER ? S_CLUSTER
-         : i == I_WEB ? S_WEB : i == I_RAIL ? S_RAIL : i == I_BROADLEAF ? S_BROADLEAF : i == I_LICHEN ? S_LICHEN
+         : i == I_WEB ? S_WEB : i == I_RAIL ? S_RAIL : i == I_POWER_RAIL ? S_POWER_RAIL : i == I_BROADLEAF ? S_BROADLEAF : i == I_LICHEN ? S_LICHEN
          : i == I_ROOTS ? S_ROOTS : 0;
 }
 
@@ -269,7 +270,7 @@ static int drop_small(int block, int x, int y, int z)
         return b == S_PANE ? I_PANE : 0;
     if (b >= S_DRIP)
         return shape_drip(b) ? I_DRIP : b == S_VINE + 1 ? I_GLOW_BERRIES : b == S_CARPET ? I_MOSS_CARPET : shape_cluster(b) ? I_SHARD
-             : b == S_WEB ? I_STRING : shape_rail(b) ? I_RAIL : b == S_BROADLEAF ? I_BROADLEAF : 0;
+             : b == S_WEB ? I_STRING : shape_power_rail(b) ? I_POWER_RAIL : shape_rail(b) ? I_RAIL : b == S_BROADLEAF ? I_BROADLEAF : 0;
     if (shape_plant(b)) {
         if (b == S_PLANT + PLANT_TUFT)               /* now and then the seeds in it */
             return ((uint32_t)x * 73856093u ^ (uint32_t)y * 19349663u ^ (uint32_t)z * 83492791u) >> 7 & 3 ? 0 : I_SEEDS;
@@ -615,6 +616,10 @@ const Recipe RECIPES[] = {
     {I_LIGHTER, 1, {I_IRON, B_FLINT}, {1, 1}, 0},
     {I_BUCKET, 1, {I_IRON}, {3}, "A A A    "},
     {I_RAIL, 16, {I_IRON, I_STICK}, {6, 1}, "A AABAA A"},
+    {I_POWER_RAIL, 6, {I_GOLD, I_STICK, I_SPARK_DUST}, {6, 1, 1}, "A AABAACA"},
+    {I_CART, 1, {I_IRON}, {5}, "A AAAA   "},
+    {ITEM_OF(B_SLIME), 1, {I_SLIMEBALL}, {9}, 0},
+    {I_SLIMEBALL, 9, {ITEM_OF(B_SLIME)}, {1}, 0},
     /* to eat */
     {I_STEW, 1, {I_PLANT + PLANT_TOAD_BROWN, I_PLANT + PLANT_TOAD_RED, RG_ANY_PLANKS}, {1, 1, 1}, 0},
     {I_PIE, 1, {B_PUMPKIN, B_WHEAT, I_BERRIES}, {1, 1, 1}, 0},

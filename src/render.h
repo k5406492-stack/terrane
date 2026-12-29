@@ -99,7 +99,7 @@ struct PicPart;
 typedef struct {
     fix x, y, z, hx, hy, hz;
     int yaw, tilt;
-    uint8_t r, g, b, glow, group, same;
+    uint8_t r, g, b, glow : 2, hide : 6, group, same;     /* hide: sides never seen, a bit each: -x +x -y +y -z +z */
     uint8_t skin, front;         /* what covers it, and its forward face (skins.h; 0 nothing) */
     uint8_t tint, tr, tg, tb;    /* every colour of it mixed towards one, by tint / 256 */
     const struct PicPart *pic;   /* a texture pack's picture on each side instead (textures.h), or 0 */
@@ -112,6 +112,10 @@ typedef struct {
     uint8_t glow;
 } RSprite;
 void render_set_sprites(const RSprite *s, int n);
+/* A whole block that isn't in the world, its lowest corner at (x, y, z): one that falls. Drawn as the
+ * shaped blocks are; lit: brighter. */
+typedef struct { fix x, y, z; uint16_t b; int lit; } RFall;
+void render_set_falls(const RFall *f, int n);
 /* Boxes for the next render_world to draw after the land. Each is drawn whole or hidden
  * (they are small): a box on its own by whether the line from the eye to its middle is
  * clear of blocks. In a group one line is looked along, to the body: clear, the whole animal is drawn; blocked, only the boxes that stand up above

@@ -56,6 +56,9 @@ enum {
     SPR_LICHEN,
     SPR_ROOTS,
     SPR_CLUSTER,
+    SPR_RAIL_BEND,
+    SPR_RAIL_POWER,
+    SPR_RAIL_POWER_ON,
     SPRITES
 };
 

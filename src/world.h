@@ -79,7 +79,10 @@ enum {
     B_BEDROCK = B_CUBES_2, B_COBBLED_SLATE, B_SLATE_BRICKS, B_SLATE_TILES,
     B_SLATE_COAL, B_SLATE_IRON, B_SLATE_COPPER, B_SLATE_GOLD, B_SLATE_SPARK, B_SLATE_AMBER,
     B_DRIPSTONE, B_MOSS, B_GEODE, B_TUFF, B_CAGE, B_MURK, B_MURK_HORN,
-    B_COUNT
+    /* 2.6 (water that runs and falls: S_FLOW, shapes.h) */
+    B_SLIME,
+    B_COUNT,
+    B_FAR = 128                /* the far land is made of none from here on (far.h) */
 };
 
 /* Texture for each block's top, sides and bottom (TEX_* from assets.h). */
@@ -274,7 +277,20 @@ void world_refresh(World *w);
 void world_refresh_chunk(World *w, int cx, int cz);
 
 /* Water, the Hollow's glowwater and lava: you swim in them and walk through them. */
-static inline int block_liquid(Block b) { return b == B_WATER || b == B_GLOWWATER || b == B_LAVA; }
+static inline int block_liquid(Block b)
+{
+    return b == B_WATER || b == B_GLOWWATER || b == B_LAVA || shape_flow(b);
+}
+/* Which (LIQUID_*), and how high it stands in its cell, in eighths; its source, and what of it falls or runs. */
+static inline int liquid_kind(Block b)
+{
+    return b == B_WATER ? LIQUID_WATER : b == B_GLOWWATER ? LIQUID_GLOW : b == B_LAVA ? LIQUID_LAVA
+         : shape_flow(b) ? 1 + (b - S_FLOW) / FLOWS : LIQUID_NONE;
+}
+static inline int liquid_high(Block b) { return shape_flow(b) ? 1 + (b - S_FLOW) % FLOWS : 8; }
+static inline Block liquid_source(int kind) { return kind == LIQUID_WATER ? B_WATER : kind == LIQUID_GLOW ? B_GLOWWATER : B_LAVA; }
+static inline Block liquid_flow(int kind, int high) { return (Block)(S_FLOW + (kind - 1) * FLOWS + (high > 8 ? 8 : high) - 1); }
+static inline int block_wet(Block b) { return liquid_kind(b) == LIQUID_WATER; }
 /* Blocks that give light: no monster comes in near one (nor near a torch). */
 static inline int block_shines(Block b) { return b == B_LANTERN || b == B_GLOWROCK || b == B_LAMP_LIT || b == B_JACK; }
 /* Blocks you can aim at: all but air, water and glowwater. */

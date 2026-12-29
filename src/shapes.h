@@ -72,8 +72,16 @@ enum {
     S_RAIL,                                /* along x, + 1: along z */
     S_BROADLEAF = S_RAIL + 2,
     S_ROOTS,                               /* under a ceiling */
-    S_END
+    S_LAND_END,
+    /* 2.6: what comes of the land, but is never made with it */
+    S_FLOW = S_LAND_END,                   /* running water, + FLOWS * the liquid (LIQUID_* - 1) + its height - 1 (8: it falls) */
+    S_RAIL_BEND = S_FLOW + 3 * 8,          /* + 0 .. 3: from west or east (bit 0) to north or south (bit 1) */
+    S_RAIL_UP = S_RAIL_BEND + 4,           /* + the side it climbs to */
+    S_POWER_RAIL = S_RAIL_UP + 4,          /* as S_RAIL (2) and S_RAIL_UP (4); + 6: with a spark */
+    S_END = S_POWER_RAIL + 12
 };
+#define FLOWS 8
+enum { LIQUID_NONE, LIQUID_WATER, LIQUID_GLOW, LIQUID_LAVA };
 _Static_assert((int)S_LOW_END <= (int)B_SHAPED && WILDS == 5, "more shapes than numbers");
 
 /* While a chunk is made its shapes stand in the block array too, each as a byte over the cubes'
@@ -87,7 +95,7 @@ static inline Block raw_block(uint8_t r)
 {
     return (Block)(r < RAW_SHAPES ? r : r - RAW_SHAPES < S_WIRE - S_LOW ? r - RAW_SHAPES + S_LOW : r - RAW_SHAPES - (S_WIRE - S_LOW) + S_PLANT);
 }
-_Static_assert(S_END - S_PLANT + (S_WIRE - S_LOW) + RAW_SHAPES <= 256, "more shapes in the land than bytes for them");
+_Static_assert(S_LAND_END - S_PLANT + (S_WIRE - S_LOW) + RAW_SHAPES <= 256, "more shapes in the land than bytes for them");
 
 extern const uint8_t BLOCK_SHAPED[S_END];
 static inline int block_shaped(Block b) { return BLOCK_SHAPED[b]; }
@@ -118,7 +126,9 @@ static inline int shape_drip(Block b) { return IN_RANGE(b, S_DRIP, 4); }
 static inline int shape_vine(Block b) { return IN_RANGE(b, S_VINE, 2); }
 static inline int shape_cluster(Block b) { return IN_RANGE(b, S_CLUSTER, 6); }
 static inline int shape_lichen(Block b) { return IN_RANGE(b, S_LICHEN, 6); }
-static inline int shape_rail(Block b) { return IN_RANGE(b, S_RAIL, 2); }
+static inline int shape_flow(Block b) { return IN_RANGE(b, S_FLOW, 3 * FLOWS); }
+static inline int shape_power_rail(Block b) { return IN_RANGE(b, S_POWER_RAIL, 12); }
+static inline int shape_rail(Block b) { return IN_RANGE(b, S_RAIL, 2) || IN_RANGE(b, S_RAIL_BEND, S_END - S_RAIL_BEND); }
 /* one that hangs on a side, a floor or a ceiling: 0 the floor, 1 + side, 5 the ceiling (-1: another) */
 static inline int shape_stuck(Block b) { return shape_cluster(b) ? b - S_CLUSTER : shape_lichen(b) ? b - S_LICHEN : -1; }
 /* wiring but for the wire and pistons */
@@ -140,6 +150,10 @@ static inline Block door_swung(Block b)
     return (Block)(S_DOOR + ((b - S_DOOR) & 4) + (((b - S_DOOR) & 3) ^ 2));
 }
 
+/* The two sides a rail leads to, and which of them lies a block higher (-1 none). */
+typedef struct { int8_t end[2], up; } RailWay;
+RailWay rail_way(Block b);
+
 const char *shape_name(Block b);
 
 /* The block (a cube) whose look, sound and hardness it has for breaking and for chips. */
@@ -147,9 +161,9 @@ Block shape_like(Block b);
 
 /* A part of a shape in sixteenths of its cell. Boxes show the sides that face you; a flat one
  * (PART_X, PART_Z: upright, across x or z at lo[0] or lo[2]; PART_D1, PART_D2: upright from
- * corner to corner) shows from both sides. A texel lies where it would on a whole block, moved
+ * corner to corner; PART_UP: sloping, up to side `turn`) shows from both sides. A texel lies where it would on a whole block, moved
  * by shift. */
-enum { PART_BOX, PART_X, PART_Z, PART_D1, PART_D2 };
+enum { PART_BOX, PART_X, PART_Z, PART_D1, PART_D2, PART_UP };
 typedef struct {
     uint8_t kind;
     int8_t lo[3], hi[3];

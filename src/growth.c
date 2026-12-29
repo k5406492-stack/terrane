@@ -32,7 +32,7 @@ int growth_wet(const World *w, int x, int y, int z)
     for (int dx = -4; dx <= 4; dx++)
         for (int dz = -4; dz <= 4; dz++)
             for (int dy = 0; dy <= 1; dy++)
-                if (world_get(w, x + dx, y + dy, z + dz) == B_WATER)
+                if (block_wet(world_get(w, x + dx, y + dy, z + dz)))
                     return 1;
     return 0;
 }

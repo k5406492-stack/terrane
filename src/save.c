@@ -6,7 +6,8 @@
  * others keep theirs, so old saves and older builds read them right; one saved is left out */
 #define KIND_GONE 2
 
-static const char MAGIC[16] = "STRATA WORLD 9\n";   /* and its 0 byte */
+static const char MAGIC[17] = "STRATA WORLD 10\n";  /* (its 0 byte isn't written) */
+static const char MAGIC_9[16] = "STRATA WORLD 9\n";   /* and its 0 byte */
 static const char MAGIC_8[16] = "STRATA WORLD 8\n";
 static const char MAGIC_7[16] = "STRATA WORLD 7\n";
 static const char MAGIC_6[16] = "STRATA WORLD 6\n";
@@ -47,7 +48,7 @@ static uint32_t check_of(const uint8_t *buf, long len)
     const uint8_t *p = buf + 24;
     const long n = len - 24;
     uint32_t h = 2166136261u;
-    for (int i = 0; i < 16 && buf[13] >= '7'; i++)
+    for (int i = 0; i < 16 && (buf[13] >= '7' || (buf[13] == '1' && buf[14] == '0')); i++)
         h = (h ^ buf[i]) * 16777619u;
     for (long i = 0; i < n; i++)
         h = (h ^ p[i]) * 16777619u;
@@ -75,6 +76,11 @@ static int chest_was(int slot) { return slot / 8 * 9 + slot % 8; }
 #define BOAT_BYTES 16
 #define TILE_BYTES (4 + 4 * MAP_TILE_CELLS)
 #define HUNT_BYTES 16
+/* and version 10 */
+#define FALL_BYTES 32
+#define WAIT_BYTES 12
+#define CART_BYTES 24
+#define FAST FIX(100)                      /* nothing goes faster */
 
 static int filled(const Chest *c)
 {
@@ -99,7 +105,8 @@ long save_size(const Game *g)
     n += 8 + 4L * worldgen_kept_land();
     return n + MORE + 2 * (BAG_SLOTS - HEAD_SLOTS) + 4 * BAG_SLOTS + 6 * WORN_SLOTS + 4 + (long)OVEN_BYTES * g->furnaces.n +
            4 + (long)KEPT_BYTES * animals_kept(&g->animals) + 4 + (long)DROP_BYTES * drops_count(&g->drops) +
-           4 + (long)BOAT_BYTES * boats_count(&g->boats) + 4 + (long)TILE_BYTES * g->explored.n + HUNT_BYTES;
+           4 + (long)BOAT_BYTES * boats_count(&g->boats) + 4 + (long)TILE_BYTES * g->explored.n + HUNT_BYTES +
+           4 + (long)FALL_BYTES * g->falls.n + 4 + (long)WAIT_BYTES * g->falls.waits + 4 + (long)CART_BYTES * carts_count(&g->carts);
 }
 
 static void put_slot(uint8_t *p, const Slot *s)
@@ -258,6 +265,33 @@ long save_write(const Game *g, uint8_t *buf)
     if (g->hunt.on)
         buf[at] = 1, buf[at + 1] = g->hunt.y, put32(buf + at + 4, (uint32_t)g->hunt.x), put32(buf + at + 8, (uint32_t)g->hunt.z);
     put32(buf + at + 12, (uint32_t)g->hunt.found), at += HUNT_BYTES;
+    put32(buf + at, (uint32_t)g->falls.n), at += 4;
+    for (int i = 0; i < FALLS_MAX; i++) {
+        const Fall *f = &g->falls.f[i];
+        if (!f->b)
+            continue;
+        const fix of[7] = {f->x, f->y, f->z, f->vx, f->vy, f->vz, f->ms};
+        for (int k = 0; k < 7; k++)
+            put32(buf + at + 4 * k, (uint32_t)of[k]);
+        put16(buf + at + 28, f->b), put16(buf + at + 30, 0);
+        at += FALL_BYTES;
+    }
+    put32(buf + at, (uint32_t)g->falls.waits), at += 4;
+    for (int i = 0; i < g->falls.waits; i++, at += WAIT_BYTES)
+        put32(buf + at, (uint32_t)g->falls.wait[i].x), put32(buf + at + 4, (uint32_t)g->falls.wait[i].z), put32(buf + at + 8, g->falls.wait[i].y);
+    put32(buf + at, (uint32_t)carts_count(&g->carts)), at += 4;
+    for (int i = 0; i < CARTS_MAX; i++) {
+        const Cart *c = &g->carts.c[i];
+        if (!c->alive)
+            continue;
+        fix vx, vz;
+        cart_speed(c, &vx, &vz);
+        const fix of[5] = {c->x, c->y, c->z, vx, vz};
+        for (int k = 0; k < 5; k++)
+            put32(buf + at + 4 * k, (uint32_t)of[k]);
+        put16(buf + at + 20, (unsigned)(c->yaw & ANGLE_MASK)), buf[at + 22] = c->realm, buf[at + 23] = 0;
+        at += CART_BYTES;
+    }
     put32(buf + 16, (uint32_t)at);
     put32(buf + 20, check_of(buf, at));
     return at;
@@ -273,8 +307,11 @@ static int position_ok(fix x, fix y, fix z)
  * the version */
 static long head_of(const uint8_t *buf, long len, int *version)
 {
-    *version = 9;
+    *version = 10;
     if (len >= SAVE_HEAD && !memcmp(buf, MAGIC, 16))
+        return SAVE_HEAD;
+    *version = 9;
+    if (len >= SAVE_HEAD && !memcmp(buf, MAGIC_9, 16))
         return SAVE_HEAD;
     *version = 8;
     if (len >= SAVE_HEAD && !memcmp(buf, MAGIC_8, 16))
@@ -504,6 +541,64 @@ static int the_late(const uint8_t *buf, long len, long *at, SaveInfo *s, Game *g
     return 0;
 }
 
+static int speed_ok(fix v) { return v >= -FAST && v <= FAST; }
+
+/* What version 10 has after that: what falls, and the carts. */
+static int the_moving(const uint8_t *buf, long len, long *at, SaveInfo *s, Game *g)
+{
+    long p = *at;
+    if (p + 4 > len)
+        return -1;
+    s->falls = (long)get32(buf + p), p += 4;
+    if (s->falls < 0 || s->falls > FALLS_MAX || s->falls > (len - p) / FALL_BYTES)
+        return -1;
+    int kegs = 0;
+    for (long i = 0; i < s->falls; i++, p += FALL_BYTES) {
+        fix v[7];
+        for (int k = 0; k < 7; k++)
+            v[k] = (fix)get32(buf + p + 4 * k);
+        const Block b = (Block)get16(buf + p + 28);
+        kegs += b == B_KEG;
+        if (!position_ok(v[0], v[1], v[2]) || !speed_ok(v[3]) || !speed_ok(v[4]) || !speed_ok(v[5]) || (b != B_KEG && !block_loose(b)) || get16(buf + p + 30) ||
+            v[6] < -60000 || v[6] > 60000)
+            return -1;
+        if (g)
+            g->falls.f[g->falls.n++] = (Fall){v[0], v[1], v[2], v[3], v[4], v[5], v[6], b};
+    }
+    if (kegs > FALLS_KEGS || s->falls - kegs > FALLS_LOOSE || p + 4 > len)
+        return -1;
+    const long waits = (long)get32(buf + p);
+    p += 4;
+    if (waits < 0 || waits > FALLS_WAIT || waits > (len - p) / WAIT_BYTES)
+        return -1;
+    for (long i = 0; i < waits; i++, p += WAIT_BYTES) {
+        const int32_t x = (int32_t)get32(buf + p), z = (int32_t)get32(buf + p + 4);
+        const uint32_t y = get32(buf + p + 8);
+        if (x < -30000 || x > 30000 || z < -30000 || z > 30000 || y >= WORLD_H)
+            return -1;
+        if (g)
+            falls_poke(&g->falls, &g->world, x, (int)y, z);
+    }
+    if (p + 4 > len)
+        return -1;
+    s->carts = (long)get32(buf + p), p += 4;
+    if (s->carts < 0 || s->carts > CARTS_MAX || s->carts > (len - p) / CART_BYTES)
+        return -1;
+    for (long i = 0; i < s->carts; i++, p += CART_BYTES) {
+        fix v[5];
+        for (int k = 0; k < 5; k++)
+            v[k] = (fix)get32(buf + p + 4 * k);
+        if (!position_ok(v[0], v[1], v[2]) || !speed_ok(v[3]) || !speed_ok(v[4]) || get16(buf + p + 20) > ANGLE_MASK || buf[p + 22] >= REALMS || buf[p + 23])
+            return -1;
+        if (g) {
+            Cart *const c = &g->carts.c[carts_put(&g->carts, buf[p + 22], v[0], v[1], v[2], (int)get16(buf + p + 20))];
+            c->vx = v[3], c->vz = v[4];
+        }
+    }
+    *at = p;
+    return 0;
+}
+
 /* A change's block: up to version 8 a byte, the shapes among it; since then the place's two upper
  * bits say which 256. */
 static Block change_block(const uint8_t *p, int version)
@@ -600,6 +695,8 @@ int save_check(const uint8_t *buf, long len, SaveInfo *info)
         return -1;
     if (s.version >= 8 && the_late(buf, len, &at, &s, 0))
         return -1;
+    if (s.version >= 10 && the_moving(buf, len, &at, &s, 0))
+        return -1;
     if (at != len)
         return -1;
     *info = s;
@@ -645,7 +742,8 @@ int save_put_late(Game *g, const uint8_t *buf, long len)
     if (s.version < 8)
         return 0;
     long at = past_chunks(buf, &s);
-    return chests_and_areas(buf, len, &at, &s, 0) || the_rest(buf, len, &at, &s, 0) || the_late(buf, len, &at, &s, g) ? -1 : 0;
+    return chests_and_areas(buf, len, &at, &s, 0) || the_rest(buf, len, &at, &s, 0) || the_late(buf, len, &at, &s, g) ||
+           (s.version >= 10 && the_moving(buf, len, &at, &s, g)) ? -1 : 0;
 }
 
 int save_put_changes(World *w, const uint8_t *buf, long len)

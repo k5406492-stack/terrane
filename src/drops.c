@@ -1,4 +1,5 @@
 #include "drops.h"
+#include "water.h"
 #include <string.h>
 
 #define FALL FIX(18)
@@ -94,6 +95,16 @@ void drops_xp(Drops *q, int points, fix x, fix y, fix z)
     }
 }
 
+void drops_blast(Drops *q, const World *w, fix x, fix y, fix z)
+{
+    for (int i = 0; i < DROPS_MAX; i++) {
+        Drop *const d = &q->d[i];
+        fix vx, vy, vz;
+        if (d->alive && d->realm == w->realm && blast_throw(w, x, y, z, d->x, d->y + FIX_ONE / 4, d->z, &vx, &vy, &vz))
+            d->vx += vx, d->vy += vy, d->vz += vz, d->still = 0;
+    }
+}
+
 int drops_update(Drops *q, const World *w, fix px, fix py, fix pz, Slot *inv, int *xp, int dt_ms)
 {
     int taken = 0;
@@ -127,7 +138,10 @@ int drops_update(Drops *q, const World *w, fix px, fix py, fix pz, Slot *inv, in
         }
         for (int left = dt_ms > 200 ? 200 : dt_ms; left > 0 && !d->still; left -= 25) {
             const fix t = FIX_FRAC(left < 25 ? left : 25, 1000);
-            const int wet = block_liquid(world_get(w, FLOOR(d->x), FLOOR(d->y + FIX_ONE / 8), FLOOR(d->z)));
+            const int wet = water_at(w, d->x, d->y + FIX_ONE / 8, d->z);
+            fix ax, az;
+            if (water_drift(w, d->x, d->y + FIX_ONE / 16, d->z, &ax, &az))
+                d->vx += fmul(ax - d->vx, 4 * t), d->vz += fmul(az - d->vz, 4 * t);
             d->vy = wet ? (d->vy + fmul(FIX(6), t) > FIX_ONE / 2 ? FIX_ONE / 2 : d->vy + fmul(FIX(6), t))
                         : d->vy - fmul(FALL, t);
             d->vy = d->vy < -FIX(20) ? -FIX(20) : d->vy;
@@ -145,14 +159,17 @@ int drops_update(Drops *q, const World *w, fix px, fix py, fix pz, Slot *inv, in
             } else if (d->vy > 0) {
                 d->vy = 0;
             } else {
-                d->y = world_floor(w, d->x, ny, d->z), d->vy = 0;    /* on the ground: it lies still */
-                d->vx = d->vx / 2, d->vz = d->vz / 2;
-                d->still = size_of(d->vx) < FIX_ONE / 16 && size_of(d->vz) < FIX_ONE / 16;
+                d->y = world_floor(w, d->x, ny, d->z);               /* on the ground: it lies still */
+                const Block on = world_get(w, FLOOR(d->x), FLOOR(d->y - FIX_ONE / 16), FLOOR(d->z));
+                d->vy = on == B_SLIME && d->vy < -FIX(2) ? -d->vy * 3 / 4 : 0;
+                const int keeps = on == B_ICE || on == B_PACKED_ICE ? 31 : 16;       /* (of 32: ice lets it slide) */
+                d->vx = d->vx * keeps / 32, d->vz = d->vz * keeps / 32;
+                d->still = !d->vy && size_of(d->vx) < FIX_ONE / 16 && size_of(d->vz) < FIX_ONE / 16;
             }
         }
         /* the ground under it gone, or water come: on again (looked at now and then) */
         if (d->still && (d->age_ms >> 8) != ((d->age_ms - dt_ms) >> 8) &&
-            (!world_in_solid(w, d->x, d->y - FIX_ONE / 16, d->z) || world_in_solid(w, d->x, d->y + FIX_ONE / 32, d->z))) {
+            (!world_in_solid(w, d->x, d->y - FIX_ONE / 16, d->z) || water_at(w, d->x, d->y + FIX_ONE / 16, d->z) || world_in_solid(w, d->x, d->y + FIX_ONE / 32, d->z))) {
             d->still = 0;
             if (world_in_solid(w, d->x, d->y + FIX_ONE / 32, d->z))
                 d->y = FIX(FLOOR(d->y) + 1), d->vy = 0;               /* a block put over it: up on top */

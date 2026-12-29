@@ -4,6 +4,7 @@ in twelve distances): the few in view are lit as they are drawn.
 
   py -3.13 art\\make_sprites.py     writes src/sprites.c, src/sprites.h and art/sprites-6x.png
 """
+import math
 import random
 from pathlib import Path
 
@@ -444,6 +445,34 @@ def rail():
     return px
 
 
+def rail_bend():
+    """The rail round a corner: from the left edge to the top one."""
+    px = blank()
+    for y in range(16):
+        for x in range(16):
+            r, a = math.hypot(x + .5, y + .5), math.degrees(math.atan2(y + .5, x + .5))
+            off = min((a - t for t in (11, 34, 56, 79)), key=abs) * r * math.pi / 180
+            if abs(off) < 1.1 and 1 < r < 15.2:
+                px[y][x] = WOOD[2 if (x * 3 + y) % 5 else 1] if off < 0 else WOOD[0]
+            for at in (2, 12):
+                if at <= r < at + 2:
+                    px[y][x] = (214, 214, 218) if r < at + 1 else (142, 142, 148)
+    return px
+
+
+def power_rail(on):
+    """Rails of gold, and between them a strip that glows while a spark runs in it."""
+    px = rail()
+    for y in range(16):
+        for x, c in ((2, (252, 214, 92)), (3, (190, 132, 34)), (12, (252, 214, 92)), (13, (190, 132, 34))):
+            px[y][x] = c
+        px[y][7], px[y][8] = ((255, 92, 58), (214, 34, 24)) if on else ((104, 26, 20), (72, 16, 14))
+    if on:
+        for y in (3, 7, 11, 15):
+            px[y][7] = (255, 190, 150)
+    return px
+
+
 def broadleaf():
     """From above: one wide leaf, notched where its stem comes in."""
     px, pal = blank(), [(60, 92, 34), (82, 122, 44), (104, 148, 54), (132, 176, 72)]
@@ -519,6 +548,7 @@ SPRITES = {
     "PORTAL": swirl(), "SPARK_TORCH": spark_torch(1), "SPARK_TORCH_OFF": spark_torch(0),
     "DRIP_TIP": drip(1, 0), "DRIP": drip(0, 0), "DRIP_TIP_DOWN": drip(1, 1), "DRIP_DOWN": drip(0, 1), "VINE": vine(0), "VINE_LIT": vine(1),
     "WEB": cobweb(), "RAIL": rail(), "BROADLEAF": broadleaf(), "LICHEN": lichen(), "ROOTS": roots(), "CLUSTER": cluster(),
+    "RAIL_BEND": rail_bend(), "RAIL_POWER": power_rail(0), "RAIL_POWER_ON": power_rail(1),
 }
 
 

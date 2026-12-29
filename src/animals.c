@@ -166,7 +166,7 @@ int animals_put(Animals *z, int kind, fix x, fix y, fix z_, int yaw)
             a->act = a->act_ms = a->act_len = a->act_side = 0;
             a->look = a->going = a->spot = a->home = 0, a->nx = a->nz = a->greet_ms = 0;
             a->vx = a->vz = FOLK_ASTRAY;
-            a->sits = 0, a->chase_ms = a->bite_ms = 0, a->cx = a->cz = 0;
+            a->sits = 0, a->chase_ms = a->bite_ms = 0, a->cx = a->cz = 0, a->air = a->rides = 0;
             a->kept = 0, a->realm = z->realm, a->hp = health_of(kind);
             a->hit_ms = a->dying_ms = a->baby_ms = a->love_ms = a->shorn_ms = a->wait_ms = 0;
             return i;
@@ -609,6 +609,45 @@ static void step(Animals *z, Animal *a, const World *w, fix px, fix pz, int dt)
     a->head = ease_to(a->head, look, DEG(280), dt);
 }
 
+void animals_throw(Animals *z, int i, fix vx, fix vy, fix vz)
+{
+    Animal *const a = &z->a[i];
+    if (!a->alive || a->dying_ms || a->kind == A_SQUID || a->kind == A_BAT || a->kind == A_NEWT || a->kind == A_GUARD)
+        return;
+    a->rides = 0;
+    a->tx = vx, a->ty = vy, a->tz = vz, a->air = 1, a->speed = 0, a->hop_ms = 0, a->hop_v = a->hop_h = 0;
+}
+
+/* Through the air, down to the ground or into the water. */
+static void thrown(Animal *a, const World *w, int dt)
+{
+    const fix t = FIX_FRAC(dt, 1000);
+    a->ty = a->ty - 20 * t < -FIX(18) ? -FIX(18) : a->ty - 20 * t;
+    const int y = FLOOR(a->y + FIX_ONE / 8);
+    const fix nx = a->x + fmul(a->tx, t), nz = a->z + fmul(a->tz, t);
+    if (world_loaded(w, FLOOR(nx), FLOOR(a->z)) && !block_solid(world_get(w, FLOOR(nx), y, FLOOR(a->z))))
+        a->x = nx;
+    else
+        a->tx = 0;
+    if (world_loaded(w, FLOOR(a->x), FLOOR(nz)) && !block_solid(world_get(w, FLOOR(a->x), y, FLOOR(nz))))
+        a->z = nz;
+    else
+        a->tz = 0;
+    const int x = FLOOR(a->x), z = FLOOR(a->z);
+    const fix ny = a->y + fmul(a->ty, t);
+    const Block in = world_get(w, x, FLOOR(a->ty > 0 ? ny + FIX_ONE : ny), z);
+    if (a->ty > 0) {
+        if (block_solid(in))
+            a->ty = 0;
+        else
+            a->y = ny;
+    } else if (ny < FIX(1) || block_solid(in) || block_liquid(in)) {
+        a->y = block_solid(in) ? feet(w, x, FLOOR(ny) + 1, z) : FIX(FLOOR(ny)), a->air = 0;
+    } else {
+        a->y = ny;
+    }
+}
+
 void animals_update(Animals *z, const World *w, fix px, fix py, fix pz, int player_yaw,
                     int dt_ms)
 {
@@ -658,6 +697,12 @@ void animals_update(Animals *z, const World *w, fix px, fix py, fix pz, int play
         a->bite_ms -= a->bite_ms > dt_ms ? dt_ms : a->bite_ms;
         if (a->kind == A_SQUID || a->kind == A_BAT || a->kind == A_NEWT) {
             drift_about(z, a, w, dt_ms);
+            continue;
+        }
+        if (a->rides)
+            continue;
+        if (a->air) {
+            thrown(a, w, dt_ms);
             continue;
         }
         step(z, a, w, px, pz, dt_ms);

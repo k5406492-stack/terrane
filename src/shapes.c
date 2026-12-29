@@ -37,7 +37,7 @@ const char *shape_name(Block b)
     if (b >= S_DRIP)
         return shape_drip(b) ? "Pointed Dripstone" : shape_vine(b) ? "Cave Vine" : b == S_CARPET ? "Moss Carpet"
              : shape_cluster(b) ? "Crystal Cluster" : shape_lichen(b) ? "Glow Lichen" : b == S_WEB ? "Cobweb"
-             : shape_rail(b) ? "Rail" : b == S_BROADLEAF ? "Broadleaf" : "Hanging Roots";
+             : shape_flow(b) ? BLOCK_NAMES[liquid_source(liquid_kind(b))] : shape_power_rail(b) ? "Powered Rail" : shape_rail(b) ? "Rail" : b == S_BROADLEAF ? "Broadleaf" : "Hanging Roots";
     return shape_torch(b) ? "Torch" : shape_ladder(b) ? "Ladder" : shape_door(b) ? "Door" : shape_bed(b) ? "Bed"
          : b == S_FENCE ? "Fence" : shape_slab(b) ? SLABS[(b - S_SLAB) % MATS]
          : shape_stairs(b) ? STAIRS[(b - S_STAIRS) / 4] : shape_wheat(b) ? "Young Wheat"
@@ -49,7 +49,7 @@ const char *shape_name(Block b)
 
 Block shape_like(Block b)
 {
-    return !shape_only(b) ? b
+    return !shape_only(b) ? b : shape_flow(b) ? liquid_source(liquid_kind(b))
          : b == S_PANE ? B_GLASS : b == S_LAYER ? B_SNOW : shape_wild(b) ? B_LEAVES
          : shape_slab(b) ? MAT_BLOCK[(b - S_SLAB) % MATS]
          : shape_stairs(b) ? MAT_BLOCK[(b - S_STAIRS) / 4]
@@ -58,6 +58,17 @@ Block shape_like(Block b)
          : b >= S_VINE ? B_LEAVES
          : shape_wire(b) ? B_SPARK_BLOCK : shape_portal(b) ? B_CRYSTAL_BLOCK
          : shape_wheat(b) || shape_sapling(b) || shape_plant(b) ? B_LEAVES : B_PLANKS;
+}
+
+RailWay rail_way(Block b)
+{
+    if (b >= S_RAIL_BEND && b < S_RAIL_UP)
+        return (RailWay){{(int8_t)((b - S_RAIL_BEND) & 1 ? SIDE_E : SIDE_W), (int8_t)((b - S_RAIL_BEND) & 2 ? SIDE_S : SIDE_N)}, -1};
+    int form = b >= S_POWER_RAIL ? (b - S_POWER_RAIL) % 6 : b >= S_RAIL_UP ? 2 + b - S_RAIL_UP : b - S_RAIL;
+    if (form < 2)
+        return (RailWay){{(int8_t)(form ? SIDE_N : SIDE_W), (int8_t)(form ? SIDE_S : SIDE_E)}, -1};
+    form -= 2;
+    return (RailWay){{(int8_t)(form & 2), (int8_t)(form | 1)}, (int8_t)form};
 }
 
 static ShapePart box(int x0, int y0, int z0, int x1, int y1, int z1, int top, int side, int bottom)
@@ -316,10 +327,18 @@ int shape_parts(Block b, int joins, ShapePart *out)
         return crossed(b == S_WEB ? SPR_WEB : SPR_ROOTS, out);
     } else if (b == S_CARPET) {
         out[n++] = box(0, 0, 0, 16, 1, 16, TEX_MOSS, TEX_MOSS, TEX_MOSS);
+    } else if (shape_flow(b)) {                       /* (render.c draws them its own way) */
+        const int t = BLOCK_TEX[liquid_source(liquid_kind(b))][0];
+        out[n++] = box(0, 0, 0, 16, 2 * liquid_high(b), 16, t, t, t);
     } else if (shape_rail(b)) {
-        const int t = SPRITE + SPR_RAIL;
-        out[n] = box(0, 0, 0, 16, 1, 16, t, t, t);
-        out[n].turn = b > S_RAIL ? SIDE_N : SIDE_E;
+        const RailWay a = rail_way(b);
+        static const uint8_t BEND[4] = {SIDE_N, SIDE_E, SIDE_W, SIDE_S};     /* (drawn from west to north) */
+        const int bend = a.end[1] != side_across(a.end[0]);
+        const int t = SPRITE + (shape_power_rail(b) ? b >= S_POWER_RAIL + 6 ? SPR_RAIL_POWER_ON : SPR_RAIL_POWER : bend ? SPR_RAIL_BEND : SPR_RAIL);
+        out[n] = box(0, 0, 0, 16, a.up < 0 ? 1 : 16, 16, t, t, t);
+        out[n].turn = bend ? BEND[b - S_RAIL_BEND] : a.end[0] == SIDE_N ? SIDE_N : SIDE_E;
+        if (a.up >= 0)
+            out[n].kind = PART_UP, out[n].turn = (uint8_t)a.up;
         out[n++].hide = 0x3f & ~(1 << 3);             /* its top alone */
     } else if (b == S_BROADLEAF) {
         const int t = SPRITE + SPR_BROADLEAF;
@@ -424,6 +443,10 @@ void shape_bounds(Block b, int joins, ShapeBox *out)
     }
     if (shape_drip(b) || shape_vine(b) || b == S_WEB || b == S_ROOTS) {
         *out = b == S_WEB ? sixteenths(0, 0, 0, 16, 16, 16) : sixteenths(3, b == S_ROOTS ? 6 : 0, 3, 13, 16, 13);
+        return;
+    }
+    if (shape_rail(b) && rail_way(b).up >= 0) {
+        *out = sixteenths(0, 0, 0, 16, 16, 16);
         return;
     }
     if (shape_lichen(b) || shape_rail(b) || b == S_CARPET) {

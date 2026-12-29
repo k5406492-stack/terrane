@@ -1,4 +1,5 @@
 #include "spark.h"
+#include "cart.h"
 #include <string.h>
 
 /* the six neighbours: the four sides (SIDE_*), up, down */
@@ -275,6 +276,39 @@ static int door(Spark *s, World *w, int x, int y, int z, Block b)
     return 2;
 }
 
+/* Powered rails hand a spark on to each other, 8 further: all that hang together with this one. */
+static int power_rails(World *w, int x, int y, int z)
+{
+    enum { FAR = 16, HANDS_ON = 8 };
+    RailAt line[2 * FAR + 1];
+    int lit[2 * FAR + 1], lo = FAR, hi = FAR, changed = 0;
+    line[FAR] = (RailAt){x, y, z, 0, world_get(w, x, y, z)};
+    for (int back = 0; back < 2; back++) {
+        RailAt at = line[FAR], to;
+        for (int k = back, n = 1; n <= FAR; n++) {
+            if (!rail_next(w, at.x, at.y, at.z, k, &to) || !shape_power_rail(to.b) || (to.x == x && to.y == y && to.z == z))
+                break;
+            k = !to.end, at = to;
+            if (back)
+                line[--lo] = to;
+            else
+                line[++hi] = to;
+        }
+    }
+    for (int i = lo; i <= hi; i++)
+        lit[i] = spark_at(w, line[i].x, line[i].y, line[i].z);
+    for (int i = lo; i <= hi; i++) {
+        int on = 0;
+        for (int k = i - HANDS_ON < lo ? lo : i - HANDS_ON; k <= i + HANDS_ON && k <= hi; k++)
+            on |= lit[k];
+        const Block b = line[i].b, be = (Block)(S_POWER_RAIL + (b - S_POWER_RAIL) % 6 + (on ? 6 : 0));
+        /* (what lies beyond this end may light the last ones: they are looked at from there) */
+        if (be != b && (on || ((i - lo >= HANDS_ON || lo > 0) && (hi - i >= HANDS_ON || hi < 2 * FAR))))
+            world_edit(w, line[i].x, line[i].y, line[i].z, be), changed++;
+    }
+    return changed;
+}
+
 /* What the thing in the cell does about its spark: how many blocks changed. */
 static int does(Spark *s, World *w, int x, int y, int z)
 {
@@ -295,6 +329,8 @@ static int does(Spark *s, World *w, int x, int y, int z)
         }
         return 0;
     }
+    if (shape_power_rail(b))
+        return power_rails(w, x, y, z);
     if (shape_piston(b))
         return piston(s, w, x, y, z, b, spark_at(w, x, y, z));
     return shape_door(b) ? door(s, w, x, y, z, b) : 0;
@@ -302,7 +338,7 @@ static int does(Spark *s, World *w, int x, int y, int z)
 
 static int does_something(Block b)
 {
-    return b == B_LAMP || b == B_LAMP_LIT || b == B_KEG || shape_piston(b) || shape_door(b);
+    return b == B_LAMP || b == B_LAMP_LIT || b == B_KEG || shape_piston(b) || shape_door(b) || shape_power_rail(b);
 }
 
 /* The things round a part, and round the block next to it: they may have a spark from it. */

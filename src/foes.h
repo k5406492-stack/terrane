@@ -113,6 +113,8 @@ int foes_near(Foes *z, const World *w, int kind, int x, int y, int zz, int r, Ch
 /* That stonegrim is a woken one: blind, it goes by what it hears, through any wall; three times as hard. */
 void foes_wake(Foes *z, int i);
 /* A rune of force: thrown back so much more, after foes_strike. */
+/* A burst throws one so fast. */
+void foes_throw(Foes *z, int i, fix vx, fix vy, fix vz);
 void foes_shove(Foes *z, int i, int level);
 /* Does one stand (or fly) in block (x, y, z)? Nothing can be placed there. */
 int foes_in(const Foes *z, int x, int y, int zz);

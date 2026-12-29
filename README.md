@@ -7,6 +7,8 @@ A first-person 3D block-building game for the TI-Nspire CX II calculator, writte
 
 | | |
 |---|---|
+| ![Minecarts on a track, one with a pig in it](docs/carts.png) | ![Water running down a hill](docs/stream.png) |
+| ![Sand and gravel coming down](docs/falling_sand.png) | ![A waterfall](docs/waterfall.png) |
 | ![A lush cave, with glow berries](docs/lush_cave.png) | ![An old mine](docs/mine.png) |
 | ![Inside a crystal hollow](docs/crystals.png) | ![The buried city](docs/buried_city.png) |
 | ![A dripstone cave](docs/dripstone.png) | ![What the horns in the dark wake](docs/horns.png) |
@@ -50,6 +52,11 @@ picture; shown at twice the calculator's 320 x 240.)
   away, and "Monsters: OFF" in the options stops them. A puffcap's burst breaks blocks. Make a sword
   before the first night: bare hands hardly hold them off.
 - Tools and swords of wood, stone, iron and umbrite, a recipe book, a 2 x 2 grid in the bag and 3 x 3 at a workbench, and chests.
+- Things that move: sand and gravel fall when you dig under them, water and lava run downhill and dry up when
+  their source is taken away, and running water carries you, animals, drops and boats along.
+- Minecarts for you or an animal: rails join into bends and slopes by themselves, and powered rails speed a
+  cart up with a spark and stop it without one.
+- Slippery ice, slime blocks that throw you back up, hay that softens a fall, and blasts that throw things about.
 - Boats to row over the sea, and a map that fills in as you walk: it shows the villages you have found, your bed
   and where you started. A compass points back there.
 - Fishing with a rod, and treasure maps (look in wrecks) that lead to a chest buried under a shore.
@@ -92,6 +99,8 @@ unplug the cable and turn the calculator off and on.
 | Enter | place a block; use a door, bed, chest, lever, workbench, furnace or rune table; trade with a villager; feed, milk or shear an animal; put on armour |
 | Enter, with a boat, rod or map | put the boat on water, and again to get in; throw the line, and pull it in when the float dips; look at the map |
 | 8 4 6 2, in a boat | row and steer; Shift gets out |
+| Enter, with a minecart | put it on rails, and again to get in (with an animal in it: let that out) |
+| 8 4 6 2, in a minecart | 8 and 2 give it a push the way you look, 4 and 6 turn your head; Shift gets out |
 | Enter, at glow berries | pick them; with berries in hand, at the underside of a block: plant them |
 | Enter, held | eat; draw the bow (let go to shoot) |
 | Shift + Enter | place a block against a chest |

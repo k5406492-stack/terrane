@@ -63,7 +63,7 @@ static int room(const World *w, fix x, fix y, fix z)
 }
 
 /* The liquid it lies in or on: which, and where its top is; B_AIR: none. */
-static int liquid_under(const World *w, const Boat *b, int *top)
+static int liquid_under(const World *w, const Boat *b, fix *top)
 {
     const int x = FLOOR(b->x), z = FLOOR(b->z);
     int y = FLOOR(b->y + DEEP + F(1));
@@ -74,7 +74,7 @@ static int liquid_under(const World *w, const Boat *b, int *top)
         return B_AIR;
     while (y + 1 < WORLD_H && block_liquid(world_get(w, x, y + 1, z)))
         y++;
-    *top = y + 1;
+    *top = FIX(y) + liquid_high(world_get(w, x, y, z)) * (FIX_ONE / 8);
     return in;
 }
 
@@ -93,48 +93,49 @@ static int ground_under(const World *w, const Boat *b)
 /* ---- you in it ---- */
 
 /* You sit where it is: all that walking and swimming would have set is still. */
-static void seat(Game *g, const Boat *b)
+void ride_seat(Game *g, fix x, fix y, fix z, int yaw, int row)
 {
     Player *const p = &g->player;
-    p->x = b->x, p->y = b->y + SEAT, p->z = b->z;
+    p->x = x, p->y = y + SEAT, p->z = z;
     p->vx = p->vy = p->vz = 0;
     p->on_ground = 1, p->in_water = p->in_lava = p->head_in_water = p->on_ladder = 0;
     p->landed = p->splash = 0, p->fall_top = p->y;
     p->running = p->flying = p->sneaking = p->jumped = p->off_ms = 0;
     p->step_amp = p->duck = p->dip = p->dip_v = 0;
-    g->you.sits = 1, g->you.seat_yaw = b->yaw, g->you.row = b->row;
+    g->you.sits = 1, g->you.seat_yaw = yaw, g->you.row = row;
 }
+
+static void seat(Game *g, const Boat *b) { ride_seat(g, b->x, b->y, b->z, b->yaw, b->row); }
 
 /* You are in it no longer (you stay where you are). */
 void boats_leave(Game *g)
 {
-    g->boats.riding = -1, g->you.sits = 0;
+    if (g->boats.riding >= 0)
+        g->boats.riding = -1, g->you.sits = 0;
 }
 
 /* Out of it: on land beside it if there is some, the side you look to first; else into the water. */
-static void step_out(Game *g)
+void ride_out(Game *g, fix fx, fix fy, fix fz)
 {
-    const Boat *const b = &g->boats.b[g->boats.riding];
     const World *const w = &g->world;
-    const int level = FLOOR(b->y + F(30));
-    boats_leave(g);
+    const int level = FLOOR(fy + F(30));
     for (int wet = 0; wet < 2; wet++)
         for (int k = 0; k < 24; k++) {
             /* round it, near and then further, to the left and right of where you look in turn */
             const int turn = (k % 8 + 1) / 2 * DEG(45) * (k & 1 ? 1 : -1), a = g->player.yaw + turn;
             const fix out = F(105) + (k / 8) * F(45);
-            const fix x = b->x + fmul(fsin(a), out), z = b->z + fmul(fcos(a), out);
+            const fix x = fx + fmul(fsin(a), out), z = fz + fmul(fcos(a), out);
             const int bx = FLOOR(x), bz = FLOOR(z);
             for (int up = 1; up >= -1; up--) {
                 const int y = level + up;
                 const Block in = world_get(w, bx, y, bz), under = world_get(w, bx, y - 1, bz);
-                if (wall(w, bx, y, bz) || wall(w, bx, y + 1, bz) || (wet ? in != B_WATER && in != B_GLOWWATER : block_liquid(in) || !block_solid(under)))
+                if (wall(w, bx, y, bz) || wall(w, bx, y + 1, bz) || (wet ? !block_liquid(in) || liquid_kind(in) == LIQUID_LAVA : block_liquid(in) || !block_solid(under)))
                     continue;
                 player_place(&g->player, w, FIX(bx) + FIX_ONE / 2, FIX(y), FIX(bz) + FIX_ONE / 2);
                 return;
             }
         }
-    player_place(&g->player, w, b->x, b->y + F(60), b->z);          /* no room anywhere: you stand up in it */
+    player_place(&g->player, w, fx, fy + F(60), fz);          /* no room anywhere: you stand up in it */
 }
 
 void boats_loaded(Game *g)
@@ -171,25 +172,29 @@ static void go_on(Game *g, Boat *b, int row, int ms)
 {
     const World *const w = &g->world;
     const fix t = FIX_FRAC(ms, 1000);
-    int top, drag = 900, push = 0;
+    int drag = 900, push = 0;
+    fix top;
     const int in = liquid_under(w, b, &top);
-    if (in == B_LAVA) {
+    if (liquid_kind((Block)in) == LIQUID_LAVA) {
         b->alive = 0;
         chips_puff(&g->chips, b->x, b->y + F(30), b->z, FIX_ONE / 2, 250, 150, 40, 8);
         if (g->boats.riding == (int)(b - g->boats.b))
             boats_leave(g);
         return;
     }
-    const fix afloat = in ? FIX(top) - DEEP : 0;
+    const fix afloat = in ? top - DEEP : 0;
     if (in && b->y <= afloat + F(2)) {              /* on the water, or coming up to it */
         b->vy = 0;
         b->y = toward(b->y, afloat, 3 * t);
         drag = 110, push = 880;                     /* (8 blocks a second, in the end) */
+        fix ax, az;
+        if (water_drift(w, b->x, b->y + DEEP / 2, b->z, &ax, &az))
+            b->vx += fmul(ax, 3 * t), b->vz += fmul(az, 3 * t);
     } else {
         const int on = ground_under(w, b);
         if (on != B_AIR && b->vy <= 0) {
             b->y = FIX(FLOOR(b->y - F(3)) + 1), b->vy = 0;
-            const int icy = on == B_ICE;
+            const int icy = on == B_ICE || on == B_PACKED_ICE;
             drag = icy ? 40 : 700, push = icy ? 480 : 700;
         } else {
             b->vy = b->vy - 20 * t < -FIX(30) ? -FIX(30) : b->vy - 20 * t;
@@ -235,7 +240,8 @@ int boats_ride(Game *g, const Input *in, int dt)
         return 0;
     }
     if (in->sneak) {
-        step_out(g);
+        boats_leave(g);
+        ride_out(g, b->x, b->y, b->z);
         return 1;
     }
     dt = dt > 250 ? 250 : dt;
@@ -310,7 +316,7 @@ int boats_use(Game *g, int item)
     if (item != I_BOAT)
         return 0;
     int x, y, zz;
-    if (!game_liquid_seen(g, &x, &y, &zz) || world_get(&g->world, x, y, zz) == B_LAVA) {
+    if (!game_liquid_seen(g, &x, &y, &zz) || liquid_kind(world_get(&g->world, x, y, zz)) == LIQUID_LAVA) {
         game_note(g, "A boat needs water");
         return 1;
     }
@@ -331,6 +337,16 @@ int boats_use(Game *g, int item)
     }
     game_note(g, "No room for a boat there");
     return 1;
+}
+
+void boats_blast(Game *g, fix x, fix y, fix z)
+{
+    for (int i = 0; i < BOATS_MAX; i++) {
+        Boat *const b = &g->boats.b[i];
+        fix vx, vy, vz;
+        if (b->alive && b->realm == g->world.realm && blast_throw(&g->world, x, y, z, b->x, b->y + F(30), b->z, &vx, &vy, &vz))
+            b->vx += vx, b->vz += vz, b->vy += vy, b->y += F(5);
+    }
 }
 
 int boats_struck(Game *g, const Input *in)

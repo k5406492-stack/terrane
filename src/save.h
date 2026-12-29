@@ -3,10 +3,10 @@
  * check number over the whole file means a damaged or foreign file is refused, never
  * half-read.
  *
- * Version 9 (written now, 2.5; version 8 has a chunk's realm in its count, below, no third byte of
+ * Version 10 (written now, 2.6; version 9 is that without its last three parts and 2.6's blocks; version 8 has a chunk's realm in its count, below, no third byte of
  * an item's number and all shaped blocks among the first 256; version 7 is that without its last three parts, version 6 also without the
  * ember world and the later items):
- *   0   "STRATA WORLD 9\n" and a 0 byte
+ *   0   "STRATA WORLD 10\n" (up to version 9 a digit less, and a 0 byte)
  *   16  length of the whole file          (all numbers 4 bytes, lowest byte first,
  *   20  check: FNV-1a of bytes 0 to 15 (from version 7) and 24 to the end         unless said otherwise)
  *   24  seed
@@ -31,7 +31,7 @@
  *   then the number of areas without villages (4 bytes), and per area: x, z (2 bytes each,
  *       signed; an area is 64 x 64 blocks): where you had built before there were villages
  *
- *   Versions 5 to 9 have more after that (a slot is 6 bytes: item, count, wear (2), enchantment, the item's upper byte; an
+ *   Versions 5 to 10 have more after that (a slot is 6 bytes: item, count, wear (2), enchantment, the item's upper byte; an
  *   empty one all 0), in this order:
  *       64 bytes: food, of 20; a 0 byte; how well fed (2); tiredness (2); 1 if there is a bed
  *           to wake in, its realm; its x, y, z (4 each); experience (4); weather: 1 if it
@@ -50,6 +50,9 @@
  *       the number of pieces of map seen (4), and per piece of 512 x 512 blocks: x, z (2 each, signed), then
  *           32 rows of 32 bits (4 each), a bit per 16 x 16 blocks
  *       16 bytes: 1 if a treasure lies buried, its y, 0, 0, its x, z (4 each), how many were found (4)
+ *       (from version 10) the number of blocks that fall (4), and per block: x, y, z, its speed along them, until a keg
+ *           bursts, ms (4 each), the block (2), 0, 0; the number of those about to (4), each x, z, y (4 each);
+ *           the number of carts (4), and per cart: x, y, z, speed along x and z (4 each), which way (2), realm, 0
  *   and in its chests a filled slot has 6 bytes: slot (its top 3 bits: the item's upper byte), item, count, wear (2), enchantment.
  * Version 5 (between releases) is still read: its bag had 24 slots, the first 8 of them the hotbar, its chests
  * three rows of 8, and its day 600000 ms (they are moved to where they lie now, the day doubled).
@@ -101,6 +104,7 @@ typedef struct {
     Slot worn[WORN_SLOTS];
     long furnaces, kept, drops;
     long boats, seen;         /* version 8 */
+    long falls, carts;        /* version 10 */
 } SaveInfo;
 
 /* Check a whole save: 0 and fills info if it is right in every part, -1 if not. */
@@ -111,5 +115,5 @@ int save_put_changes(World *w, const uint8_t *buf, long len);
 int save_put_chests(Chests *c, const uint8_t *buf, long len);
 /* And its furnaces, your animals and what lies on the ground (version 5), into g. */
 int save_put_rest(Game *g, const uint8_t *buf, long len);
-/* And its boats, what is seen of the map and the treasure (version 8). */
+/* And its boats, what is seen of the map and the treasure (version 8), what falls and the carts (10). */
 int save_put_late(Game *g, const uint8_t *buf, long len);

@@ -47,6 +47,13 @@ static inline int is_log(Block b)
 }
 
 /* One column of the world, as seen from far off. */
+/* (the far land knows no block from B_FAR on: what is like it) */
+static uint32_t far_cell(const uint8_t *col, int y)
+{
+    const uint8_t b = col[y];
+    return FAR_CELL(b < B_FAR ? b : B_SLATE, y);
+}
+
 static uint32_t scan_column(const uint8_t *col, int *top)
 {
     int y = WORLD_H - 1;
@@ -56,7 +63,7 @@ static uint32_t scan_column(const uint8_t *col, int *top)
         y--;
     *top = y + 1;
     if (y <= 0 || !is_leaf(col[y]))
-        return FAR_CELL(col[y > 0 ? y : 0], y > 0 ? y : 0);
+        return far_cell(col, y > 0 ? y : 0);
     const int hi = y;
     const uint8_t leaf = col[y];
     while (y > 0 && is_leaf(col[y]))
@@ -64,7 +71,7 @@ static uint32_t scan_column(const uint8_t *col, int *top)
     const int lo = y + 1, trunk = is_log(col[y]);
     while (y > 0 && (col[y] == B_AIR || is_leaf(col[y]) || is_log(col[y])))
         y--;
-    const uint32_t c = FAR_CELL(col[y], y);
+    const uint32_t c = far_cell(col, y);
     return FAR_CROWNED(c, hi - y, lo - y > 15 ? 15 : lo - y, leaf, trunk);
 }
 

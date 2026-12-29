@@ -724,6 +724,15 @@ void foes_shove(Foes *z, int i, int level)
         f->vx += f->vx / 2 * level, f->vz += f->vz / 2 * level;
 }
 
+void foes_throw(Foes *z, int i, fix vx, fix vy, fix vz)
+{
+    Foe *f = &z->f[i];
+    if (!f->alive || f->dying_ms || KINDS[f->kind].weight >= 8)
+        return;
+    f->vx = vx, f->vy = vy, f->vz = vz;
+    f->air = KINDS[f->kind].style != S_SWIMS && !floats(KINDS[f->kind].style);
+}
+
 static void step(Foes *z, Foe *f, const World *w, const Prey *you, Chips *chips, int dt)
 {
     const int style = KINDS[f->kind].style;

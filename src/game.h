@@ -28,9 +28,11 @@
 #include "arrows.h"
 #include "spark.h"
 #include "boat.h"
+#include "cart.h"
 #include "map.h"
 #include "fish.h"
 #include "hunt.h"
+#include "falling.h"
 
 #define SKIP_RATE 20u          /* ... this many times as fast: 3 s of it */
 #define SKIP_TIME_MS 60000u   /* creative: the time key moves the day on a minute */
@@ -50,7 +52,6 @@
 #define EAT_MS 1610
 #define DRAW_MS 1000            /* a bow, all the way */
 #define SLEEP_MS 2400
-#define KEGS 8
 #define KEG_MS 4000             /* a powder keg's fuse */
 #define BURN_MS 8000            /* after lava you burn on for this long, or until you are in water */
 #define PORTAL_MS 4000
@@ -59,7 +60,7 @@
 
 enum { MODE_SURVIVAL, MODE_CREATIVE };
 enum { FROM_NOWHERE, FROM_FRONT, FROM_RIGHT, FROM_BEHIND, FROM_LEFT };     /* (as you face) */
-enum { HURT_FALL, HURT_AIR, HURT_HUNGER, HURT_LAVA, HURT_FIRE, HURT_BLAST, HURT_FOE };
+enum { HURT_FALL, HURT_AIR, HURT_HUNGER, HURT_LAVA, HURT_FIRE, HURT_BLAST, HURT_BLOCK, HURT_FOE };
 /* the camera: your eyes, or outside you behind your shoulder or in front, looking back */
 enum { CAM_EYES, CAM_BEHIND, CAM_FRONT, CAMS };
 
@@ -122,7 +123,6 @@ typedef struct Game {
     Weather weather;
     Arrows arrows;
     Spark spark;              /* the wiring (spark.h) */
-    struct { int x, y, z, ms; } keg[KEGS];      /* lit, and until they burst; ms 0: none */
     int burn_ms, burn_rest;   /* on fire: how long yet */
     int heal_ms;              /* a golden apple at work */
     int portal_ms;            /* so long in a portal; -1: step out of it first */
@@ -171,6 +171,7 @@ typedef struct Game {
     You you;                  /* how you look from outside (you.h) */
     /* 2.4 */
     Boats boats;              /* (boat.h; saved) */
+    Carts carts;              /* (cart.h; saved) */
     Explored explored;        /* where you have been, for the map (map.h; saved) */
     int map_open;             /* MAP_*: its screen is up, and you stand still */
     int map_drawn;            /* it is in the buffer already, as map_key says */
@@ -178,6 +179,8 @@ typedef struct Game {
     int map_x, map_z, map_zoom;    /* the middle of it, and how far out: the map's own */
     Fishing fishing;          /* (fish.h) */
     Hunt hunt;                /* buried treasure (hunt.h; saved) */
+    /* 2.6 */
+    Falls falls;              /* sand and lit kegs in the air (falling.h; saved) */
 } Game;
 
 #define RIFT_MS 2000
@@ -198,6 +201,16 @@ void game_wake(Game *g);
 void game_use_one(Game *g);
 void game_wear_held(Game *g, int by);
 uint32_t game_rnd(Game *g);
+/* Block (x, y, z) changed: what hung on it falls off, what lay on it may fall. */
+void game_settle(Game *g, int x, int y, int z);
+/* A block comes down there: who stands in it is hurt, and lifted onto it. 0: there is no room to. */
+int game_make_room(Game *g, int x, int y, int z);
+/* A keg bursts at (x, y, z). */
+void game_burst(Game *g, fix x, fix y, fix z);
+/* What a blast (ox, oy, oz) away gives a thing: how fast it flies off, blocks a second; 0: too far. */
+int blast_push(fix ox, fix oy, fix oz, fix *vx, fix *vy, fix *vz);
+/* Grass and the like: a block put there takes its place. */
+int block_soft(Block b);
 /* The first liquid you look at, before any block: 1 and its place. */
 int game_liquid_seen(const Game *g, int *x, int *y, int *z);
 /* Show a short message over the hotbar. */

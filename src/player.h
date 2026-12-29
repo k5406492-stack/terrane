@@ -56,6 +56,10 @@ typedef struct {
 /* 0: the eyes keep level (no bob, no dip); for the pause menu's STEP SWAY button */
 extern int player_bob;
 
+/* The things a body in the shape of a box, half wide to each side and so high, would be in at (x, y, z). ext
+ * (or 0): the lowest low edge and the highest high edge of them along x, y and z, for touching them exactly. */
+typedef struct { fix lo[3], hi[3]; } Extent;
+int body_touches(const World *w, fix x, fix y, fix z, fix half, fix high, Extent *ext);
 void player_place(Player *p, const World *w, fix x, fix y, fix z);
 /* How high the eyes are above the feet now (P_EYE, bob and dip). */
 fix player_eye(const Player *p);

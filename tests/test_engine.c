@@ -5,6 +5,7 @@
 #include <string.h>
 #include <math.h>
 #include <stdint.h>
+#include "../src/gait.h"
 #include "../src/creatures.h"
 #include "../src/draw.h"
 #include "../src/game.h"
@@ -476,14 +477,43 @@ static void test_clock(Game *g)
     g->day_ms = 0;
 }
 
-/* Water runs into gaps broken next to it (water.h). */
-static int water_steps(Game *g, int steps)
+static void calm(Game *g, Input in, int frames);
+/* Water that runs (water.h). Beats until nothing waits any more; how many, or -1. */
+static int water_rests(Game *g, int most)
 {
     const Input none = {0};
-    const unsigned before = g->changes;
-    for (int i = 0; i < steps; i++)
-        game_update(g, &none, FLOW_STEP_MS);
-    return (int)(g->changes - before);
+    for (int i = 0; i < most; i++) {
+        if (!g->water.n)
+            return i;
+        for (int k = 0; k < 5; k++)
+            g->foes.spawn_ms = -100000, g->animals.spawn_ms = -100000, game_update(g, &none, FLOW_STEP_MS / 5);
+    }
+    return g->water.n ? -1 : most;
+}
+
+/* Is every liquid in the box as it should be, by the rules alone? How many aren't. */
+static int water_wrong(const World *w, int x0, int y0, int z0, int x1, int y1, int z1)
+{
+    int wrong = 0;
+    for (int x = x0; x <= x1; x++)
+        for (int z = z0; z <= z1; z++)
+            for (int y = y0; y <= y1; y++) {
+                const Block b = world_get(w, x, y, z), under = world_get(w, x, y - 1, z), over = world_get(w, x, y + 1, z);
+                const int kind = liquid_kind(b);
+                if (!kind)
+                    continue;
+                wrong += under == B_AIR;                          /* it would have fallen */
+                if (b == B_WATER)
+                    continue;
+                int most = 0;
+                for (int s = 0; s < 4; s++) {
+                    const Block o = world_get(w, x + SIDE_STEP[s][0], y, z + SIDE_STEP[s][1]);
+                    if (liquid_kind(o) == kind && liquid_high(o) > most)
+                        most = liquid_high(o);
+                }
+                wrong += liquid_high(b) != (liquid_kind(over) == kind ? 8 : most - 1);
+            }
+    return wrong;
 }
 
 static void test_water(void)
@@ -491,83 +521,162 @@ static void test_water(void)
     static Game wg;
     CHECK(game_init(&wg, 4242, MODE_CREATIVE) == 0, "a world for water");
     World *w = &wg.world;
-    const int x0 = FLOOR(wg.spawn_x) + 6, z0 = FLOOR(wg.spawn_z) + 6, y = 44;
-    /* high in the air: a pool 3 long (x0..x0+2), a wall at x0+3, then a dry channel one
-     * block wide running 10 on, with a 3-deep pit under x0+5 */
-    for (int x = x0 - 1; x <= x0 + 14; x++)
-        for (int z = z0 - 2; z <= z0 + 2; z++)
-            for (int yy = y - 6; yy <= y + 3; yy++)
-                world_set(w, x, yy, z, B_AIR);
-    for (int x = x0 - 1; x <= x0 + 14; x++)
-        for (int z = z0 - 1; z <= z0 + 1; z++)
-            for (int yy = y - 5; yy <= y + 1; yy++) {
-                const int inside = z == z0 && x >= x0 && x <= x0 + 13 && yy == y;
-                const int pit = z == z0 && x == x0 + 5 && yy >= y - 4 && yy < y - 1;
-                world_set(w, x, yy, z, inside || pit ? B_AIR : B_STONE);
-            }
-    for (int x = x0; x <= x0 + 2; x++)
-        world_set(w, x, y, z0, B_WATER);
-    world_set(w, x0 + 3, y, z0, B_STONE);
-    world_set(w, x0 + 1, y + 1, z0, B_AIR);           /* an opening over the pool */
-    wg.player.y = FIX(y + 20);                         /* out of the way, falling */
-    wg.changes = 0;
-
-    /* breaking a block with water only below it: nothing runs */
-    world_set(w, x0 + 1, y + 1, z0, B_STONE);
-    world_edit(w, x0 + 1, y + 1, z0, B_AIR);
-    water_opened(&wg.water, w, x0 + 1, y + 1, z0);
-    CHECK(wg.water.n == 0 && water_steps(&wg, 4) == 0 && world_get(w, x0 + 1, y + 1, z0) == B_AIR,
-          "water doesn't run up into a gap above it");
-
-    /* breaking the wall: the gap fills, then the channel, FLOW_REACH blocks on */
-    world_edit(w, x0 + 3, y, z0, B_AIR);
-    water_opened(&wg.water, w, x0 + 3, y, z0);
-    CHECK(water_steps(&wg, 1) == 1 && world_get(w, x0 + 3, y, z0) == B_WATER,
-          "the broken wall's gap fills a step later");
-    water_steps(&wg, 20);
-    int wet = 0;
-    for (int x = x0 + 4; x <= x0 + 13; x++)
-        wet += world_get(w, x, y, z0) == B_WATER;
-    CHECK(wet == FLOW_REACH && world_get(w, x0 + 3 + FLOW_REACH, y, z0) == B_WATER &&
-          world_get(w, x0 + 4 + FLOW_REACH, y, z0) == B_AIR,
-          "it runs %d blocks along the channel (%d)", FLOW_REACH, wet);
-    CHECK(wg.water.n == 0, "and stops (%d waiting)", wg.water.n);
-
-    /* breaking the channel floor over the pit: water falls in and fills it */
-    world_edit(w, x0 + 5, y - 1, z0, B_AIR);
-    water_opened(&wg.water, w, x0 + 5, y - 1, z0);
-    const int fell = water_steps(&wg, 10);
-    CHECK(fell == 4 && world_get(w, x0 + 5, y - 4, z0) == B_WATER &&
-          world_get(w, x0 + 5, y - 5, z0) == B_STONE, "it falls into the pit (%d cells)", fell);
-
-    /* under water, a broken block's gap fills: no air pocket is left */
-    world_set(w, x0 + 1, y - 1, z0, B_STONE);
-    world_edit(w, x0 + 1, y - 1, z0, B_AIR);
-    water_opened(&wg.water, w, x0 + 1, y - 1, z0);
-    water_steps(&wg, 2);
-    CHECK(world_get(w, x0 + 1, y - 1, z0) == B_WATER, "a block broken under the pool fills");
-    CHECK(wg.changes >= 1 + FLOW_REACH + 4 + 1, "filled cells count as changes to save (%u)",
-          wg.changes);
-
-    /* the Hollow's glowwater runs too, as glowwater: a pool, a wall, a floored gap past it */
-    const int gy = 56;
-    for (int x = x0 - 1; x <= x0 + 4; x++)
-        for (int z = z0 - 1; z <= z0 + 1; z++) {
-            world_set(w, x, gy - 1, z, B_STONE);
-            world_set(w, x, gy, z, z == z0 && x >= x0 && x <= x0 + 3 ? B_AIR : B_STONE);
-            world_set(w, x, gy + 1, z, B_STONE);
+    const int x0 = FLOOR(wg.spawn_x), z0 = FLOOR(wg.spawn_z), y = 44;
+    /* a walled floor 31 x 31, high in the air, 3 thick */
+#define TRAY() do {                                                                              \
+        for (int x = -16; x <= 16; x++)                                                          \
+            for (int z = -16; z <= 16; z++)                                                      \
+                for (int h = -4; h < 12; h++)                                                    \
+                    world_edit(w, x0 + x, y + h, z0 + z,                                         \
+                               h < 0 && h > -4 ? B_STONE : h >= 0 && h < 5 && (abs(x) == 16 || abs(z) == 16) ? B_STONE : B_AIR); \
+        water_reset(&wg.water);                                                                  \
+        player_place(&wg.player, w, FIX(x0) + FIX_ONE / 2, FIX(y + 40), FIX(z0) + FIX_ONE / 2);  \
+        wg.player.flying = 1;                                                                    \
+    } while (0)
+#define AT(X, H, Z) world_get(w, x0 + (X), y + (H), z0 + (Z))
+#define PUT(X, H, Z, B) (world_edit(w, x0 + (X), y + (H), z0 + (Z), (Block)(B)), water_opened(&wg.water, w, x0 + (X), y + (H), z0 + (Z)))
+    wg.clock_off = 1;
+    TRAY();
+    PUT(0, 0, 0, B_WATER);
+    int rest = water_rests(&wg, 100), wet = 0, off = 0;
+    for (int x = -15; x <= 15; x++)
+        for (int z = -15; z <= 15; z++) {
+            const int d = abs(x) + abs(z), want = d ? d <= 7 ? S_FLOW + 7 - d : B_AIR : B_WATER;
+            wet += AT(x, 0, z) != B_AIR, off += AT(x, 0, z) != want;
         }
-    world_set(w, x0, gy, z0, B_GLOWWATER);
-    world_set(w, x0 + 1, gy, z0, B_CINDER);
-    world_edit(w, x0 + 1, gy, z0, B_AIR);
-    water_opened(&wg.water, w, x0 + 1, gy, z0);
-    water_steps(&wg, 10);
-    CHECK(world_get(w, x0 + 1, gy, z0) == B_GLOWWATER && world_get(w, x0 + 3, gy, z0) == B_GLOWWATER,
-          "glowwater runs into a gap broken next to it, and along");
-    int plain = 0;
-    for (int x = x0; x <= x0 + 3; x++)
-        plain += world_get(w, x, gy, z0) == B_WATER;
-    CHECK(plain == 0, "as glowwater, not water");
+    CHECK(rest > 0 && wet == 113 && !off, "a source on flat ground: seven blocks every way, a step lower each (%d wet, %d wrong, after %d)", wet, off, rest);
+    const unsigned before = wg.changes;
+    CHECK(water_rests(&wg, 5) == 0 && wg.changes == before, "at rest nothing is looked at");
+    PUT(0, 0, 0, B_AIR);
+    rest = water_rests(&wg, 100), wet = 0;
+    for (int x = -15; x <= 15; x++)
+        for (int z = -15; z <= 15; z++)
+            wet += AT(x, 0, z) != B_AIR;
+    CHECK(rest > 0 && !wet, "the source gone, it runs dry (%d left, after %d)", wet, rest);
+
+    /* a hole four blocks off: that way, and down it */
+    TRAY();
+    for (int h = -3; h < 0; h++)
+        PUT(4, h, 0, B_AIR);
+    world_edit(w, x0 + 4, y - 4, z0, B_STONE);
+    PUT(0, 0, 0, B_WATER);
+    rest = water_rests(&wg, 100), wet = 0;
+    for (int x = -15; x <= 15; x++)
+        for (int z = -15; z <= 15; z++)
+            wet += AT(x, 0, z) != B_AIR;
+    CHECK(rest > 0 && wet == 5 && AT(4, 0, 0) == S_FLOW + 3 && AT(4, -1, 0) == S_FLOW + 7 && AT(4, -3, 0) == S_FLOW + 7,
+          "toward the nearest drop, as a stream (%d wet, %d %d)", wet, AT(4, 0, 0), AT(4, -3, 0));
+
+    /* two sources, a gap between; and lava doesn't */
+    TRAY();
+    PUT(-1, 0, 0, B_WATER), PUT(1, 0, 0, B_WATER);
+    water_rests(&wg, 100);
+    CHECK(AT(0, 0, 0) == B_WATER, "between two sources a third");
+    PUT(0, 0, 0, B_AIR);
+    water_rests(&wg, 100);
+    CHECK(AT(0, 0, 0) == B_WATER, "and again: a spring");
+    TRAY();
+    PUT(-1, 0, 0, B_LAVA), PUT(1, 0, 0, B_LAVA);
+    rest = water_rests(&wg, 200), wet = 0;
+    for (int x = -15; x <= 15; x++)
+        wet += AT(x, 0, 1) != B_AIR;
+    CHECK(rest > 0 && AT(0, 0, 0) == S_FLOW + 16 + 5 && AT(4, 0, 0) == S_FLOW + 16 + 1 && AT(5, 0, 0) == B_AIR, "lava: no third, three blocks far (%d, %d)", AT(0, 0, 0), AT(4, 0, 0));
+
+    /* what it washes away, and what it doesn't */
+    TRAY();
+    for (int z = -1; z <= 1; z++)
+        for (int x = 0; x <= 9; x++)
+            if (z)
+                PUT(x, 0, z, B_STONE);
+    PUT(-1, 0, 0, B_STONE), PUT(2, 0, 0, S_TORCH), PUT(3, 0, 0, S_RAIL), PUT(4, 0, 0, S_WIRE), PUT(5, 0, 0, S_FENCE);
+    wg.mode = MODE_SURVIVAL;
+    drops_reset(&wg.drops, 1);
+    player_place(&wg.player, w, FIX(x0 - 12), FIX(y), FIX(z0 - 12));
+    PUT(0, 0, 0, B_WATER);
+    rest = water_rests(&wg, 100);
+    int lie = 0;
+    for (int i = 0; i < DROPS_MAX; i++)
+        lie += wg.drops.d[i].alive;
+    CHECK(rest > 0 && AT(4, 0, 0) == S_FLOW + 3 && AT(5, 0, 0) == S_FENCE && AT(6, 0, 0) == B_AIR && lie == 3,
+          "torch, rail and wire are washed away and lie there; a fence stands (%d, %d lie)", AT(4, 0, 0), lie);
+    int moved = 0;
+    for (int i = 0; i < DROPS_MAX; i++)
+        moved += wg.drops.d[i].alive && wg.drops.d[i].x > FIX(x0 + 3);
+    calm(&wg, (Input){0}, 60);
+    int now = 0;
+    for (int i = 0; i < DROPS_MAX; i++)
+        now += wg.drops.d[i].alive && wg.drops.d[i].x > FIX(x0 + 4);
+    CHECK(now == 3, "and what lies in it is carried along (%d, then %d)", moved, now);
+    /* you, too; and in a lake not */
+    player_place(&wg.player, w, FIX(x0 + 1) + FIX_ONE / 2, FIX(y), FIX(z0) + FIX_ONE / 2);
+    calm(&wg, (Input){0}, 30);
+    CHECK(wg.player.x > FIX(x0 + 2), "you are carried along (%d hundredths)", (int)((wg.player.x - FIX(x0 + 1)) * 100 >> 16));
+    wg.mode = MODE_CREATIVE;
+    TRAY();
+    for (int x = -3; x <= 3; x++)
+        for (int z = -3; z <= 3; z++)
+            world_edit(w, x0 + x, y - 1, z0 + z, B_WATER), world_edit(w, x0 + x, y - 2, z0 + z, B_WATER);
+    fix vx, vz;
+    CHECK(!water_drift(w, FIX(x0) + 9, FIX(y - 1) + 9, FIX(z0) + 9, &vx, &vz), "still water takes nobody along");
+    CHECK(water_at(w, FIX(x0), FIX(y) - 9, FIX(z0)) == LIQUID_WATER && !water_at(w, FIX(x0), FIX(y) + 9, FIX(z0)), "under and over its surface");
+    PUT(0, -1, 0, B_STONE), PUT(0, -1, 0, B_AIR);
+    water_rests(&wg, 60);
+    CHECK(AT(0, -1, 0) == B_WATER, "a gap in a lake closes (%d)", AT(0, -1, 0));
+
+    /* water to lava, lava to water */
+    TRAY();
+    PUT(5, 0, 0, B_LAVA), PUT(0, 0, 0, B_WATER);
+    water_rests(&wg, 200);
+    int stone = 0, both = 0;
+    for (int x = -15; x <= 15; x++)
+        for (int z = -15; z <= 15; z++) {
+            stone += AT(x, 0, z) == B_COBBLE || AT(x, 0, z) == B_OBSIDIAN;
+            for (int s = 0; s < 4; s++)
+                both += liquid_kind(AT(x, 0, z)) == LIQUID_WATER && liquid_kind(AT(x + SIDE_STEP[s][0], 0, z + SIDE_STEP[s][1])) == LIQUID_LAVA;
+        }
+    CHECK(stone && !both, "water and lava make stone, and nowhere lie side by side (%d stone, %d)", stone, both);
+
+    /* digging and building at random in and round it: it always comes to rest, as the rules have it */
+    uint32_t r = 12345;
+    int stuck = 0, wrong = 0, longest = 0, most = 0;
+    for (int go = 0; go < 24; go++) {
+        TRAY();
+        for (int k = 0; k < 260; k++) {
+            r = r * 1664525u + 1013904223u;
+            const int x = (int)(r >> 8 & 15) - 8, z = (int)(r >> 14 & 15) - 8, h = (int)(r >> 20 & 7) - 3, what = (int)(r >> 25 & 15);
+            PUT(x, h, z, what < 5 ? B_STONE : what < 7 ? B_WATER : B_AIR);
+            most = wg.water.n > most ? wg.water.n : most;
+            if (k % 3 == 0)
+                wg.foes.spawn_ms = wg.animals.spawn_ms = -100000, game_update(&wg, &(Input){0}, 50);
+        }
+        for (int x = -16; x <= 16; x++)                       /* (what ran over the edge falls for ever) */
+            for (int z = -16; z <= 16; z++)
+                if (AT(x, -4, z))
+                    PUT(x, -4, z, B_AIR);
+        for (int x = -15; x <= 15; x++)
+            for (int z = -15; z <= 15; z++)
+                PUT(x, -3, z, B_STONE);
+        rest = water_rests(&wg, 300);
+        stuck += rest < 0, longest = rest > longest ? rest : longest;
+        wrong += water_wrong(w, x0 - 15, y - 2, z0 - 15, x0 + 15, y + 5, z0 + 15);
+    }
+    CHECK(!stuck && !wrong && !wg.water.lost, "24 trays dug and built at random: at rest after %d beats at most, %d waiting at most (%d never, %d cells wrong, %d lost)",
+          longest, most, stuck, wrong, wg.water.lost);
+    /* saved on its way, it runs on */
+    TRAY();
+    PUT(0, 0, 0, B_WATER);
+    calm(&wg, (Input){0}, 12);
+    water_reset(&wg.water), water_wake(&wg.water, w);
+    CHECK(wg.water.n > 0 && water_rests(&wg, 100) > 0 && AT(7, 0, 0) == S_FLOW && AT(0, 0, -7) == S_FLOW, "stopped and woken, it runs on to its end (%d)", AT(7, 0, 0));
+
+    /* the Hollow's glowwater runs as glowwater */
+    TRAY();
+    PUT(0, 0, 0, B_GLOWWATER);
+    water_rests(&wg, 100);
+    CHECK(AT(1, 0, 0) == S_FLOW + 8 + 6 && AT(7, 0, 0) == S_FLOW + 8, "glowwater runs as glowwater (%d)", AT(1, 0, 0));
+#undef TRAY
+#undef AT
+#undef PUT
     game_free(&wg);
 }
 
@@ -2511,7 +2620,7 @@ static void test_blocks(void)
         CHECK(b == B_GRASS || BLOCK_TEX[b][1] != 0, "%s isn't drawn as grass", n);
         CHECK((BLOCK_HARDNESS[b] > 0) == (!block_liquid((Block)b) && b != B_BEDROCK), "%s has a hardness", n);
         for (int c = 1; c < b; c++)
-            CHECK(memcmp(BLOCK_TEX[b], BLOCK_TEX[c], 3) != 0, "%s looks like %s", n,
+            CHECK((block_liquid((Block)b) && liquid_kind((Block)b) == liquid_kind((Block)c)) || memcmp(BLOCK_TEX[b], BLOCK_TEX[c], 3) != 0, "%s looks like %s", n,
                   BLOCK_NAMES[c]);
     }
     int used[TEX_COUNT] = {0};
@@ -2650,7 +2759,7 @@ static void test_save(void)
           info.x == a.player.x && info.y == a.player.y && info.z == a.player.z &&
           info.yaw == a.player.yaw && info.pitch == a.player.pitch && info.slot == 5 &&
           info.inv[3].item == B_CHEST && info.inv[3].count == 17 && info.mode == MODE_SURVIVAL &&
-          info.health == 13 && info.version == 9 && info.spawn_z == FIX(44) + 77 &&
+          info.health == 13 && info.version == 10 && info.spawn_z == FIX(44) + 77 &&
           info.day_ms == 412345, "save reads back: seed %u, %ld changes in %ld chunks",
           (unsigned)info.seed, info.changes, info.chunks);
     printf("  save: %ld bytes for %ld changed blocks in %ld chunks\n", len, info.changes,
@@ -4416,7 +4525,7 @@ static void test_dusk(void)
     game_free(&dg);
 }
 
-static void group_places(void) { test_water(), test_hollow(), test_pause(), test_ticker(); }
+static void group_places(void) { test_hollow(), test_pause(), test_ticker(); }
 
 /* --- chests ----------------------------------------------------------------------------- */
 
@@ -4434,7 +4543,7 @@ static void save_sum(uint8_t *buf, long len)
     uint32_t h = 2166136261u;
     for (int k = 0; k < 4; k++)
         buf[16 + k] = (uint8_t)((uint32_t)len >> (8 * k));
-    for (int i = 0; i < 16 && buf[13] >= '7'; i++)
+    for (int i = 0; i < 16 && (buf[13] >= '7' || buf[14] == '0'); i++)
         h = (h ^ buf[i]) * 16777619u;
     for (long i = 24; i < len; i++)
         h = (h ^ buf[i]) * 16777619u;
@@ -4442,9 +4551,18 @@ static void save_sum(uint8_t *buf, long len)
         buf[20 + k] = (uint8_t)(h >> (8 * k));
 }
 
+/* A save turned into one of version 9, in place: its new length. (Nothing falls in it, and no carts.) */
+static long as_9(uint8_t *buf, long len)
+{
+    memcpy(buf, "STRATA WORLD 9\n", 16);
+    save_sum(buf, len - 12);
+    return len - 12;
+}
+
 /* A save turned into one of version 8, in place: its new length. (No block or thing of 2.5 in it.) */
 static long as_8(uint8_t *buf, long len)
 {
+    len = as_9(buf, len);
     long from = SAVE_HEAD, to = SAVE_HEAD;
     for (uint32_t i = 0; i < (buf[124] | (uint32_t)buf[125] << 8); i++) {
         const int n = buf[from + 8] | buf[from + 9] << 8, realm = buf[from + 10];
@@ -4637,7 +4755,7 @@ static void test_chests(void)
     uint8_t *buf = malloc((size_t)len);
     CHECK(save_write(g, buf) == len, "a save's size with chests");
     SaveInfo info;
-    CHECK(save_check(buf, len, &info) == 0 && info.version == 9 && info.chests == 2 && info.areas == 1, "it checks out");
+    CHECK(save_check(buf, len, &info) == 0 && info.version == 10 && info.chests == 2 && info.areas == 1, "it checks out");
     worldgen_free_land();
     CHECK(game_load(&b, buf, len) == 0, "loaded");
     int ax = 0, az = 0;
@@ -5940,7 +6058,7 @@ static int got_at(const Game *g, int dx, int dy, int dz)
 static void yard_again(Game *g)
 {
     foe_yard(g, B_STONE, 0);
-    spark_reset(&g->spark), memset(g->keg, 0, sizeof g->keg), water_reset(&g->water);
+    spark_reset(&g->spark), falls_reset(&g->falls), water_reset(&g->water);
     g->day_ms = 0;
 }
 /* look at the middle of the block at (dx, dy, dz) of the yard */
@@ -6100,7 +6218,7 @@ static void test_sparks(void)
     yard_again(&g);
     put_at(&g, 5, 0, 5, B_KEG), put_at(&g, 7, 0, 5, B_KEG), put_at(&g, 5, 0, 7, B_OBSIDIAN), put_at(&g, 5, 0, 4, S_LEVER + 5);
     calm(&g, none, 60);
-    CHECK(got_at(&g, 5, 0, 5) == B_KEG, "three seconds: still there");
+    CHECK(g.falls.n == 1 && g.falls.f[FALLS_MAX - 1].b == B_KEG && got_at(&g, 7, 0, 5) == B_KEG, "three seconds: still there");
     calm(&g, none, 50);
     CHECK(got_at(&g, 5, 0, 5) == B_AIR && got_at(&g, 7, 0, 5) == B_AIR && got_at(&g, 5, -1, 5) == B_AIR && got_at(&g, 5, 0, 7) == B_OBSIDIAN,
           "both kegs gone, the ground too, not the obsidian");
@@ -6114,10 +6232,12 @@ static void test_sparks(void)
     press_ok(&g);
     CHECK(got_at(&g, 0, 0, 2) == B_WATER && g.inv[0].item == I_BUCKET, "poured out (%d, holding %s)", got_at(&g, 0, 0, 2), item_name(g.inv[0].item));
     calm(&g, none, 60);
-    CHECK(got_at(&g, 2, 0, 2) == B_WATER, "and it runs");
+    CHECK(got_at(&g, 2, 0, 2) == S_FLOW + 5, "and it runs (%d)", got_at(&g, 2, 0, 2));
+    player_place(&g.player, &g.world, g.spawn_x, FIX(40), g.spawn_z);      /* (it took you along) */
     look_at(&g, 0, 0, 2);
     press_ok(&g);
-    CHECK(g.inv[0].item == I_WATER_BUCKET && got_at(&g, 0, 0, 2) == B_AIR && got_at(&g, 2, 0, 2) == B_AIR, "scooped up again, with what ran");
+    calm(&g, none, 100);
+    CHECK(g.inv[0].item == I_WATER_BUCKET && got_at(&g, 0, 0, 2) == B_AIR && got_at(&g, 2, 0, 2) == B_AIR, "scooped up again, with what ran (%s, %d, %d)", item_name(g.inv[0].item), got_at(&g, 0, 0, 2), got_at(&g, 2, 0, 2));
     yard_again(&g);
     put_at(&g, 6, 0, 6, B_LAVA), put_at(&g, 7, 0, 6, B_WATER);
     water_poured(&g.water, &g.world, FLOOR(g.spawn_x) + 7, 40, FLOOR(g.spawn_z) + 6);
@@ -6927,7 +7047,7 @@ static void test_exploring(void)
     g.hunt = (Hunt){.on = 1, .y = 28, .x = -300, .z = 411, .found = 2};
     const long len = save_write(&g, buf);
     SaveInfo info;
-    CHECK(len == save_size(&g) && save_check(buf, len, &info) == 0 && info.version == 9 && info.boats == 2 && info.seen == 3, "saved");
+    CHECK(len == save_size(&g) && save_check(buf, len, &info) == 0 && info.version == 10 && info.boats == 2 && info.seen == 3, "saved");
     CHECK(game_load(&b, buf, len) == 0 && boats_count(&b.boats) == 2 && b.boats.b[0].x == FIX(12) + 5 && b.boats.b[0].yaw == DEG(200) &&
           b.boats.b[1].realm == REALM_HOLLOW && b.hunt.on && b.hunt.x == -300 && b.hunt.z == 411 && b.hunt.y == 28 && b.hunt.found == 2 &&
           b.explored.n == 3 && !memcmp(b.explored.t, g.explored.t, 3 * sizeof(MapTile)), "and loaded");
@@ -7709,11 +7829,573 @@ static void test_lairs(void)
     game_free(&g);
 }
 
+/* ---- 2.6: what falls ---- */
+
+static int loose_count(const Game *g, int x0, int y0, int z0, int x1, int y1, int z1)
+{
+    int n = 0;
+    for (int x = x0; x <= x1; x++)
+        for (int z = z0; z <= z1; z++)
+            for (int y = y0; y <= y1; y++)
+                n += block_loose(world_get(&g->world, x, y, z));
+    for (int i = 0; i < FALLS_MAX; i++)
+        n += block_loose(g->falls.f[i].b);
+    for (int i = 0; i < DROPS_MAX; i++)
+        if (g->drops.d[i].alive && block_loose((Block)g->drops.d[i].s.item))
+            n += g->drops.d[i].s.count;
+    return n;
+}
+
+static void test_falling(void)
+{
+    static Game g;
+    const Input none = {0};
+    CHECK(game_init(&g, 777, MODE_CREATIVE) == 0, "a world for falling");
+    yard_again(&g);
+    g.clock_off = 1;
+    const int px = FLOOR(g.player.x), py = FLOOR(g.player.y), pz = FLOOR(g.player.z);
+#define AT(X, Y, Z) world_get(&g.world, px + (X), py + (Y), pz + (Z))
+#define PUT(X, Y, Z, B) (world_edit(&g.world, px + (X), py + (Y), pz + (Z), (B)), game_settle(&g, px + (X), py + (Y), pz + (Z)))
+    /* a stack of four on a stone, two blocks up: from the bottom, and all four lie there after */
+    PUT(4, 2, 5, B_STONE);
+    for (int i = 0; i < 4; i++)
+        PUT(4, 3 + i, 5, i & 1 ? B_GRAVEL : B_SAND);
+    calm(&g, none, 20);
+    CHECK(!g.falls.n && !g.falls.waits && AT(4, 6, 5) == B_GRAVEL, "on a stone they stay");
+    PUT(4, 2, 5, B_AIR);
+    int most = 0, below = 1;
+    for (int i = 0; i < 60; i++) {
+        calm(&g, none, 1);
+        most = g.falls.n > most ? g.falls.n : most;
+        if (AT(4, 3, 5) == B_SAND && AT(4, 4, 5) != B_GRAVEL)
+            below = 0;
+    }
+    CHECK(most >= 2 && below, "they fall one after another, the lowest first (%d at once)", most);
+    CHECK(AT(4, 0, 5) == B_SAND && AT(4, 1, 5) == B_GRAVEL && AT(4, 2, 5) == B_SAND && AT(4, 3, 5) == B_GRAVEL && !AT(4, 4, 5) && !g.falls.n,
+          "and lie as they lay (%d %d %d %d %d)", AT(4, 0, 5), AT(4, 1, 5), AT(4, 2, 5), AT(4, 3, 5), g.falls.n);
+    /* what is fast stays: stone; grass under one goes, a torch breaks it */
+    PUT(6, 0, 5, S_PLANT + PLANT_TUFT), PUT(6, 3, 5, B_SAND);
+    calm(&g, none, 30);
+    CHECK(AT(6, 0, 5) == B_SAND, "it takes the place of grass (%d)", AT(6, 0, 5));
+    PUT(8, 0, 5, S_TORCH), PUT(8, 4, 5, B_RED_SAND);
+    calm(&g, none, 40);
+    int lies = 0;
+    for (int i = 0; i < DROPS_MAX; i++)
+        lies += g.drops.d[i].alive && g.drops.d[i].s.item == B_RED_SAND;
+    CHECK(AT(8, 0, 5) == S_TORCH && lies == 1, "a torch breaks it into a drop (%d, %d)", AT(8, 0, 5), lies);
+    PUT(8, 0, 7, S_SLAB), PUT(8, 4, 7, B_SAND);
+    calm(&g, none, 40);
+    CHECK(AT(8, 0, 7) == S_SLAB && !AT(8, 1, 7) && !g.falls.n, "so does a slab");
+    /* made with the land over nothing: it stays until something beside it changes */
+    world_set(&g.world, px - 4, py + 3, pz + 5, B_SAND);
+    calm(&g, none, 30);
+    CHECK(AT(-4, 3, 5) == B_SAND, "sand that hangs from the start hangs on");
+    PUT(-5, 3, 5, B_STONE);
+    calm(&g, none, 30);
+    CHECK(!AT(-4, 3, 5) && AT(-4, 0, 5) == B_SAND, "until it is touched");
+    /* on your head: it hurts, and you stand on it */
+    g.mode = MODE_SURVIVAL, g.health = HEALTH_MAX, g.safe_ms = 0;
+    const fix y0 = g.player.y;
+    PUT(0, 5, 0, B_GRAVEL);
+    int low = HEALTH_MAX;
+    for (int i = 0; i < 40; i++)
+        calm(&g, none, 1), low = g.health < low ? g.health : low;
+    CHECK(low == HEALTH_MAX - 2 && g.hurt_by == HURT_BLOCK && AT(0, 0, 0) == B_GRAVEL && g.player.y == y0 + FIX_ONE,
+          "on your head it hurts and lifts you (%d, %d)", low, (g.player.y - y0) >> 16);
+    g.mode = MODE_CREATIVE;
+    /* more than there is room for wait their turn: none lost */
+    yard_again(&g);
+    drops_reset(&g.drops, 5);
+    for (int x = 2; x < 12; x++)
+        for (int z = 2; z < 12; z++)
+            world_edit(&g.world, px + x, py + 5, pz + z, B_STONE), world_edit(&g.world, px + x, py + 6, pz + z, B_SAND);
+    for (int x = 2; x < 12; x++)
+        for (int z = 2; z < 12; z++)
+            PUT(x, 5, z, B_AIR);
+    most = 0;
+    int least = 100;
+    for (int i = 0; i < 200; i++) {
+        calm(&g, none, 1);
+        most = g.falls.n > most ? g.falls.n : most;
+        const int n = loose_count(&g, px, py, pz, px + 14, py + 14, pz + 14);
+        least = n < least ? n : least;
+    }
+    CHECK(most == FALLS_LOOSE && least == 100 && !g.falls.n && !g.falls.waits, "a hundred at once: %d in the air, %d left of them", most, least);
+    /* dug and built at random: no block lost, none twice, and it all comes to rest */
+    uint32_t r = 99;
+#define R(N) (int)((r = r * 1103515245u + 12345u) >> 16) % (N)
+    yard_again(&g);
+    drops_reset(&g.drops, 6);
+    int all = 0, wrong = 0;
+    for (int i = 0; i < 3000; i++) {
+        const int x = 2 + R(7), y = R(9), z = 2 + R(7);
+        const Block was = AT(x, y, z);
+        const int what = R(6);
+        if (what < 3 && !was) {
+            const Block b = what == 0 ? B_STONE : what == 1 ? B_SAND : B_GRAVEL;
+            all += block_loose(b);
+            PUT(x, y, z, b);
+        } else if (what >= 3 && was) {
+            all -= block_loose(was);
+            PUT(x, y, z, B_AIR);
+        }
+        calm(&g, none, R(3));
+        wrong += loose_count(&g, px, py, pz, px + 12, py + 14, pz + 12) != all;
+    }
+    calm(&g, none, 150);
+    int hang = 0;
+    for (int x = 0; x < 12; x++)
+        for (int z = 0; z < 12; z++)
+            for (int y = 1; y < 14; y++)
+                hang += block_loose(AT(x, y, z)) && !AT(x, y - 1, z);
+    CHECK(!wrong && !hang && !g.falls.n && !g.falls.waits && loose_count(&g, px, py, pz, px + 12, py + 14, pz + 12) == all,
+          "at random: %d times a wrong number, %d hang", wrong, hang);
+    /* a lit keg falls, and one that bursts throws the other */
+    yard_again(&g);
+    PUT(5, 6, 8, B_STONE), PUT(5, 7, 8, B_KEG);
+    CHECK(falls_keg(&g.falls, FIX(px + 5) + FIX_ONE / 2, FIX(py + 7), FIX(pz + 8) + FIX_ONE / 2, KEG_MS), "a keg is lit");
+    PUT(5, 7, 8, B_AIR), PUT(5, 6, 8, B_AIR);
+    calm(&g, none, 40);
+    const Fall *keg = 0;
+    for (int i = 0; i < FALLS_MAX; i++)
+        keg = g.falls.f[i].b == B_KEG ? &g.falls.f[i] : keg;
+    CHECK(keg && keg->y == FIX(py), "it falls to the ground (%d)", keg ? (keg->y - FIX(py)) >> 12 : -1);
+    if (keg) {
+        const fix x0 = keg->x;
+        falls_thrown(&g.falls, keg->x - FIX(2), keg->y, keg->z);
+        calm(&g, none, 15);
+        CHECK(keg->x > x0 + FIX(2), "a blast throws it (%d.%d blocks)", (keg->x - x0) >> 16, ((keg->x - x0) & 0xFFFF) * 10 >> 16);
+        const int x = FLOOR(keg->x), z = FLOOR(keg->z);
+        calm(&g, none, 150);
+        CHECK(!g.falls.n && !world_get(&g.world, x, py - 1, z), "and then it bursts, there");
+    }
+    /* into the next realm: down at once, as blocks */
+    yard_again(&g);
+    PUT(4, 9, 4, B_SAND);
+    calm(&g, none, 6);
+    CHECK(g.falls.n == 1, "one in the air");
+    falls_down(&g);
+    CHECK(!g.falls.n && AT(4, 0, 4) == B_SAND, "set down at once");
+#undef R
+#undef PUT
+#undef AT
+    game_free(&g);
+}
+
+/* 2.6: ice, slime, beds, hay, and what a burst throws */
+static void test_bounce(void)
+{
+    static Game g;
+    const Input none = {0};
+    CHECK(game_init(&g, 777, MODE_SURVIVAL) == 0, "a world to slip and bounce in");
+    g.peaceful = 1;
+    /* ice: slow to start and to stop */
+    fix went[2][2];
+    for (int icy = 0; icy < 2; icy++) {
+        yard_again(&g);
+        for (int x = -1; x <= 1; x++)
+            for (int z = -12; z <= 12; z++)
+                put_at(&g, x, -1, z, icy ? B_PACKED_ICE : B_STONE);
+        player_place(&g.player, &g.world, g.spawn_x, FIX(40), g.spawn_z - FIX(9));
+        g.player.yaw = 0;
+        calm(&g, none, 5);
+        const fix z0 = g.player.z;
+        Input go = {0};
+        go.move_z = 1;
+        calm(&g, go, 10);
+        const fix z1 = g.player.z;
+        calm(&g, go, 20);
+        const fix z2 = g.player.z;
+        calm(&g, none, 60);
+        went[icy][0] = z1 - z0, went[icy][1] = g.player.z - z2;
+        CHECK(g.player.vz == 0, "and stands still at last");
+    }
+    CHECK(went[1][0] < went[0][0] * 3 / 4 && went[1][1] > FIX(1) && went[0][1] < FIX_ONE / 2, "on ice: slow to start (%.2f, on stone %.2f), slides on %.2f (%.2f)",
+          went[1][0] / 65536.0, went[0][0] / 65536.0, went[1][1] / 65536.0, went[0][1] / 65536.0);
+    /* a fall of 12 blocks onto things */
+    static const struct { int b, hurts_least, hurts_most, up_least; const char *name; } ONTO[] = {
+        {B_STONE, 9, 9, 0, "stone"}, {B_SLIME, 0, 0, 7, "slime"}, {B_HAY, 0, 1, 0, "hay"}, {S_BED, 2, 4, 2, "a bed"}, {B_WATER, 0, 0, 0, "water"}};
+    for (int k = 0; k < 6; k++) {
+        const int sneaks = k == 5, i = sneaks ? 1 : k;
+        yard_again(&g);
+        for (int x = -1; x <= 1; x++)
+            for (int z = -1; z <= 1; z++)
+                put_at(&g, x, ONTO[i].b == S_BED ? 0 : -1, z, ONTO[i].b == S_BED && z != 0 ? S_BED + 4 : ONTO[i].b);
+        const int low = ONTO[i].b == S_BED ? 41 : 40;
+        player_place(&g.player, &g.world, g.spawn_x, FIX(low + 12), g.spawn_z);
+        g.health = HEALTH_MAX;
+        Input in = {0};
+        in.sneak = sneaks;
+        fix top = 0;
+        int down = 0, least = HEALTH_MAX;          /* (it heals meanwhile) */
+        for (int f = 0; f < 400; f++) {
+            calm(&g, in, 1);
+            down |= g.player.y < FIX(low) + FIX_ONE / 2;
+            least = g.health < least ? g.health : least;
+            if (down && g.player.y > top)
+                top = g.player.y;
+        }
+        const int hurt = HEALTH_MAX - least, up = FLOOR(top - FIX(low));
+        if (sneaks)
+            CHECK(hurt >= 8 && !up, "sneaking onto slime: no bounce, and it hurts (%d, %d up)", hurt, up);
+        else
+            CHECK(hurt >= ONTO[i].hurts_least && hurt <= ONTO[i].hurts_most && up >= ONTO[i].up_least && (ONTO[i].up_least || !up) && g.player.on_ground + g.player.in_water,
+                  "twelve blocks down onto %s: %d hurt, %d up again, then still", ONTO[i].name, hurt, up);
+    }
+    /* a burst throws what lies, stands and floats near it, less behind a wall */
+    fix flew[2];
+    for (int wall = 0; wall < 2; wall++) {
+        yard_again(&g);
+        drops_reset(&g.drops, 1);
+        player_place(&g.player, &g.world, g.spawn_x - FIX(10), FIX(40), g.spawn_z - FIX(10));
+        for (int y = 0; y < 3 && wall; y++)
+            for (int z = -2; z <= 2; z++)
+                put_at(&g, 2, y, z, B_OBSIDIAN);
+        const Slot s = {.item = I_IRON, .count = 1};
+        const fix x = g.spawn_x + FIX(4);
+        drops_thing(&g.drops, &s, x, FIX(40), g.spawn_z);
+        calm(&g, none, 30);
+        int d = 0;
+        while (d < DROPS_MAX - 1 && !g.drops.d[d].alive)
+            d++;
+        const fix was = g.drops.d[d].x;
+        const int cow = animals_put(&g.animals, A_COW, g.spawn_x, FIX(40), g.spawn_z + FIX(5), 0), pig = animals_put(&g.animals, A_PIG, g.spawn_x, FIX(40), g.spawn_z - FIX(6), 0);
+        g.animals.a[cow].hp = g.animals.a[pig].hp = 100;
+        const int boat = wall ? -1 : boats_put(&g.boats, g.world.realm, g.spawn_x - FIX(4), FIX(40), g.spawn_z, 0);
+        const fix bx = boat >= 0 ? g.boats.b[boat].x : 0;
+        game_burst(&g, g.spawn_x, FIX(41), g.spawn_z);
+        fix high = 0;
+        for (int f = 0; f < 60; f++) {
+            calm(&g, none, 1);
+            high = g.animals.a[cow].y > high ? g.animals.a[cow].y : high;
+        }
+        flew[wall] = g.drops.d[d].alive ? g.drops.d[d].x - was : 0;
+        if (!wall) {
+            CHECK(high > FIX(40) + FIX_ONE / 5 && !g.animals.a[cow].air && g.animals.a[cow].z > g.spawn_z + FIX(6), "a cow is thrown, and lands (%.2f up, at %.2f)",
+                  (high - FIX(40)) / 65536.0, (g.animals.a[cow].z - g.spawn_z) / 65536.0);
+            CHECK(boat >= 0 && g.boats.b[boat].x < bx - FIX_ONE / 2, "a boat too (%.2f)", (g.boats.b[boat].x - bx) / 65536.0);
+        }
+        animals_reset(&g.animals, 1), boats_reset(&g.boats);
+    }
+    CHECK(flew[0] > FIX(1) && flew[1] < flew[0] / 2, "what lies there flies %.2f, behind a wall %.2f", flew[0] / 65536.0, flew[1] / 65536.0);
+    /* items on slime and ice */
+    yard_again(&g);
+    for (int x = 1; x <= 9; x++)
+        for (int z = -2; z <= 2; z++)
+            put_at(&g, x, -1, z, B_ICE);
+    drops_reset(&g.drops, 1);
+    player_place(&g.player, &g.world, g.spawn_x - FIX(10), FIX(40), g.spawn_z - FIX(10));
+    const Slot s = {.item = I_IRON, .count = 1};
+    drops_toss(&g.drops, &s, g.spawn_x + FIX(2), FIX(41), g.spawn_z, FIX(2), 0, 0);
+    calm(&g, none, 120);
+    fix at = 0;
+    for (int i = 0; i < DROPS_MAX; i++)
+        at = g.drops.d[i].alive ? g.drops.d[i].x - g.spawn_x : at;
+    CHECK(at > FIX(5), "an item slides over ice (%.2f)", at / 65536.0);
+    game_free(&g);
+}
+
+/* 2.6: rails that join, powered rails, and minecarts */
+static void lay(Game *g, int dx, int dy, int dz, int item, int along_z)
+{
+    World *const w = &g->world;
+    const int x = FLOOR(g->spawn_x) + dx, y = 40 + dy, z = FLOOR(g->spawn_z) + dz;
+    world_edit(w, x, y, z, (Block)(item_shape(item) + along_z));
+    rails_join(w, x, y, z);
+    spark_poke(&g->spark, x, y, z);
+}
+static Block seen_at(const Game *g, int dx, int dy, int dz) { return world_get(&g->world, FLOOR(g->spawn_x) + dx, 40 + dy, FLOOR(g->spawn_z) + dz); }
+static int cart_at(Game *g, int dx, int dz)
+{
+    const int i = carts_put(&g->carts, g->world.realm, FIX(FLOOR(g->spawn_x) + dx) + FIX_ONE / 2, FIX(40) + FIX_ONE / 16, FIX(FLOOR(g->spawn_z) + dz) + FIX_ONE / 2, 0);
+    calm(g, (Input){0}, 1);
+    return i;
+}
+/* every rail of the yard: its joined ends meet, and nothing it leads to is out of step */
+static int rails_ok(const Game *g, int from, int to)
+{
+    int bad = 0;
+    for (int x = from; x <= to; x++)
+        for (int z = from; z <= to; z++)
+            for (int y = 0; y < 4; y++) {
+                const World *const w = &g->world;
+                const int wx = FLOOR(g->spawn_x) + x, wy = 40 + y, wz = FLOOR(g->spawn_z) + z;
+                if (!shape_rail(world_get(w, wx, wy, wz)))
+                    continue;
+                for (int k = 0; k < 2; k++) {
+                    RailAt n, back;
+                    if (rail_next(w, wx, wy, wz, k, &n))
+                        bad += !rail_next(w, n.x, n.y, n.z, n.end, &back) || back.x != wx || back.y != wy || back.z != wz || back.end != k;
+                }
+            }
+    return bad;
+}
+
+static void test_carts(void)
+{
+    static Game g, h;
+    const Input none = {0};
+    CHECK(game_init(&g, 778, MODE_SURVIVAL) == 0, "a world for carts");
+    g.peaceful = 1;
+    yard_again(&g);
+    player_place(&g.player, &g.world, g.spawn_x - FIX(10), FIX(40), g.spawn_z - FIX(10));
+    /* a ring of 6 x 6: laid one after another it closes, with four corners */
+    static const int8_t STEP[4][2] = {{1, 0}, {0, 1}, {-1, 0}, {0, -1}};
+    int x = 0, z = 0;
+    for (int side = 0; side < 4; side++)
+        for (int k = 0; k < 5; k++)
+            lay(&g, x, 0, z, I_RAIL, side & 1), x += STEP[side][0], z += STEP[side][1];
+    int bends = 0, joined = 0;
+    for (int i = 0; i < 6; i++)
+        for (int k = 0; k < 6; k++) {
+            const Block b = seen_at(&g, i, 0, k);
+            RailAt n;
+            bends += b >= S_RAIL_BEND && b < S_RAIL_UP;
+            for (int e = 0; e < 2 && shape_rail(b); e++)
+                joined += rail_next(&g.world, FLOOR(g.spawn_x) + i, 40, FLOOR(g.spawn_z) + k, e, &n);
+        }
+    CHECK(bends == 4 && joined == 40, "a ring of rails closes (%d corners, %d of 40 ends joined)", bends, joined);
+    /* a cart goes round and round it, never off it, with you in it looking where it goes */
+    int c = cart_at(&g, 2, 0);
+    CHECK(g.carts.c[c].on, "a cart on it");
+    g.carts.riding = c, g.carts.c[c].go = FIX(6);
+    int off = 0, turned = 0, last = g.player.yaw;
+    fix least = FIX(8), far = 0;
+    for (int i = 0; i < 200; i++) {
+        const fix px = g.carts.c[c].x, pz = g.carts.c[c].z;
+        calm(&g, none, 1);
+        off += !g.carts.c[c].on;
+        turned += abs(((g.player.yaw - last + DEG(180)) & ANGLE_MASK) - DEG(180)), last = g.player.yaw;
+        far += fsqrt(fmul(g.carts.c[c].x - px, g.carts.c[c].x - px) + fmul(g.carts.c[c].z - pz, g.carts.c[c].z - pz));
+        least = size_of(g.carts.c[c].go) < least ? size_of(g.carts.c[c].go) : least;
+    }
+    CHECK(!off && far > FIX(20) && turned > DEG(300) && g.player.x == g.carts.c[c].x && g.player.z == g.carts.c[c].z,
+          "round it goes, and you with it (off %d, %.1f blocks, turned %d degrees)", off, far / 65536.0, turned * 360 / ANGLE_STEPS);
+    Input out = {0};
+    out.sneak = 1;
+    calm(&g, out, 2);
+    CHECK(g.carts.riding < 0 && !g.you.sits && g.player.on_ground, "Shift gets out");
+    /* its speed dies away with nobody in it */
+    player_place(&g.player, &g.world, g.spawn_x - FIX(10), FIX(40), g.spawn_z - FIX(10));
+    g.carts.c[c].go = FIX(6);
+    calm(&g, none, 500);
+    CHECK(g.carts.c[c].on && !g.carts.c[c].go, "empty, it comes to rest (%.2f)", g.carts.c[c].go / 65536.0);
+    /* up and down: a hill two high, laid from the left, then from the right */
+    for (int from = 0; from < 2; from++) {
+        yard_again(&g), carts_reset(&g.carts);
+        put_at(&g, 4, 0, 0, B_STONE), put_at(&g, 5, 0, 0, B_STONE), put_at(&g, 5, 1, 0, B_STONE), put_at(&g, 6, 0, 0, B_STONE);
+        static const int8_t HIGH_AT[10] = {0, 0, 0, 0, 1, 2, 1, 0, 0, 0};
+        for (int i = 0; i < 10; i++) {
+            const int k = from ? 9 - i : i;
+            lay(&g, k, HIGH_AT[k], 0, I_RAIL, 1);
+        }
+        int all = 0;
+        for (int k = 0; k < 10; k++)
+            for (int e = 0; e < 2; e++) {
+                RailAt n;
+                all += rail_next(&g.world, FLOOR(g.spawn_x) + k, 40 + HIGH_AT[k], FLOOR(g.spawn_z), e, &n);
+            }
+        CHECK(seen_at(&g, 3, 0, 0) == S_RAIL_UP + SIDE_E && seen_at(&g, 7, 0, 0) == S_RAIL_UP + SIDE_W && all == 18, "rails climb a hill and come down (%d joined)", all);
+        c = cart_at(&g, 0, 0);
+        g.carts.c[c].go = FIX(8), g.carts.c[c].animal = -1;
+        fix top = 0;
+        for (int i = 0; i < 120; i++)
+            calm(&g, none, 1), top = g.carts.c[c].y > top ? g.carts.c[c].y : top;
+        CHECK(top > FIX(41), "a cart runs up it (%.2f)", (top - FIX(40)) / 65536.0);
+    }
+    /* let go on a slope: down, by itself */
+    yard_again(&g), carts_reset(&g.carts);
+    put_at(&g, 1, 0, 0, B_STONE);
+    for (int k = 1; k < 9; k++)
+        lay(&g, k, k == 1, 0, I_RAIL, 0);
+    c = carts_put(&g.carts, g.world.realm, g.spawn_x + FIX(2), FIX(40) + FIX_ONE * 3 / 4, FIX(FLOOR(g.spawn_z)) + FIX_ONE / 2, 0);
+    calm(&g, none, 60);
+    CHECK(g.carts.c[c].on && g.carts.c[c].x > g.spawn_x + FIX(4), "it rolls downhill (%.2f)", (g.carts.c[c].x - g.spawn_x) / 65536.0);
+    /* off the end: a box on the ground, soon still */
+    g.carts.c[c].go = FIX(6);
+    calm(&g, none, 90);
+    CHECK(!g.carts.c[c].on && g.carts.c[c].x > g.spawn_x + FIX(9) - FIX_ONE / 2 && g.carts.c[c].x < g.spawn_x + FIX(12) && !g.carts.c[c].vx && g.carts.c[c].y == FIX(40),
+          "off the end of the rails it stands (%.2f, %.2f high)", (g.carts.c[c].x - g.spawn_x) / 65536.0, (g.carts.c[c].y - FIX(40)) / 65536.0);
+    /* a wall */
+    yard_again(&g), carts_reset(&g.carts);
+    for (int k = 0; k < 6; k++)
+        lay(&g, k, 0, 0, I_RAIL, 0);
+    put_at(&g, 6, 0, 0, B_STONE);
+    c = cart_at(&g, 1, 0);
+    g.carts.c[c].go = FIX(8);
+    calm(&g, none, 60);
+    CHECK(g.carts.c[c].on && !g.carts.c[c].go && g.carts.c[c].x <= g.spawn_x + FIX(6), "a wall stops it (%.2f)", (g.carts.c[c].x - g.spawn_x) / 65536.0);
+    /* powered rails: 9 on each side of a block of sparks, none further; and off again without it */
+    yard_again(&g), carts_reset(&g.carts);
+    for (int k = -12; k <= 12; k++)
+        lay(&g, k, 0, 0, I_POWER_RAIL, 0);
+    put_at(&g, 0, 0, 1, B_SPARK_BLOCK), spark_poke(&g.spark, FLOOR(g.spawn_x), 40, FLOOR(g.spawn_z) + 1);
+    calm(&g, none, 30);
+    int on = 0, right = 1;
+    for (int k = -12; k <= 12; k++)
+        on += seen_at(&g, k, 0, 0) >= S_POWER_RAIL + 6, right &= (seen_at(&g, k, 0, 0) >= S_POWER_RAIL + 6) == (abs(k) <= 8);
+    CHECK(on == 17 && right, "a spark runs 8 rails on (%d lit)", on);
+    c = cart_at(&g, -5, 0);
+    g.carts.c[c].go = FIX_ONE / 2;
+    fix fastest = 0;
+    for (int i = 0; i < 40; i++)
+        calm(&g, none, 1), fastest = g.carts.c[c].go > fastest ? g.carts.c[c].go : fastest;
+    CHECK(fastest > FIX(7), "which speed a cart up (%.2f)", fastest / 65536.0);
+    calm(&g, none, 90);
+    CHECK(g.carts.c[c].on && !g.carts.c[c].go && g.carts.c[c].x > g.spawn_x + FIX(8), "and without a spark they stop it (%.2f)", (g.carts.c[c].x - g.spawn_x) / 65536.0);
+    put_at(&g, 0, 0, 1, B_AIR), spark_poke(&g.spark, FLOOR(g.spawn_x), 40, FLOOR(g.spawn_z) + 1);
+    calm(&g, none, 30);
+    on = 0;
+    for (int k = -12; k <= 12; k++)
+        on += seen_at(&g, k, 0, 0) >= S_POWER_RAIL + 6;
+    CHECK(!on, "and the spark gone, all are dark (%d lit)", on);
+    /* two of them: the one that is struck goes on */
+    yard_again(&g), carts_reset(&g.carts);
+    for (int k = 0; k < 14; k++)
+        lay(&g, k, 0, 0, I_RAIL, 0);
+    c = cart_at(&g, 1, 0);
+    const int d = cart_at(&g, 5, 0);
+    const fix was = g.carts.c[d].x;
+    g.carts.c[c].go = FIX(7);
+    calm(&g, none, 45);
+    CHECK(g.carts.c[d].x > was + FIX(1) && g.carts.c[c].x < g.carts.c[d].x - FIX_ONE / 2, "one bumps the other on (%.2f)", (g.carts.c[d].x - was) / 65536.0);
+    /* you walk against one */
+    carts_reset(&g.carts);
+    c = cart_at(&g, 5, 0);
+    player_place(&g.player, &g.world, g.spawn_x + FIX(3), FIX(40), FIX(FLOOR(g.spawn_z)) + FIX_ONE / 2);
+    g.player.yaw = DEG(90);
+    Input go = {0};
+    go.move_z = 1;
+    const fix c0 = g.carts.c[c].x;
+    calm(&g, go, 30);
+    CHECK(g.carts.c[c].x > c0 + FIX_ONE, "you push one along (%.2f)", (g.carts.c[c].x - c0) / 65536.0);
+    /* an animal gets into one that comes along, and out when you let it */
+    carts_reset(&g.carts), animals_reset(&g.animals, 1);
+    player_place(&g.player, &g.world, g.spawn_x - FIX(8), FIX(40), g.spawn_z - FIX(8));
+    c = cart_at(&g, 1, 0);
+    const int pig = animals_put(&g.animals, A_PIG, g.spawn_x + FIX(5), FIX(40), FIX(FLOOR(g.spawn_z)) + FIX_ONE / 2, 0);
+    g.animals.a[pig].kept = 1;
+    g.carts.c[c].go = FIX(7);
+    calm(&g, none, 40);
+    CHECK(g.carts.c[c].animal == pig && g.animals.a[pig].x == g.carts.c[c].x && g.animals.a[pig].rides, "a pig gets in");
+    g.carts.at = c;
+    CHECK(carts_use(&g, 0) && !g.animals.a[pig].rides && g.carts.c[c].animal < 0, "and is let out");
+    calm(&g, none, 40);
+    CHECK(size_of(g.animals.a[pig].z - g.carts.c[c].z) > FIX_ONE / 2 && !g.animals.a[pig].air, "beside it");
+    /* put down with Enter, got into, struck to pieces */
+    yard_again(&g), carts_reset(&g.carts), animals_reset(&g.animals, 1), drops_reset(&g.drops, 1);
+    memset(g.inv, 0, sizeof g.inv);
+    g.slot = 0, g.inv[0] = (Slot){.item = I_CART, .count = 1};
+    for (int k = -2; k < 6; k++)
+        lay(&g, 0, 0, k, I_RAIL, 1);
+    player_place(&g.player, &g.world, FIX(FLOOR(g.spawn_x)) + FIX_ONE / 2, FIX(40), FIX(FLOOR(g.spawn_z)) + FIX_ONE / 2);
+    g.player.yaw = 0, g.player.pitch = -DEG(35);
+    Input use = {0};
+    use.ok = use.place_held = 1;
+    calm(&g, none, 3), calm(&g, use, 1), calm(&g, none, 3);
+    CHECK(carts_count(&g.carts) == 1 && !g.inv[0].count && g.carts.at == 0, "Enter puts it on the rails (%s)", g.note_ms > 0 ? g.note : "");
+    g.place_wait = 0;
+    calm(&g, use, 1), calm(&g, none, 2);
+    CHECK(g.carts.riding == 0, "Enter again: in it");
+    go.move_z = 1;
+    const fix z0 = g.carts.c[0].z;
+    calm(&g, go, 30);
+    CHECK(g.carts.c[0].z > z0 + FIX_ONE / 2, "a shove gets it going (%.2f)", (g.carts.c[0].z - z0) / 65536.0);
+    calm(&g, out, 2);
+    g.carts.at = 0;
+    for (int i = 0; i < 6 && g.carts.c[0].alive; i++) {
+        Input hit = {0};
+        hit.break_held = 1;
+        g.carts.at = 0, g.carts.c[0].hit_ms = g.carts.c[0].hit_ms ? 100 : 0;
+        carts_struck(&g, &hit);
+    }
+    CHECK(!carts_count(&g.carts) && drops_count(&g.drops) == 1, "blows break it, and there it lies (%d carts, %d things)", carts_count(&g.carts), drops_count(&g.drops));
+    /* laid and dug at random: the ends always meet, nothing hangs, and carts stay in the world */
+    uint32_t seed = 5;
+    int wrong = 0, lost = 0;
+    for (int round = 0; round < 12; round++) {
+        yard_again(&g), carts_reset(&g.carts);
+        for (int i = 0; i < 160; i++) {
+            seed = seed * 1103515245u + 12345u;
+            const int rx = (int)(seed >> 8 & 7), rz = (int)(seed >> 12 & 7), what = (int)(seed >> 16 & 15);
+            int y = 0;
+            while (y < 3 && block_solid(seen_at(&g, rx, y, rz)))
+                y++;
+            if (what < 9 && y < 3 && !shape_rail(seen_at(&g, rx, y, rz)))
+                lay(&g, rx, y, rz, what < 2 ? I_POWER_RAIL : I_RAIL, (int)(seed >> 20 & 1));
+            else if (what < 11 && y < 2 && !shape_rail(seen_at(&g, rx, y, rz)))
+                put_at(&g, rx, y, rz, B_STONE);
+            else if (what == 11 && shape_rail(seen_at(&g, rx, y, rz)))
+                put_at(&g, rx, y, rz, B_AIR);
+            else if (what == 12 && carts_count(&g.carts) < 6)
+                g.carts.c[cart_at(&g, rx, rz)].go = FIX(5);
+            for (int k = 0; k < CARTS_MAX; k++)
+                if (g.carts.c[k].alive && g.carts.c[k].on)
+                    g.carts.c[k].go += (int)(seed >> 22 & 3) == k ? FIX(2) : 0;
+            calm(&g, none, 2);
+        }
+        wrong += rails_ok(&g, 0, 7);
+        for (int k = 0; k < CARTS_MAX; k++)
+            lost += g.carts.c[k].alive && (g.carts.c[k].y < FIX(40) - FIX_ONE / 16 || g.carts.c[k].y > FIX(46));
+    }
+    CHECK(!wrong && !lost, "12 random yards: %d ends out of step, %d carts lost", wrong, lost);
+    /* a save in the middle of it all: what falls goes on falling, carts run on with who is in them */
+    static uint8_t buf[400000], again[400000];
+    for (int round = 0; round < 3; round++) {
+        yard_again(&g), carts_reset(&g.carts), animals_reset(&g.animals, 1);
+        for (int k = 0; k < 12; k++)
+            lay(&g, k, 0, 0, I_RAIL, 0);
+        player_place(&g.player, &g.world, g.spawn_x - FIX(3), FIX(40), g.spawn_z - FIX(3));
+        c = cart_at(&g, 1, 0);
+        const int other = cart_at(&g, 5, 0), cow = animals_put(&g.animals, A_COW, g.carts.c[other].x, FIX(40), g.carts.c[other].z, 0);
+        g.animals.a[cow].kept = 1, g.carts.c[other].animal = cow, g.animals.a[cow].rides = 1;
+        g.carts.c[c].go = FIX(2), g.carts.c[other].go = FIX(2), g.carts.riding = round == 2 ? c : -1;
+        for (int y = 5; y < 9; y++)
+            put_at(&g, -2, y, 3, B_SAND);
+        put_at(&g, -2, -1, 3, B_STONE);            /* (the yard itself isn't saved) */
+        falls_poke(&g.falls, &g.world, FLOOR(g.spawn_x) - 2, 45, FLOOR(g.spawn_z) + 3);
+        falls_keg(&g.falls, g.spawn_x - FIX(6), FIX(50), g.spawn_z, 9000);
+        calm(&g, none, round ? 6 + 3 * round : 2);
+        const long len = save_write(&g, buf);
+        SaveInfo info;
+        CHECK(len == save_size(&g) && save_check(buf, len, &info) == 0 && info.carts == 2 && info.falls == g.falls.n && info.falls >= 1, "saved while %ld fall", info.falls);
+        CHECK(game_load(&h, buf, len) == 0 && h.falls.n == g.falls.n && h.falls.waits == g.falls.waits && carts_count(&h.carts) == 2 && (h.carts.riding >= 0) == (round == 2), "and loaded (%d wait of %d)",
+              h.falls.waits, g.falls.waits);
+        h.peaceful = 1;
+        const long twice = save_write(&h, again);
+        CHECK(twice == len && !memcmp(buf, again, (size_t)len), "saved again it is the same");
+        calm(&g, none, 30), calm(&h, none, 30);
+        int carried = 0, apart = 0;
+        for (int k = 0; k < CARTS_MAX; k++) {
+            carried += h.carts.c[k].alive && h.carts.c[k].animal >= 0 && h.animals.a[h.carts.c[k].animal].kind == A_COW;
+            apart += h.carts.c[k].alive && size_of(h.carts.c[k].x - g.carts.c[k].x) > FIX_ONE / 2;
+        }
+        CHECK(carried == 1 && !apart, "the cow sits in hers, and both run on as they would have (%d, %d apart: %.2f %.2f, %.2f %.2f)", carried, apart,
+              (g.carts.c[0].x - g.spawn_x) / 65536.0, (h.carts.c[0].x - g.spawn_x) / 65536.0, (g.carts.c[1].x - g.spawn_x) / 65536.0, (h.carts.c[1].x - g.spawn_x) / 65536.0);
+        calm(&g, none, 60), calm(&h, none, 60);
+        CHECK(world_get(&h.world, FLOOR(g.spawn_x) - 2, 43, FLOOR(g.spawn_z) + 3) == B_SAND && world_get(&g.world, FLOOR(g.spawn_x) - 2, 43, FLOOR(g.spawn_z) + 3) == B_SAND && !h.falls.waits, "and the sand lies in a heap (%d still fall, %d)", h.falls.n, g.falls.n);
+        /* damaged anywhere in the new parts: refused */
+        int taken = 0;
+        for (long i = len - 200; i < len; i++)
+            buf[i] ^= 0x40, taken += save_check(buf, len, &info) == 0, buf[i] ^= 0x40;
+        for (long i = 1; i < 200; i++)
+            save_sum(buf, len - i), taken += save_check(buf, len - i, &info) == 0;
+        CHECK(!taken, "a damaged or a short one is refused (%d)", taken);
+        game_free(&h);
+    }
+    /* one of 2.5 still opens */
+    yard_again(&g), carts_reset(&g.carts), falls_reset(&g.falls), calm(&g, none, 2);
+    const long nine = as_9(buf, save_write(&g, buf));
+    SaveInfo info;
+    CHECK(save_check(buf, nine, &info) == 0 && info.version == 9 && game_load(&h, buf, nine) == 0 && !carts_count(&h.carts) && !h.falls.n, "a version 9 save still loads");
+    game_free(&h), game_free(&g);
+}
+
 static void (*const GROUPS[])(void) = {group_shared, group_places, test_stretches, test_animals, test_far,
                                        test_standing_still, test_save, test_motion, test_outside,
                                        test_sharp_table, test_chests, test_villages, test_dusk, test_foes, test_foes_come,
                                        test_foes_a, test_foes_b, test_kept_animals, test_survival_more,
-                                       test_weather, test_bow_and_runes, test_steps_and_flying, test_sparks, test_texture_pack, test_pack_creatures, test_rich_land, test_lush_land, test_shaped_blocks, test_ember, test_foes_c, test_new_beasts, test_trading, test_light, test_lamps, test_exploring, test_boats, test_map, test_fishing, test_hunt, test_deeps, test_lairs};
+                                       test_weather, test_bow_and_runes, test_steps_and_flying, test_sparks, test_texture_pack, test_pack_creatures, test_rich_land, test_lush_land, test_shaped_blocks, test_ember, test_foes_c, test_new_beasts, test_trading, test_light, test_lamps, test_exploring, test_boats, test_map, test_fishing, test_hunt, test_deeps, test_lairs, test_falling, test_water, test_bounce, test_carts};
 #define NGROUPS ((int)(sizeof GROUPS / sizeof *GROUPS))
 
 /* test_engine: everything; test_engine <n>: group n alone ("groups": how many there are) */
