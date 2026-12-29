@@ -1596,8 +1596,13 @@ static uint32_t hit;
 #define SKY_HIT 0xFFFFFFFDu        /* the sky (not in the cave loop: NO_HIT there) */
 #define NOTE_HIT(cell, f, blk, t) \
     (hit = (t) > r->far_t ? FAR_HIT : (uint32_t)(cell) << 10 | (uint32_t)(f) << 8 | (blk))
-/* Hits of the same face of the same kind of block (near_fill looks closer) */
-#define SAME_KIND(a, b) (!(((a) ^ (b)) & 0x3FFu) && (a) < SKY_HIT && (b) < SKY_HIT)
+/* bits of a hit that say which plane its face lies in (and which face), by face */
+static const uint32_t PLANE_OF[4] = {
+    0x300u | (uint32_t)(WORLD_H - 1) << 10, 0x300u | (uint32_t)(WORLD_H - 1) << 10,
+    0x300u | (uint32_t)(WORLD_XZ - 1) << (10 + WORLD_XZ_LOG + WORLD_H_LOG),
+    0x300u | (uint32_t)(WORLD_XZ - 1) << (10 + WORLD_H_LOG)};
+/* Hits of the same side of blocks, in one plane (near_look goes on from there) */
+#define SAME_PLANE(a, b) ((a) < SKY_HIT && (b) < SKY_HIT && !(((a) ^ (b)) & PLANE_OF[(a) >> 8 & 3]))
 #define FAR(h) ((h) == FAR_HIT || (h) == SKY_HIT)
 /* May the ray between two far ones be filled? Only when both hit land or both the sky, in
  * much the same colour: averaging any two smeared trees and hill edges from LOD_FAR on. In
@@ -1624,6 +1629,39 @@ static uint8_t *far_mark;
 static int far_rows, far_mark_x;
 #endif
 
+/* A ray between others that all went `begin` far (16.16) and met nothing can start there: what
+ * it would step through before is what they went past on both sides of it (only the corner of a
+ * block could slip between, as between the posts of a square). 0: from the eye. */
+static uint32_t begin;
+static struct { uint32_t tmx, tmy, tmz, base; int y; } from;
+/* The state the stepping would have there, counted in whole lines as it counts them; 0 if there is
+ * something in that very cell after all: from the eye then. */
+static DRAW_CODE int begin_there(const Ray *r, fix dx, fix dy, fix dz, uint32_t tdx, uint32_t tdy, uint32_t tdz)
+{
+    const fix t = (fix)begin;
+    const int x = (r->ox + fmul(dx, t)) >> 16, y = (r->oy + fmul(dy, t)) >> 16, z = (r->oz + fmul(dz, t)) >> 16;
+    if ((unsigned)y >= (unsigned)r->top)
+        return 0;
+    const uint32_t base = WIDX(x, 0, z);
+    const uint8_t b = r->blocks[base + (uint32_t)y];
+    if (b && !(r->skip_water && b == B_WATER))
+        return 0;
+    const int jx = dx > 0 ? x - r->x : r->x - x, jy = dy > 0 ? y - r->y : r->y - y, jz = dz > 0 ? z - r->z : r->z - z;
+    from.tmx = mul16(dx > 0 ? (uint32_t)(FIX_ONE - r->fx) : (uint32_t)r->fx, tdx) + (uint32_t)jx * tdx;
+    from.tmy = mul16(dy > 0 ? (uint32_t)(FIX_ONE - r->fy) : (uint32_t)r->fy, tdy) + (uint32_t)jy * tdy;
+    from.tmz = mul16(dz > 0 ? (uint32_t)(FIX_ONE - r->fz) : (uint32_t)r->fz, tdz) + (uint32_t)jz * tdz;
+    from.base = base, from.y = y;
+    return 1;
+}
+#define BEGIN_THERE                                                                         \
+    if (begin && begin_there(r, dx, dy, dz, tdx, tdy, tdz)) {                               \
+        tmx = from.tmx, tmy = from.tmy, tmz = from.tmz, base = from.base, y = from.y, t = begin;\
+    } else {                                                                                \
+        tmx = mul16(sx > 0 ? (uint32_t)(FIX_ONE - r->fx) : (uint32_t)r->fx, tdx);           \
+        tmy = mul16(sy > 0 ? (uint32_t)(FIX_ONE - r->fy) : (uint32_t)r->fy, tdy);           \
+        tmz = mul16(sz > 0 ? (uint32_t)(FIX_ONE - r->fz) : (uint32_t)r->fz, tdz);           \
+    }
+
 /* Colour seen along direction (dx,dy,dz), whose signs are sx, sy, sz: constants once
  * inlined, so each of the 8 directions gets its own lean copy of the loop. tdy is
  * inverse(dy), shared by the whole row. The column is tracked only by its block index
@@ -1633,9 +1671,7 @@ cast_dir(const Ray *r, fix dx, fix dy, fix dz, uint32_t tdy, uint16_t sky,
          const int sx, const int sy, const int sz, const int above, const int gaps)
 {
     const uint32_t tdx = inverse(dx), tdz = inverse(dz);
-    uint32_t tmx = mul16(sx > 0 ? (uint32_t)(FIX_ONE - r->fx) : (uint32_t)r->fx, tdx);
-    uint32_t tmy = mul16(sy > 0 ? (uint32_t)(FIX_ONE - r->fy) : (uint32_t)r->fy, tdy);
-    uint32_t tmz = mul16(sz > 0 ? (uint32_t)(FIX_ONE - r->fz) : (uint32_t)r->fz, tdz);
+    uint32_t tmx, tmy, tmz;
     const uint32_t tmax = r->tmax;
     const uint8_t *const blocks = r->blocks, *const cols = r->cols;
     const int top = r->top, skip_water = r->skip_water;
@@ -1651,6 +1687,9 @@ cast_dir(const Ray *r, fix dx, fix dy, fix dz, uint32_t tdy, uint16_t sky,
 
     if (sy > 0 && y >= top)
         return r->up_sky;
+    BEGIN_THERE
+    if (begin)
+        goto next;
     goto try_jump;
 
     /* The x and z steps check the distance limit; y steps don't need to, as they end at
@@ -1753,9 +1792,7 @@ cave_dir(const Ray *r, fix dx, fix dy, fix dz, uint32_t tdy, uint16_t sky,
          const int sx, const int sy, const int sz)
 {
     const uint32_t tdx = inverse(dx), tdz = inverse(dz);
-    uint32_t tmx = mul16(sx > 0 ? (uint32_t)(FIX_ONE - r->fx) : (uint32_t)r->fx, tdx);
-    uint32_t tmy = mul16(sy > 0 ? (uint32_t)(FIX_ONE - r->fy) : (uint32_t)r->fy, tdy);
-    uint32_t tmz = mul16(sz > 0 ? (uint32_t)(FIX_ONE - r->fz) : (uint32_t)r->fz, tdz);
+    uint32_t tmx, tmy, tmz;
     const uint32_t tmax = r->tmax;
     const uint8_t *const blocks = r->blocks;
     const int top = r->top, skip_water = r->skip_water, above = 0;
@@ -1766,6 +1803,7 @@ cave_dir(const Ray *r, fix dx, fix dy, fix dz, uint32_t tdy, uint16_t sky,
 
     if (sy > 0 && y >= top)
         return r->up_sky;
+    BEGIN_THERE
     for (;;) {
         STAT(stat_steps++);
         if (tmx <= tmy && tmx <= tmz) {         /* ties: x, then z, then y, as cast_dir */
@@ -1828,11 +1866,11 @@ cave_dir(const Ray *r, fix dx, fix dy, fix dz, uint32_t tdy, uint16_t sky,
  * is as far for each of them. Its hit without x and z, distance and texture. */
 static uint32_t flat_key, flat_t;
 
-/* The colour of the ray (dx, r->dy, dz) between two rays that hit the same face of the same
- * kind of block (ha, hb: SAME_KIND), as 0x10000 | colour with its own hit in `hit`; or 0 if
- * it must be cast. If both faces lie in one plane, so does what lies between them: where
+/* The colour of the ray (dx, r->dy, dz) between two rays that hit the same face in the same
+ * plane (ha, hb: SAME_PLANE), as 0x10000 | colour with its own hit in `hit`; or 0 if
+ * it must be cast. What lies between them is in that plane too: where
  * this ray meets the plane, the cell there must be one of the two, or else be looked at:
- * the same block, with nothing in front of it. That leaves only something standing between
+ * a block, with nothing in front of it. That leaves only something standing between
  * the camera and the plane that both rays passed by; see WIDE_T for how thin that can be.
  * The distance is counted the way the stepping does it (the first grid line's, then whole
  * steps), so it is the very value a cast would reach, and the colour the same. Beyond lim: 0. */
@@ -1849,14 +1887,12 @@ near_look(const Ray *r, fix dx, fix dz, uint32_t ha, uint32_t hb, uint32_t lim, 
     (void)o, (void)turn;
     const uint32_t ca = ha >> 10, cb = hb >> 10;
     const int face = (ha >> 8) & 3;
-    const uint8_t b = (uint8_t)ha;
+    uint32_t b = (uint8_t)ha;
     uint32_t t, cell = ca, n;
     int u, v;
     const uint16_t *tex;
     if (face == F_TOP || face == F_BOTTOM) {
-        if ((ca ^ cb) & (WORLD_H - 1))
-            return 0;                              /* one higher than the other */
-        const uint32_t key = ha & 0xFFFFu;         /* y, face, block */
+        const uint32_t key = ha & PLANE_OF[F_TOP];
         if (key != flat_key) {
             const int c = (int)(ca & (WORLD_H - 1)), j = r->dy > 0 ? c - r->y : r->y - c;
             const uint32_t frac = r->dy > 0 ? (uint32_t)(FIX_ONE - r->fy) : (uint32_t)r->fy;
@@ -1878,15 +1914,11 @@ near_look(const Ray *r, fix dx, fix dz, uint32_t ha, uint32_t hb, uint32_t lim, 
         uint32_t td, frac;
         int j;
         if (face == F_X) {
-            if ((ca ^ cb) >> (WORLD_XZ_LOG + WORLD_H_LOG))
-                return 0;
             td = inverse(dx);
             frac = dx > 0 ? (uint32_t)(FIX_ONE - r->fx) : (uint32_t)r->fx;
             const int c = (int)(ca >> (WORLD_XZ_LOG + WORLD_H_LOG));
             j = (dx > 0 ? c - r->x : r->x - c) & (WORLD_XZ - 1);
         } else {
-            if (((ca ^ cb) >> WORLD_H_LOG) & (WORLD_XZ - 1))
-                return 0;
             td = inverse(dz);
             frac = dz > 0 ? (uint32_t)(FIX_ONE - r->fz) : (uint32_t)r->fz;
             const int c = (int)((ca >> WORLD_H_LOG) & (WORLD_XZ - 1));
@@ -1911,12 +1943,19 @@ near_look(const Ray *r, fix dx, fix dz, uint32_t ha, uint32_t hb, uint32_t lim, 
         NOTE_AT(*o, t, hs, ~hy, 0);
         *turn = td;
     }
-    if (cell != ca && cell != cb && (r->blocks[cell] != b || r->blocks[n] != B_AIR))
-        return 0;
-    hit = cell << 10 | (ha & 0x3FFu);
+    if (cell != ca) {
+        if (cell == cb) {
+            b = (uint8_t)hb;
+        } else {
+            b = r->blocks[cell];
+            if (!b || (b == B_WATER && r->skip_water) || r->blocks[n] != B_AIR)
+                return 0;
+        }
+    }
+    hit = cell << 10 | (ha & 0x300u) | b;
     if (hit != near_hit || t >> 16 != near_far) {         /* (the last ray's block, mostly) */
         near_hit = hit, near_far = t >> 16;
-        near_tex = mix_tex(light_done(r, n, cell, face, b, t >> 16), face,
+        near_tex = mix_tex(light_done(r, n, cell, face, (Block)b, t >> 16), face,
                            BLOCK_TEX[b][face == F_TOP ? 0 : face == F_BOTTOM ? 2 : 1], band_now[t >> 16]);
     }
     tex = near_tex;
@@ -1964,11 +2003,6 @@ static uint32_t sp_side, sp_st, sp_near;
 static fix sp_su, sp_sv, sp_du, sp_dv;
 static fix sp_ru, sp_rv, sp_cu, sp_cv, sp_q;
 
-/* bits of a hit that say which plane its face lies in (and which face), by face */
-static const uint32_t PLANE_OF[4] = {
-    0x300u | (uint32_t)(WORLD_H - 1) << 10, 0x300u | (uint32_t)(WORLD_H - 1) << 10,
-    0x300u | (uint32_t)(WORLD_XZ - 1) << (10 + WORLD_XZ_LOG + WORLD_H_LOG),
-    0x300u | (uint32_t)(WORLD_XZ - 1) << (10 + WORLD_H_LOG)};
 #ifndef SPLIT_LIKE
 #define SPLIT_LIKE 4               /* sides within 1/16 as far off share their steps */
 #endif
@@ -2156,7 +2190,7 @@ static __attribute__((noinline)) void fill_row(const Ray *r, uint16_t *out, cons
             c[i] ^= 0x20;                                                                   \
     }
 #define NEAR(i, ha, hb, lim)                                                                \
-    (SAME_KIND(ha, hb) && (f = near_fill(r, dx + (i) * stx, dz + (i) * stz, ha, hb, lim)) != 0)
+    (SAME_PLANE(ha, hb) && (f = near_fill(r, dx + (i) * stx, dz + (i) * stz, ha, hb, lim)) != 0)
     if (me) {
         const uint32_t wide = (uint32_t)(scale == 2 ? WIDE_T2 : WIDE_T1) << 16;
         const uint32_t lim = wide < r->tmax ? wide : r->tmax;
@@ -2279,10 +2313,24 @@ static void row_of(const Squares *q, int row)
     flat_key = 0xFFFFFFFFu, sp_t = 0, sp_side = 0xFFFFFFFFu;
 }
 
-/* cast ray i of a row: its colour, with hit and at (at.t 0: the sky) */
-static inline uint16_t cast_one(const Squares *q, const RowRays *w, int i)
+/* How far off a ray hit, in quarters of a block (or how far it went), and where one between two such begins */
+static uint32_t far_end;             /* this picture's rays' end */
+#define FAR_OF(t) ((t) ? (t) >> 14 : far_end)
+#ifndef BEGIN_LEAST
+#define BEGIN_LEAST 14
+#endif
+#ifndef LAND_LEAST
+#define LAND_LEAST 14
+#endif
+static uint32_t begin_least;         /* nearer than this it isn't worth it */
+#define BEGIN_AT(m) ((m) < begin_least ? 0u : ((uint32_t)(m) << 14) - ((uint32_t)(m) << 10) - (1u << 14))
+static inline uint32_t least(uint32_t a, uint32_t b) { return a < b ? a : b; }
+
+/* cast ray i of a row: its colour, with hit and at (at.t 0: the sky); m: nothing is nearer (FAR_OF) */
+static inline uint16_t cast_one(const Squares *q, const RowRays *w, int i, uint32_t m)
 {
     const fix x = w->dx + i * q->stx, z = w->dz + i * q->stz;
+    begin = BEGIN_AT(m);
     at.t = 0;
     if (q->above && w->dy >= 0) {
         hit = SKY_HIT;
@@ -2297,7 +2345,7 @@ static DRAW_CODE void cast_posts(const Squares *q, int row, Post *p)
     const RowRays *const w = &q->rows[row];
     row_of(q, row);
     for (int i = 0; i < POSTS; i++, p++) {
-        p->c = cast_one(q, w, i * 4);
+        p->c = cast_one(q, w, i * 4, 0);
         p->hit = hit, p->at = at;
     }
 }
@@ -2532,9 +2580,9 @@ static inline void sky_ray(const RowRays *w, int row, int i, uint32_t *out)
 }
 
 /* cast ray i and draw it: hit */
-static DRAW_CODE void cast_draw(const Squares *q, const RowRays *w, int row, int i, uint32_t *out)
+static DRAW_CODE void cast_draw(const Squares *q, const RowRays *w, int row, int i, uint32_t *out, uint32_t m)
 {
-    const uint16_t c = cast_one(q, w, i);
+    const uint16_t c = cast_one(q, w, i, m);
     ray_pixels(q, w, row, i, out, c);
 }
 
@@ -2562,10 +2610,10 @@ typedef struct {
     const int r_ = (row);                                                                   \
     row_of(q, row);
 #define SQ_NEAR(i, ha, hb, lim)                                                             \
-    (render_fill && SAME_KIND(ha, hb) &&                                                    \
+    (render_fill && SAME_PLANE(ha, hb) &&                                                    \
      near_draw(q->r, w->dx + (i) * q->stx, w->dz + (i) * q->stz, ha, hb, lim, out + (i)))
-#define SQ_CAST(i) cast_draw(q, w, r_, i, out + (i));
-#define SQ_SKY(i) (hit = SKY_HIT, sky_ray(w, r_, i, out + (i)))
+#define SQ_CAST(i, m) cast_draw(q, w, r_, i, out + (i), m);
+#define SQ_SKY(i) (hit = SKY_HIT, at.t = 0, sky_ray(w, r_, i, out + (i)))
 #define BOTH_SKY(ha, hb) ((ha) == SKY_HIT && (hb) == SKY_HIT && render_fill)
 
 /* The moving picture's own hot tables (Hot): they follow the others */
@@ -2573,6 +2621,7 @@ typedef struct {
     Post posts[2][POSTS];
     uint32_t before[POSTS];             /* the hits of the row of posts above */
     uint8_t done[2][POSTS];
+    uint8_t far[2][4][SCREEN_W / 2 + 4] __attribute__((aligned(4)));   /* FAR_OF every ray of a row of squares, and of the one above */
     RowNote notes[2], mid;
     RowRays rays[SCREEN_H / 2 + 1], half[SCREEN_H + 8];
 } HotRows;
@@ -2580,52 +2629,55 @@ static HotRows hot_rows_own;
 static HotRows *hot_rows = &hot_rows_own;
 
 /* A row with posts: the rest of its rays; those of squares (done) are drawn */
-static DRAW_CODE void post_row(const Squares *q, int row, const Post *p, const uint8_t *done, RowNote *note)
+static DRAW_CODE void post_row(const Squares *q, int row, const Post *p, const uint8_t *done, RowNote *note, uint8_t *far)
 {
     SQ_ROW(row)
     const uint32_t lim = (uint32_t)WIDE_T2 << 16 < q->r->tmax ? (uint32_t)WIDE_T2 << 16 : q->r->tmax;
     const uint32_t tmax = q->r->tmax;
     uint32_t *h = note->hit;
-    for (int i = 0; i < SCREEN_W / 2; i += 4, p++, done++, h += 4) {
+    for (int i = 0; i < SCREEN_W / 2; i += 4, p++, done++, h += 4, far += 4) {
         const uint32_t h0 = p->hit, h4 = p[1].hit;
         note->sky4[i >> 2] = 0;
         if (*done) {
             h[0] = h[1] = h[2] = h[3] = h0;
             continue;
         }
+        const uint32_t f0 = FAR_OF(p->at.t), f4 = FAR_OF(p[1].at.t);
         if (BOTH_SKY(h0, h4)) {
-            const uint16_t c = cast_one(q, w, i + 2);
+            const uint16_t c = cast_one(q, w, i + 2, 0);
             if (hit == SKY_HIT) {
                 h[0] = h[1] = h[2] = h[3] = SKY_HIT;
+                far[0] = far[1] = far[2] = far[3] = (uint8_t)far_end;
                 note->sky4[i >> 2] = 1;
                 sky_pixels(w, r_, i, out + i);
                 continue;
             }
             ray_pixels(q, w, r_, i + 2, out + i + 2, c);
         } else if (!SQ_NEAR(i + 2, h0, h4, lim)) {
-            SQ_CAST(i + 2)
+            SQ_CAST(i + 2, least(f0, f4))
         }
-        const uint32_t h2 = hit;
-        h[2] = h2;
+        const uint32_t h2 = hit, f2 = FAR_OF(at.t);
+        h[2] = h2, far[2] = (uint8_t)f2;
         hit = h0, at = p->at;
         ray_pixels(q, w, r_, i, out + i, p->c);
-        h[0] = h0;
+        h[0] = h0, far[0] = (uint8_t)f0;
         if (BOTH_SKY(h0, h2))
             SQ_SKY(i + 1);
         else if (!SQ_NEAR(i + 1, h0, h2, tmax))
-            SQ_CAST(i + 1)
-        h[1] = hit;
+            SQ_CAST(i + 1, least(f0, f2))
+        h[1] = hit, far[1] = (uint8_t)FAR_OF(at.t);
         if (BOTH_SKY(h2, h4))
             SQ_SKY(i + 3);
         else if (!SQ_NEAR(i + 3, h2, h4, tmax))
-            SQ_CAST(i + 3)
-        h[3] = hit;
+            SQ_CAST(i + 3, least(f2, f4))
+        h[3] = hit, far[3] = (uint8_t)FAR_OF(at.t);
     }
 }
 
 /* The rows between two with posts (notes a and b): row + 2, then row + 1 and row + 3 */
 static DRAW_CODE void rows_between(const Squares *q, int row, const uint8_t *done, const RowNote *a,
-                         const RowNote *b, const uint32_t *above)
+                         const RowNote *b, const uint32_t *above, uint8_t (*fars)[SCREEN_W / 2 + 4],
+                         const uint8_t *below)
 {
     RowNote *const mid = &hot_rows->mid;
     const uint32_t lim = (uint32_t)WIDE_T2 << 16 < q->r->tmax ? (uint32_t)WIDE_T2 << 16 : q->r->tmax;
@@ -2633,6 +2685,7 @@ static DRAW_CODE void rows_between(const Squares *q, int row, const uint8_t *don
     {
         SQ_ROW(row + 2)
         uint32_t *const h = mid->hit;
+        uint8_t *const far = fars[2];
         for (int i = 0; i < SCREEN_W / 2; i += 2) {
             if (done[i >> 2]) {
                 h[i] = h[i + 1] = h[i + 2] = h[i + 3] = above[i >> 2];
@@ -2640,10 +2693,10 @@ static DRAW_CODE void rows_between(const Squares *q, int row, const uint8_t *don
                 continue;
             }
             if (!SQ_NEAR(i, a->hit[i], b->hit[i], lim))
-                SQ_CAST(i)
-            h[i] = hit;
+                SQ_CAST(i, least(fars[0][i], below[i]))
+            h[i] = hit, far[i] = (uint8_t)FAR_OF(at.t);
         }
-        h[SCREEN_W / 2] = NO_HIT;
+        h[SCREEN_W / 2] = NO_HIT, far[SCREEN_W / 2] = 0;
         for (int i = 1; i < SCREEN_W / 2; i += 2) {
             if (done[i >> 2]) {
                 mid->sky4[i >> 2] = 0;
@@ -2653,8 +2706,8 @@ static DRAW_CODE void rows_between(const Squares *q, int row, const uint8_t *don
             if (BOTH_SKY(h[i - 1], h[i + 1]))
                 SQ_SKY(i);
             else if (!SQ_NEAR(i, h[i - 1], h[i + 1], tmax) && !SQ_NEAR(i, a->hit[i], b->hit[i], lim))
-                SQ_CAST(i)
-            h[i] = hit;
+                SQ_CAST(i, least(far[i - 1], far[i + 1]))
+            h[i] = hit, far[i] = (uint8_t)FAR_OF(at.t);
             if ((i & 3) == 3)
                 mid->sky4[i >> 2] = h[i - 3] == SKY_HIT && h[i - 2] == SKY_HIT && h[i - 1] == SKY_HIT &&
                                    hit == SKY_HIT && render_fill;
@@ -2663,11 +2716,14 @@ static DRAW_CODE void rows_between(const Squares *q, int row, const uint8_t *don
     for (int n = 1; n < 4; n += 2) {
         SQ_ROW(row + n)
         const RowNote *const u = n == 1 ? a : mid, *const v = n == 1 ? mid : b;
+        const uint8_t *const fu = fars[n - 1], *const fv = n == 1 ? fars[2] : below;
+        uint8_t *const far = fars[n];
         for (int i = 0; i < SCREEN_W / 2; i += 4) {
             if (done[i >> 2])
                 continue;
             if (u->sky4[i >> 2] && v->sky4[i >> 2]) {
                 sky_pixels(w, r_, i, out + i);
+                far[i] = far[i + 1] = far[i + 2] = far[i + 3] = (uint8_t)far_end;
                 continue;
             }
             for (int j = i; j < i + 4; j++) {
@@ -2675,11 +2731,42 @@ static DRAW_CODE void rows_between(const Squares *q, int row, const uint8_t *don
                 if (BOTH_SKY(ha, hb))
                     SQ_SKY(j);
                 else if (!SQ_NEAR(j, ha, hb, tmax))
-                    SQ_CAST(j)
+                    SQ_CAST(j, least(fu[j], fv[j]))
+                far[j] = (uint8_t)FAR_OF(at.t);
             }
         }
     }
 }
+
+/* How far each ray of the last moving picture went, in quarters of a block: what stands among the
+ * blocks looks here whether it is seen. far_from: the eyes it was made for; far_known: is it one? */
+static uint8_t ray_far[SCREEN_H / 2][SCREEN_W / 2] __attribute__((aligned(4)));
+static Camera far_from;
+static int far_known;
+
+/* The same for the rays of a square: a row of the ground is as far all along, a side between its posts */
+static DRAW_CODE void square_far(const Squares *q, const Post *a, const Post *c, int row, int i, uint8_t (*far)[SCREEN_W / 2 + 4])
+{
+    const Ray *const r = q->r;
+    const uint32_t h = a->hit;
+    const int face = (h >> 8) & 3;
+    if (face == F_TOP || face == F_BOTTOM) {
+        const int fy = (int)(h >> 10 & (WORLD_H - 1));
+        const uint32_t high = (uint32_t)(face == F_TOP ? r->oy - FIX(fy + 1) : FIX(fy) - r->oy);
+        for (int y = 0; y < 4; y++)
+            *(uint32_t *)(void *)(far[y] + i) = (mul16(high, q->rows[row + y].tdy) >> 14) * 0x01010101u;
+        return;
+    }
+    /* (in 64ths of a quarter; two rays a store) */
+    int l = (int)(a->at.t >> 8), g = (int)(a[1].at.t >> 8);
+    const int dl = ((int)(c->at.t >> 8) - l) >> 2, dg = ((int)(c[1].at.t >> 8) - g) >> 2;
+    for (int y = 0; y < 4; y++, l += dl, g += dg) {
+        const int s = (g - l) >> 2;
+        *(uint32_t *)(void *)(far[y] + i) = (uint32_t)(l >> 6) | (uint32_t)((l + s) >> 6) << 8 |
+                                            (uint32_t)((l + 2 * s) >> 6) << 16 | (uint32_t)((l + 3 * s) >> 6) << 24;
+    }
+}
+
 
 static void draw_squares(const Squares *q)
 {
@@ -2688,10 +2775,13 @@ static void draw_squares(const Squares *q)
     uint8_t (*const done)[POSTS] = hot_rows->done;
     RowNote *const notes = hot_rows->notes;
     const int rh = SCREEN_H / 2;
+    far_end = q->r->tmax >> 14;
+    begin_least = !render_fill ? 256 : q->r->cave ? BEGIN_LEAST : LAND_LEAST;
     cast_posts(q, 0, posts[0]);
     for (int g = 0; g <= rh / 4; g++) {
         Post *const p = posts[g & 1], *const n = posts[~g & 1];
         uint8_t *const dn = done[g & 1];
+        uint8_t (*const far)[SCREEN_W / 2 + 4] = hot_rows->far[g & 1], (*const up)[SCREEN_W / 2 + 4] = hot_rows->far[~g & 1];
         if (g < rh / 4) {
             cast_posts(q, g * 4 + 4, n);
             row_of(q, g * 4);
@@ -2702,8 +2792,10 @@ static void draw_squares(const Squares *q)
                         !(((h ^ p[i + 1].hit) | (h ^ n[i].hit) | (h ^ n[i + 1].hit)) &
                           (0x3FFu | PLANE_OF[(h >> 8) & 3])) &&
                         square(q, &p[i], &n[i], g * 4, i * 4);
+                if (dn[i])
+                    square_far(q, &p[i], &n[i], g * 4, i * 4, far);
             }
-            post_row(q, g * 4, p, dn, &notes[g & 1]);
+            post_row(q, g * 4, p, dn, &notes[g & 1], far[0]);
         } else {
             /* the row below the screen isn't drawn: where two posts agree, so do the rays
              * between, and elsewhere nothing is known */
@@ -2711,15 +2803,19 @@ static void draw_squares(const Squares *q)
             for (int i = 0; i < SCREEN_W / 2; i++) {
                 const Post *const l = &p[i >> 2];
                 b->hit[i] = !(i & 3) || l->hit == l[1].hit ? l->hit : NO_HIT;
+                far[0][i] = (uint8_t)least(FAR_OF(l->at.t), FAR_OF(l[1].at.t));
             }
             for (int i = 0; i < POSTS - 1; i++)
                 b->sky4[i] = p[i].hit == SKY_HIT && p[i + 1].hit == SKY_HIT;
         }
         if (g > 0)
-            rows_between(q, g * 4 - 4, done[~g & 1], &notes[~g & 1], &notes[g & 1], before);
+            rows_between(q, g * 4 - 4, done[~g & 1], &notes[~g & 1], &notes[g & 1], before, up, far[0]);
+        for (int k = 0; k < 4 && g > 0; k++)
+            memcpy(ray_far[g * 4 - 4 + k], up[k], SCREEN_W / 2);
         for (int i = 0; i < POSTS; i++)
             before[i] = p[i].hit;
     }
+    begin = 0;
 }
 #undef SQ_ROW
 #undef SQ_NEAR
@@ -3165,6 +3261,7 @@ typedef struct {
     View v;
     fix ex, ey, ez;
     int light[3], fog[3], view, cave;
+    int far_known;               /* ray_far is for these eyes */
 } BoxScene;
 
 /* Fill the convex quad (x[i], y[i]) (full-detail pixels, in order round it) with c. */
@@ -3946,12 +4043,25 @@ typedef struct {
     const int *clip;
     int e[3], to[3];             /* the eye's cell and its own */
     int water, clear, lit;
+    int near, past;              /* how far off its cell begins and ends, in quarters of a block (ray_far) */
     int loose;                   /* far off: what hides a part of one row hides as much of the next (3: next three) */
 } Sight;
 
 static int sees(const Sight *g, int x, int y)
 {
     const View *v = &g->s->v;
+#ifdef SPLIT
+    if (g->past) {
+        /* The rays that went by here: this pixel's, and the next one up or down, whichever is
+         * nearer. Where they don't agree, at an edge or on ground seen flat, it is looked at. */
+        const int row = y >> 1, by = y & 1 ? (row < SCREEN_H / 2 - 1 ? row + 1 : row) : (row > 0 ? row - 1 : 0);
+        const int far = ray_far[row][x >> 1], too = ray_far[by][x >> 1];
+        if (far >= g->past && too >= g->past)
+            return 1;
+        if (far < g->near && too < g->near)
+            return 0;
+    }
+#endif
     const fix hx = (x - SCREEN_W / 2) * PIX_K + PIX_K / 2, vy = (SCREEN_H / 2 - y) * PIX_K - PIX_K / 2;
     const fix d[3] = {v->f[0] + fmul(v->u[0], vy) + fmul(v->r[0], hx), v->f[1] + fmul(v->u[1], vy),
                       v->f[2] + fmul(v->u[2], vy) + fmul(v->r[2], hx)};
@@ -4071,18 +4181,21 @@ static int side_corners(const BoxScene *s, const Side *o, Spot out[5])
 static inline void span_fill(uint16_t *out, const uint16_t *px, uint32_t r, uint32_t c, int32_t dr, int32_t dc,
                              int n, int keyed, int lit)
 {
-#define TEXEL px[(r >> 8 & 0xF0) | (c >> 12 & 15)]
+    /* (both in one word, the column on top: the row stays within its half) */
+    uint32_t w = c << 16 | (r & 0xFFFF);
+    const uint32_t dw = ((uint32_t)dc << 16) + (uint32_t)dr;
+#define TEXEL px[(w >> 8 & 0xF0) | w >> 28]
     if (!keyed)
-        for (; n > 0; n--, r += (uint32_t)dr, c += (uint32_t)dc)
+        for (; n > 0; n--, w += dw)
             *out++ = TEXEL;
     else if (!lit)
-        for (; n > 0; n--, out++, r += (uint32_t)dr, c += (uint32_t)dc) {
+        for (; n > 0; n--, out++, w += dw) {
             const uint16_t q = TEXEL;
             if (q != SPRITE_KEY)
                 *out = q;
         }
     else
-        for (; n > 0; n--, out++, r += (uint32_t)dr, c += (uint32_t)dc) {
+        for (; n > 0; n--, out++, w += dw) {
             const uint16_t q = TEXEL;
             if (q != SPRITE_KEY)
                 *out = lighten(q);
@@ -4312,6 +4425,15 @@ static void draw_shape(uint16_t *fb, const World *w, const BoxScene *s, const Sh
         f = open_fog((int)(dist >> 12));
 #endif
     g.water = (unsigned)g.e[1] < WORLD_H && w->blocks[WIDX(g.e[0], g.e[1], g.e[2])] == B_WATER;
+#ifdef SPLIT
+    if (s->far_known) {
+        const View *const v = &s->v;
+        const fix mid = fmul(mx, v->f[0]) + fmul(my, v->f[1]) + fmul(mz, v->f[2]);
+        const fix half = ((v->f[0] < 0 ? -v->f[0] : v->f[0]) + (v->f[1] < 0 ? -v->f[1] : v->f[1]) + (v->f[2] < 0 ? -v->f[2] : v->f[2])) / 2;
+        g.near = (mid - half) >> 14, g.past = (mid + half + (1 << 14) - 1) >> 14;
+        g.past = g.past < 1 ? 1 : g.past;
+    }
+#endif
     const int far_off = dist > FIX(8) && render_plant_looks, far_plant = far_off && leafy(a->id), look = far_off ? plant_seen(&g, cell) : -1;
     if (!look)
         return;
@@ -4480,11 +4602,30 @@ static void shapes_find(const World *w, const BoxScene *s, int view)
     const fix tw = SCREEN_W / 2 * PIX_K, th = SCREEN_H / 2 * PIX_K, ball = FIX_FRAC(9, 10);
     const fix rw = fmul(ball, FIX_ONE + tw), rh = fmul(ball, FIX_ONE + th);
     const fix plants = FIX(view) * PLANT_VIEW / 16;      /* small plants: not quite so far (a few dots high there) */
+    /* the four sides of the view, and what lies behind: a chunk wholly past one of them is left out at once */
+    fix side[5][3], room[5];
+    for (int c = 0; c < 3; c++) {
+        const fix a = fmul(tw, v->f[c]), b = fmul(th, v->f[c]);
+        side[0][c] = v->r[c] - a, side[1][c] = -v->r[c] - a, side[2][c] = v->u[c] - b, side[3][c] = -v->u[c] - b;
+        side[4][c] = -v->f[c];
+    }
+    for (int p = 0; p < 5; p++) {
+        /* (from its corner to the block's middle that lies farthest inside; a 64th of a block for rounding) */
+        room[p] = (p < 2 ? rw : p < 4 ? rh : ball) + FIX_ONE / 64;
+        for (int c = 0; c < 3; c++)
+            room[p] -= side[p][c] < 0 ? side[p][c] * (c == 1 ? WORLD_H : CHUNK) : 0;
+    }
     shapes_n = 0;
     for (int i = cx - n; i <= cx + n; i++)
         for (int k = cz - n; k <= cz + n; k++) {
             const ShapeSlot *q = &w->shapes[i & (SLOTS - 1)][k & (SLOTS - 1)];
             if (!q->n || w->slot_cx[i & (SLOTS - 1)][k & (SLOTS - 1)] != i || w->slot_cz[i & (SLOTS - 1)][k & (SLOTS - 1)] != k)
+                continue;
+            const fix ox = FIX(i * CHUNK) - s->ex, oz = FIX(k * CHUNK) - s->ez;
+            int out = 0;
+            for (int p = 0; p < 5 && !out; p++)
+                out = fmul(ox, side[p][0]) - fmul(s->ey, side[p][1]) + fmul(oz, side[p][2]) > room[p];
+            if (out)
                 continue;
             for (int m = 0; m < q->n; m++) {
                 const int x = i * CHUNK + (q->at[m] >> 10), z = k * CHUNK + (q->at[m] >> 6 & 15), y = q->at[m] & 63;
@@ -5176,12 +5317,15 @@ static void boxes_now(uint16_t *fb, const World *w, const Camera *cam, int cave,
                       fix uy, fix uz, int over)
 {
     BoxScene bs = {{{fx, fy, fz}, {rx, 0, rz}, {ux, uy, uz}}, cam->x, cam->y, cam->z,
-                   {0}, {0}, cave ? cave_view() : shut ? WATER_BLOCKS : VIEW_MOVE, cave};
+                   {0}, {0}, cave ? cave_view() : shut ? WATER_BLOCKS : VIEW_MOVE, cave, 0};
     for (int c = 0; c < 3; c++) {
         bs.light[c] = !cave ? dc->light[c] : cave_realm == REALM_SURFACE ? 256
                     : (cave_realm == REALM_HOLLOW ? HOLLOW_LIGHT : EMBER_LIGHT)[c];
         bs.fog[c] = cave ? CAVE_FOG[cave_realm][c] : dc->fog[c];
     }
+#ifdef SPLIT
+    bs.far_known = far_known && !memcmp(&far_from, cam, sizeof far_from);
+#endif
     int clip[4] = {0, 0, SCREEN_W - 1, SCREEN_H - 1};
     render_shapes_drawn = 0;
     shapes_find(w, &bs, bs.view);
@@ -5299,6 +5443,7 @@ static __attribute__((noinline)) void draw_part(uint16_t *fb, const World *w, co
         fly_hitc[i] = fly_hitt[i] = 0xFFFFFFFFu;
 #endif
     render_init();
+    far_known = 0;
     /* day and night: bring half a band of the open-air table to the light asked for (3.7
      * ms on the calculator; all 12 bands in 24 frames), or more when it is well behind. The
      * parts of a sharpened picture leave the tables alone: render_day_idle sees to them */
@@ -5462,6 +5607,7 @@ static __attribute__((noinline)) void draw_part(uint16_t *fb, const World *w, co
         const Squares q = {&r, fb, fmul(rx, k), fmul(rz, k), rays, half, r.y >= WORLD_H};
         r.far_t = 0xFFFFFFFFu, r.split = 1;
         draw_squares(&q);
+        far_from = *cam, far_known = render_fill;
     } else
 #endif
     for (int step = s0; step < s1; step++) {

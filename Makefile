@@ -77,6 +77,10 @@ endif
 ifneq ($(strip $(LAYOUT)),)
 build/nspire/main_bench_nspire.o: NSP_CFLAGS += -DBENCH_LAYOUT
 endif
+# make build/terrane_bench.tns CAVES=1: only the caves
+ifneq ($(strip $(CAVES)),)
+build/nspire/main_bench_nspire.o: NSP_CFLAGS += -DBENCH_CAVES
+endif
 build/nspire/main_bench_nspire.o: build/variant.txt
 build/nspire/render_var.o: src/render.c $(HDRS) build/variant.txt
 	@mkdir -p $(@D)

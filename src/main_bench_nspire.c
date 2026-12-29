@@ -405,6 +405,35 @@ static void slide_trial(void)
     render_hot_in(chip + sizeof fb_own);
 }
 
+#ifdef BENCH_CAVES
+/* make ... CAVES=1: only the caves, the widest look in each of eight places (3 on the surface's side, 5 in the
+ * Deeps) and the two of the full benchmark's cave. About a minute, mostly making the land. */
+static void caves_trial(void)
+{
+    static const struct { int16_t deep, x, y, z, yaw; } AT[] = {{0, -143, 7, 106, 30}, {0, -143, 7, 106, 210}, {0, -152, 12, 101, 225},
+        {0, 673, 14, 130, 270}, {0, 1031, 13, 71, 225}, {1, -119, 43, 44, 225}, {1, 223, 13, 83, 0}, {1, 641, 44, 62, 90},
+        {1, 1019, 19, 127, 270}, {1, -73, 10, 612, 135}};
+    enum { ALL = (int)(sizeof AT / sizeof *AT) };
+    World *const w = &game.world;
+    uint32_t sum = 0;
+    for (int k = 0; k < ALL && !esc(); k++) {
+        if (AT[k].deep && w->realm != REALM_DEEPS)
+            world_to_realm(w, REALM_DEEPS), world_forget_window(w), render_set_realm(REALM_DEEPS);
+        world_stream(w, AT[k].x, AT[k].z, SLOTS * SLOTS);
+        lamps_reset(&game.lamps);
+        while (lamps_update(&game.lamps, w, AT[k].x, AT[k].z, 100000))
+            ;
+        const Camera c = look(FIX(AT[k].x) + FIX_ONE / 2, FIX(AT[k].y), FIX(AT[k].z) + FIX_ONE / 2, AT[k].yaw, -4);
+        const uint32_t us = time_view(&c, 2, 0, 0);
+        sum += us;
+        glog_line(&glog, clock_ms(), "caves: %s at %d %d %d facing %d: %u.%u ms (%d shapes drawn)", AT[k].deep ? "the Deeps" : "a cave",
+                  AT[k].x, AT[k].y, AT[k].z, AT[k].yaw, MS(us), render_shapes_drawn);
+        glog_flush(&glog);
+    }
+    glog_line(&glog, clock_ms(), "caves: average %u.%u ms", MS(sum / ALL));
+}
+#endif
+
 #ifdef BENCH_LAYOUT
 /* make ... LAYOUT=1: which places in the data cache are quickest.
  * The same views from many spots, for where the player stands moves the world's blocks through the
@@ -546,6 +575,11 @@ int main(int argc, char **argv)
         onchip_trial(&c1);
 #ifdef BENCH_LAYOUT
         layout_trial();
+        finish("done");
+        return 0;
+#endif
+#ifdef BENCH_CAVES
+        caves_trial();
         finish("done");
         return 0;
 #endif
