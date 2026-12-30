@@ -57,7 +57,7 @@ enum {
     B_PALE_LEAVES, B_SAVANNA_LOG, B_SAVANNA_LEAVES, B_RAIN_LOG, B_RAIN_LEAVES,
     B_AMBER_LEAVES, B_RUST_LEAVES, B_REEDS, B_BERRY_BUSH, B_THORN, B_GLASS, B_CLAY_TILES,
     B_LANTERN, B_CHEST,
-    /* part F: the Hollow */
+    /* part F: the Netherglow */
     B_CINDER, B_GLOAM, B_GLOW_MOSS, B_GLOWCAP_STALK, B_GLOWCAP, B_GLOWWATER, B_BONE,
     B_RIFT_STONE, B_UMBRITE_ORE, B_RUIN_BRICKS,
     /* villages. A door is two blocks, one on the other */
@@ -81,6 +81,8 @@ enum {
     B_DRIPSTONE, B_MOSS, B_GEODE, B_TUFF, B_CAGE, B_MURK, B_MURK_HORN,
     /* 2.6 (water that runs and falls: S_FLOW, shapes.h) */
     B_SLIME,
+    /* 2.7: the World's End. B_VOID is what the bottom of its window shows: the colour of its sky */
+    B_STONE_BRICKS, B_PALE_STONE, B_VIOLET, B_VOID,
     B_COUNT,
     B_FAR = 128                /* the far land is made of none from here on (far.h) */
 };
@@ -120,6 +122,10 @@ extern uintptr_t world_lay_from;
 extern int world_lay[WORLD_MAPS];
 /* the place in room (CACHE_WAY - 1 bytes to spare) that is `lay` past world_lay_from's */
 void *cache_place(void *room, uintptr_t from, int lay);
+/* (the ember world: 2.0; the Deeps: 2.5; the World's End: 2.7) */
+enum { REALM_SURFACE, REALM_HOLLOW, REALM_EMBER, REALM_DEEPS, REALM_END, REALMS };
+/* does it lie under an open sky? The others are caverns all through. */
+static inline int realm_open(int realm) { return realm == REALM_SURFACE || realm == REALM_END; }
 typedef struct {
     uint8_t *blocks;   /* WORLD_VOLUME bytes */
     uint8_t *tops[TOP_LEVELS]; /* height maps, TOP_SIZE(i) bytes, kept up to date by world_set */
@@ -150,12 +156,11 @@ typedef struct {
     int hand_built;        /* a test world: world_stream leaves it as it is */
     int half;              /* a chunk is half made (worldgen.c, world_stream): finish it next */
     int realm;             /* which world the window holds: REALM_* */
-    struct { ChunkEdits *e; int n, cap; } kept[4];  /* the other realms' changes while this one is in use */
+    struct { ChunkEdits *e; int n, cap; } kept[REALMS];  /* the other realms' changes while this one is in use */
     ShapeSlot shapes[SLOTS][SLOTS];
     uint32_t shapes_made;  /* counts up whenever one is put, changed or taken away */
     void *had[WORLD_MAPS]; /* the memory the maps above lie in, as malloc gave it */
 } World;
-enum { REALM_SURFACE, REALM_HOLLOW, REALM_EMBER, REALM_DEEPS, REALMS };      /* (the ember world: 2.0; the Deeps: 2.5) */
 /* The Deeps lie right under the surface, column for column: their y is the surface's + DEEP_UP,
  * so their top DEEP_BOTH layers are the surface's lowest, and always the same blocks (what you
  * change in one is changed in the other). You cross from one to the other inside those, and see
@@ -276,7 +281,7 @@ void world_refresh(World *w);
 /* After writing one chunk's blocks directly: rebuild its height map patches. */
 void world_refresh_chunk(World *w, int cx, int cz);
 
-/* Water, the Hollow's glowwater and lava: you swim in them and walk through them. */
+/* Water, the Netherglow's glowwater and lava: you swim in them and walk through them. */
 static inline int block_liquid(Block b)
 {
     return b == B_WATER || b == B_GLOWWATER || b == B_LAVA || shape_flow(b);

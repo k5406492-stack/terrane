@@ -387,7 +387,7 @@ int main(int argc, char **argv)
         Input in = {0};
         /* keys that act once per press: the bag, and moving about in it */
         if (pressed(isKeyPressed(KEY_NSPIRE_ESC), 1, &keys_held)) {
-            if (!game.bag_open && !game.map_open)
+            if (!game.bag_open && !game.map_open && !game.ending)
                 break;
             in.back = 1;
         }
@@ -433,7 +433,7 @@ int main(int argc, char **argv)
             game.show_info = !game.show_info;
         ctrl_was = ctrl, var_was = var;
         const int menu = isKeyPressed(KEY_NSPIRE_MENU);
-        if (menu && !menu_was && !game.knocked_out && !game.travelling) {
+        if (menu && !menu_was && !game.knocked_out && !game.travelling && !game.ending) {
             if (pause_menu(&scale, &saved_changes))
                 break;                    /* save and quit: as Esc does */
             menu_was = 1, keys_held = ~0;
@@ -454,7 +454,7 @@ int main(int argc, char **argv)
         uint32_t key[GAME_KEYS];
         game_picture_keys(&game, scale, key);
 #ifndef NO_STAND_STILL
-        const int plain = !game.bag_open && !game.map_open && !game.knocked_out && !game.travelling;
+        const int plain = !game.bag_open && !game.map_open && !game.knocked_out && !game.travelling && !game.ending;
 #else
         const int plain = 0;
 #endif

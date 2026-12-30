@@ -86,11 +86,13 @@ void pause_draw(uint16_t *fb, const Pause *p, const Game *g)
         add(line, &k, fmt_int(num, (int)(s % 60)));
     }
     if (g->world.realm == REALM_HOLLOW)
-        add(line, &k, "   In the Hollow");
+        add(line, &k, "   In the Netherglow");
     if (g->world.realm == REALM_DEEPS)
         add(line, &k, "   In the Deeps");
     if (g->world.realm == REALM_EMBER)
         add(line, &k, "   In the Ember");
+    if (g->world.realm == REALM_END)
+        add(line, &k, "   At the World's End");
     ui_centred(fb, line, SCREEN_W / 2, 206, UI_GREY);
 
     for (int i = 0; i < ON_PAGE[p->page]; i++) {

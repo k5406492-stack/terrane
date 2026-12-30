@@ -629,6 +629,8 @@ static void bedrock(Gen *g)
 }
 
 /* All of it, once the caves are open. */
+#include "hold_gen.h"
+
 static void under_make(Gen *g, int base)
 {
     static Build b;
@@ -641,7 +643,7 @@ static void under_make(Gen *g, int base)
     mines(&b);
     rooms(&b);
     if (base)
-        bedrock(g);
+        stronghold(g), bedrock(g);
 }
 
 /* The surface's lowest layers, made in this slot, move up to where the Deeps have them; then
@@ -666,6 +668,8 @@ static void deeps_make(Gen *g)
 int worldgen_under_place(uint32_t seed, int x, int wy, int z)
 {
     int X, Y, Z;
+    if (wy >= HOLD_Y - 1 && wy <= HOLD_Y + HOLD_HIGH && hold_at(seed, x, z) >= 0)
+        return LOOT_STRONGHOLD;
     if (wy < 0 && city_at(seed, x >> CITY_LOG, z >> CITY_LOG, &X, &Z) && abs(x - X) <= CITY_R && abs(z - Z) <= CITY_R && wy < CITY_Y + 16)
         return LOOT_CITY;
     if (room_at(seed, x >> ROOM_LOG, z >> ROOM_LOG, &X, &Y, &Z) && abs(x - X) < 6 && abs(z - Z) < 6 && abs(wy - Y) < 5)

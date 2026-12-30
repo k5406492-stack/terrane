@@ -2280,7 +2280,7 @@ static void build_site(Gen *g)
     }
 }
 
-/* ---- the Hollow: a dim cavern world under its own rock sky ----
+/* ---- the Netherglow: a dim cavern world under its own rock sky ----
  *
  * Every column: cinder stone up to a floor (3-16 up), open cavern, and gloam rock from a
  * ceiling (40-54 up) to the top of the window. Glowwater stands in hollows of the floor up
@@ -2459,7 +2459,7 @@ static void hollow_ruins(Gen *g)
     gset(g, x0 + 1, y, z0 + 1, B_CHEST);
 }
 
-/* The Hollow's noise, columns and streak tables for the chunk, kept between its halves */
+/* The Netherglow's noise, columns and streak tables for the chunk, kept between its halves */
 static int hn[6][CHUNK][CHUNK];
 static HCol hcol[CHUNK][CHUNK];
 static Slant hlow, hhigh;
@@ -2723,13 +2723,14 @@ static void ember_second(Gen *g)
  *
  * The first half: the chunk's slot is emptied (not readable while made), then the land,
  * its ore and the cave fields' samples (the surface), or the first half of its columns
- * (the Hollow). The second: the rest, in the same order as one go would do it,
+ * (the Netherglow). The second: the rest, in the same order as one go would do it,
  * so the chunk comes out the same. cg and the samples and tables above hold what the second
  * half needs between the two. */
 static Gen cg;               /* the chunk being made */
 
 #include "deeps_gen.h"
 #include "under_gen.h"
+#include "end_gen.h"
 
 static void chunk_first(World *w, int cx, int cz)
 {
@@ -2745,6 +2746,11 @@ static void chunk_first(World *w, int cx, int cz)
     if (w->realm == REALM_EMBER) {
         cg.seed = w->seed ^ EMBER_SALT;
         ember_first(&cg);
+        return;
+    }
+    if (w->realm == REALM_END) {
+        cg.seed = w->seed ^ END_SALT;
+        end_make(&cg);
         return;
     }
     /* the land's noise for the whole chunk at once (the same as column() gives) */
@@ -2800,7 +2806,7 @@ static void chunk_second(World *w)
         hollow_second(&cg);
     } else if (w->realm == REALM_EMBER) {
         ember_second(&cg);
-    } else {
+    } else if (w->realm != REALM_END) {
         land_second(&cg);
         if (w->realm == REALM_DEEPS)
             deeps_make(&cg);
@@ -2975,6 +2981,8 @@ int worldgen_loot(uint32_t seed, int realm, int x, int y, int z)
         return LOOT_HOLLOW;
     if (realm == REALM_EMBER)
         return LOOT_EMBER;
+    if (realm == REALM_END)
+        return LOOT_END;
     if (realm == REALM_DEEPS)
         return worldgen_under_place(seed, x, y - DEEP_UP, z);
     const Village *v = village_at(seed, x, z);

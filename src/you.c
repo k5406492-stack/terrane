@@ -34,6 +34,10 @@ void you_reset(You *y, const Player *p)
 void you_update(You *y, const Player *p, int dt_ms)
 {
     const int ms = dt_ms > 250 ? 250 : dt_ms;
+    if (p->gliding) {
+        y->yaw = p->yaw, y->air = y->swim = y->paddle = 0;
+        return;
+    }
     if (y->sits) {
         y->yaw = y->seat_yaw, y->air = y->swim = y->paddle = 0;
         return;
@@ -86,6 +90,7 @@ typedef struct {
 typedef struct {
     RBox *out;
     int n, max, hurt;
+    int wings;               /* on its back instead of the pack: 1 folded, 2 spread */
     fix wet;                 /* what is below this is seen through water */
     Rgb water;
 } Boxes;
@@ -291,7 +296,16 @@ static void body(Boxes *o, const Joint *j, const fix e[3])
 {
     const int behind = e[2] < -8 * Q;
     for (int n = 0; n < 2; n++) {
-        if (n == behind)                 /* the pack on its back, its flap over it */
+        if (n == behind && o->wings) {   /* wings, folded or spread */
+            static const Rgb WING = {150, 142, 164}, EDGE = {104, 96, 122};
+            for (int side = -1; side <= 1; side += 2)
+                if (o->wings == 2) {
+                    add(o, j, side * 36, 30, -11, 28, 9, 1, WING, SK_CLOTH, 0), add(o, j, side * 38, 40, -12, 30, 2, 2, EDGE, SK_FUR, 0);
+                    add(o, j, side * 24, 14, -11, 16, 8, 1, WING, SK_CLOTH, 0);
+                } else {
+                    add(o, j, side * 9, 18, -11, 8, 26, 1, WING, SK_CLOTH, 0), add(o, j, side * 9, 44, -12, 9, 3, 2, EDGE, SK_FUR, 0);
+                }
+        } else if (n == behind)          /* the pack on its back, its flap over it */
             for (int k = 0; k < 2; k++) {
                 if (k == (e[1] > 34 * Q))
                     add(o, j, 0, 39, -14, 13, 5, 7, FLAP, SK_FUR, 0);
@@ -323,9 +337,19 @@ static void head(Boxes *o, const Joint *j, const fix f[3])
 }
 
 int you_boxes(const You *y, const Player *p, const Hand *h, int hurt, const World *w,
-              const Camera *cam, RBox *out, int max)
+              const Camera *from, RBox *out, int max)
 {
-    Boxes o = {.out = out, .max = max, .hurt = hurt, .wet = INT32_MIN};
+    Boxes o = {.out = out, .max = max, .hurt = hurt, .wet = INT32_MIN, .wings = p->winged ? 1 + (p->gliding != 0) : 0};
+    /* gliding it lies on the air: built upright, for an eye turned back round its hips, and laid down after */
+    const int lean = p->gliding ? DEG(72) - p->pitch / 2 : 0;
+    const fix ls = fsin(lean), lc = fcos(lean), hs = fsin(y->yaw), hc = fcos(y->yaw), hip_y = p->y + HIP * Q;
+    Camera turned = *from;
+    const Camera *const cam = &turned;
+    if (lean) {
+        const fix dx = from->x - p->x, dz = from->z - p->z, up = from->y - hip_y, on = fmul(dx, hs) + fmul(dz, hc), ac = fmul(dx, hc) - fmul(dz, hs);
+        const fix on2 = fmul(on, lc) - fmul(up, ls), up2 = fmul(up, lc) + fmul(on, ls);
+        turned.x = p->x + fmul(ac, hc) + fmul(on2, hs), turned.z = p->z - fmul(ac, hs) + fmul(on2, hc), turned.y = hip_y + up2;
+    }
     if (p->in_water) {                   /* seen from over the water: what is in it, bluer */
         int top = FLOOR(p->y);
         const int x = FLOOR(p->x), z = FLOOR(p->z);
@@ -357,6 +381,8 @@ int you_boxes(const You *y, const Player *p, const Hand *h, int hurt, const Worl
     const fix sink = p->dip - fmul(amp, FIX_ONE - fcos(2 * p->step_phase)) / 64;
     int nod = p->pitch / 2;
     nod = nod < -DEG(30) ? -DEG(30) : nod > DEG(30) ? DEG(30) : nod;
+    if (lean)
+        nod += lean * 3 / 4;                         /* (lying on the air it still looks ahead) */
     const Joint trunk = joint(p, y->yaw, 0, 0, HIP * Q + sink);
     const Joint neck = joint(p, p->yaw, nod, 0, NECK * Q + sink);
     const Joint legs[2] = {joint(p, y->yaw, l_leg, -8, HIP * Q + sink / 2),
@@ -387,5 +413,11 @@ int you_boxes(const You *y, const Player *p, const Hand *h, int hurt, const Worl
         head(&o, &neck, f);
     if (beside)
         arm(&o, &arms[right], cam, right ? item : 0);
+    for (int i = 0; i < o.n && lean; i++) {
+        RBox *const b = &out[i];
+        const fix dx = b->x - p->x, dz = b->z - p->z, up = b->y - hip_y, on = fmul(dx, hs) + fmul(dz, hc), ac = fmul(dx, hc) - fmul(dz, hs);
+        const fix on2 = fmul(on, lc) + fmul(up, ls), up2 = fmul(up, lc) - fmul(on, ls);
+        b->x = p->x + fmul(ac, hc) + fmul(on2, hs), b->z = p->z - fmul(ac, hs) + fmul(on2, hc), b->y = hip_y + up2, b->tilt = (b->tilt - lean) & ANGLE_MASK;
+    }
     return o.n;
 }

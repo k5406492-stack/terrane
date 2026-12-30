@@ -20,8 +20,9 @@ int main(int argc, char **argv)
     r = (uint32_t)atoi(argv[1]) * 7919u + 1; const double secs = atof(argv[2]);
     render_init();
     if (game_init(&g, 777u + (uint32_t)atoi(argv[1]) * 13u, rnd(3) ? MODE_SURVIVAL : MODE_CREATIVE)) return 1;
-    static const Item THINGS[] = {B_SAND, B_GRAVEL, I_WATER_BUCKET, I_BUCKET, I_LAVA_BUCKET, I_RAIL, I_POWER_RAIL, I_CART, B_SLIME, B_ICE, B_KEG, I_LIGHTER, B_STONE, I_BOAT, B_SPARK_BLOCK, B_HAY, I_LEVER, I_TORCH, I_PISTON, B_COBBLE, I_BED};
+    static const Item THINGS[] = {B_SAND, B_GRAVEL, I_WATER_BUCKET, I_BUCKET, I_LAVA_BUCKET, I_RAIL, I_POWER_RAIL, I_CART, B_SLIME, B_ICE, B_KEG, I_LIGHTER, B_STONE, I_BOAT, B_SPARK_BLOCK, B_HAY, I_LEVER, I_TORCH, I_PISTON, B_COBBLE, I_BED, I_PEARL, I_EYE, I_WINGS, I_EGG, I_FRAME, I_BOW};
     const int kinds = (int)(sizeof THINGS / sizeof *THINGS);
+    long ends = 0, endings = 0;
     long trips = 0, frames = 0, drawn = 0, loads = 0, rides = 0, most_falls = 0, most_carts = 0;
     const clock_t from = clock();
     Input in = {0};
@@ -50,6 +51,16 @@ int main(int argc, char **argv)
                 }
             }
             if (!rnd(60)) { game_travel(&g); trips++; }
+            if (!rnd(40)) { game_gate(&g); trips++; ends += g.world.realm == REALM_END; }
+            if (!rnd(9)) g.worn[1] = (Slot){.item = I_WINGS, .count = 1};
+            if (g.world.realm == REALM_END) {        /* the dragon: it is hurt, sits, loses crystals, comes again */
+                if (!rnd(6)) dragon_blast(&g, g.dragon.x, g.dragon.y, g.dragon.z);
+                if (!rnd(12) && g.dragon.hp > 0) g.dragon.hp = 1 + rnd(20);
+                if (!rnd(8)) { int px, py, pz; worldgen_end_pillar(g.world.seed, rnd(8), &px, &py, &pz); dragon_blast(&g, FIX(px), FIX(py), FIX(pz)); }
+                if (!rnd(8)) g.arrows.a[0] = (Arrow){.x = g.dragon.x, .y = g.dragon.y - FIX(4), .z = g.dragon.z, .vy = FIX(20), .ms = 3000, .points = 6};
+                if (g.dragon.beaten && !rnd(5)) dragon_reset(&g.dragon), dragon_arrive(&g);
+            }
+            endings += g.ending > 0;
             if (!rnd(25)) player_place(&g.player, &g.world, g.player.x, g.player.y + FIX(10), g.player.z);
         } else in.hotbar_slot = 0, in.view = 0;
         in.ok = in.place_held && frames % 10 == 0;
@@ -71,5 +82,6 @@ int main(int argc, char **argv)
         frames++;
     }
     printf("seed %s: %ld trips, %ld frames, %ld drawn, %ld loads, %ld riding, most %ld falling, %ld carts\n", argv[1], trips, frames, drawn, loads, rides, most_falls, most_carts);
+    printf("   %ld times at the World's End, %ld endings\n", ends, endings);
     return 0;
 }

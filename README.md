@@ -7,6 +7,9 @@ A first-person 3D block-building game for the TI-Nspire CX II calculator, writte
 
 | | |
 |---|---|
+| ![The dragon over the World's End](docs/dragon.png) | ![The dragon on its fountain, breathing](docs/dragon_breath.png) |
+| ![The gate in a stronghold, open](docs/end_gate.png) | ![A violet tower on an outer island](docs/end_tower.png) |
+| ![Books in a stronghold](docs/stronghold.png) | ![Gliding over the sea on wings](docs/wings.png) |
 | ![Minecarts on a track, one with a pig in it](docs/carts.png) | ![Water running down a hill](docs/stream.png) |
 | ![Sand and gravel coming down](docs/falling_sand.png) | ![A waterfall](docs/waterfall.png) |
 | ![A lush cave, with glow berries](docs/lush_cave.png) | ![An old mine](docs/mine.png) |
@@ -23,7 +26,7 @@ A first-person 3D block-building game for the TI-Nspire CX II calculator, writte
 | ![A portal in the Ember, and a tusker](docs/portal.png) | ![An Ember fortress, a drifter and a cinder wisp](docs/fortress.png) |
 | ![The bag, with what you wear and the recipes](docs/bag.png) | ![Crafting at a workbench](docs/crafting.png) |
 | ![Trading with a smith](docs/trading.png) | ![Everything there is, in creative](docs/creative.png) |
-| ![A bone knight in the Hollow](docs/hollow.png) | |
+| ![A bone knight in the Netherglow](docs/hollow.png) | |
 
 ![All the animals and monsters](docs/creatures.png)
 
@@ -56,6 +59,9 @@ picture; shown at twice the calculator's 320 x 240.)
   their source is taken away, and running water carries you, animals, drops and boats along.
 - Minecarts for you or an animal: rails join into bends and slopes by themselves, and powered rails speed a
   cart up with a spark and stop it without one.
+- A last world: throw a Seeker's Eye and follow it to a stronghold deep under the land, fill the gate's frames, and
+  step out onto pale islands in a dark sky, where a dragon flies, healed by crystals on tall pillars. Beating it brings
+  an ending, and wings to glide home with.
 - Slippery ice, slime blocks that throw you back up, hay that softens a fall, and blasts that throw things about.
 - Boats to row over the sea, and a map that fills in as you walk: it shows the villages you have found, your bed
   and where you started. A compass points back there.
@@ -64,7 +70,7 @@ picture; shown at twice the calculator's 320 x 240.)
 - A deep underground: 48 more layers down to bedrock, with slate ores, lava and lakes. In worlds made with 2.5
   or later also ravines, lush caves with glow berries, dripstone caves, crystal hollows, old mines and rooms with
   monster cages, and a buried city in the dark, where horns listen: sneak, or the third cry wakes something.
-- A second world below, the Hollow: stand in a ring of eight rift stones for two seconds.
+- A second world below, the Netherglow: stand in a ring of eight rift stones for two seconds.
 - A third one, the Ember: build a frame of obsidian (4 wide, 5 high), light it with a lighter and
   stand in it. Lava, fortresses, and folk who barter for gold.
 - Texture packs: `tools/make_textures.py` turns a pack you have (or your own PNGs) into
@@ -101,6 +107,8 @@ unplug the cable and turn the calculator off and on.
 | 8 4 6 2, in a boat | row and steer; Shift gets out |
 | Enter, with a minecart | put it on rails, and again to get in (with an animal in it: let that out) |
 | 8 4 6 2, in a minecart | 8 and 2 give it a push the way you look, 4 and 6 turn your head; Shift gets out |
+| Enter, with a Seeker's Eye or a pearl | throw it: the eye flies towards a stronghold, the pearl takes you where it lands |
+| 5 in a fall, with wings on | glide: look down to go faster, up to climb |
 | Enter, at glow berries | pick them; with berries in hand, at the underside of a block: plant them |
 | Enter, held | eat; draw the bow (let go to shoot) |
 | Shift + Enter | place a block against a chest |

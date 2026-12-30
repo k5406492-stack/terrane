@@ -126,7 +126,7 @@ static void fly(Game *g, int dt)
             while (top + 1 < WORLD_H && block_liquid(world_get(w, x, top + 1, z)))
                 top++;
             f->x = nx, f->y = FIX(top + 1), f->z = nz;
-            f->state = in == B_WATER ? FISH_WAITS : FISH_LIES;      /* (nothing lives in the Hollow's glow) */
+            f->state = in == B_WATER ? FISH_WAITS : FISH_LIES;      /* (nothing lives in the Netherglow's glow) */
             f->ms = wait_ms(g, x, top, z), f->from = (int)(game_rnd(g) & ANGLE_MASK);
             chips_splash(&g->chips, f->x, f->y, f->z, 4);
             return;

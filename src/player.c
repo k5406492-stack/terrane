@@ -28,6 +28,7 @@
 #define GRAVITY     FIX(28)            /* blocks per second per second */
 #define JUMP_SPEED  FIX_FRAC(837, 100) /* reaches 1.25 blocks */
 #define FALL_MAX    FIX(60)
+#define GLIDE_MOST  FIX(21)            /* across the land: what it is made fast enough for */
 #define MAX_STEP    FIX_FRAC(1, 4)     /* move at most a quarter block before checking */
 
 int player_bob = 1;
@@ -132,7 +133,7 @@ void player_place(Player *p, const World *w, fix x, fix y, fix z)
     p->running = p->tap_ms = p->fwd_was = p->off_ms = 0;
     p->turn_v[0] = p->turn_v[1] = p->turn_rem[0] = p->turn_rem[1] = 0;
     p->step_phase = 0, p->step_amp = p->dip = p->dip_v = 0;
-    p->flying = p->up_ms = p->up_was = p->on_ladder = p->slowed = p->sneaking = p->jumped = 0, p->duck = 0;
+    p->flying = p->up_ms = p->up_was = p->on_ladder = p->slowed = p->sneaking = p->jumped = p->gliding = 0, p->duck = 0;
     while (box_hits(w, p->x, p->y, p->z) && p->y < FIX(WORLD_H))
         p->y += FIX_ONE;
     p->fall_top = p->y;
@@ -271,6 +272,28 @@ static Block under_feet(const Player *p, const World *w)
     return B_AIR;
 }
 
+/* On the wings, for ms: they fall slowly, faster the steeper you look down, and what speed that
+ * gives carries you, or up again when you look up. (The genre's own rule, 50 ms at a time there.) */
+static void glide(Player *p, int ms)
+{
+    const fix k = FIX_FRAC(ms, 50), sn = fsin(p->pitch), cs = fcos(p->pitch), c2 = fmul(cs, cs), hx = fsin(p->yaw), hz = fcos(p->yaw);
+    fix flat = fsqrt(fmul(p->vx, p->vx) + fmul(p->vz, p->vz));
+    p->vy += fmul(k, fmul(FIX_FRAC(16, 10), c2 * 3 / 4 - FIX_ONE));
+    if (p->vy < 0) {                                    /* the air under them: falling turns into going on */
+        const fix lift = fmul(k, fmul(-p->vy / 10, c2));
+        p->vy += lift, p->vx += fmul(hx, lift), p->vz += fmul(hz, lift);
+    }
+    if (sn > 0) {                                       /* looking up: speed turns into height */
+        const fix up = fmul(k, fmul(flat, sn) / 25);
+        p->vx -= fmul(hx, up), p->vz -= fmul(hz, up), p->vy += up * 16 / 5;
+    }
+    p->vx += fmul(k, fmul(hx, flat) - p->vx) / 10, p->vz += fmul(k, fmul(hz, flat) - p->vz) / 10;
+    p->vx -= fmul(k, p->vx) / 100, p->vz -= fmul(k, p->vz) / 100, p->vy -= fmul(k, p->vy) / 50;
+    flat = fsqrt(fmul(p->vx, p->vx) + fmul(p->vz, p->vz));
+    if (flat > GLIDE_MOST)
+        p->vx = fmul(p->vx, fdiv(GLIDE_MOST, flat)), p->vz = fmul(p->vz, fdiv(GLIDE_MOST, flat));
+}
+
 static void step(Player *p, const World *w, const Input *in, int ms)
 {
     fix dt = FIX_FRAC(ms, 1000);
@@ -303,10 +326,18 @@ static void step(Player *p, const World *w, const Input *in, int ms)
     fix along_x = 0, along_z = 0;           /* running water takes you along */
     if (foot && !p->flying)
         water_drift(w, p->x, p->y + FIX_FRAC(1, 16), p->z, &along_x, &along_z);
-    p->vx = toward(p->vx, fmul(wx, speed) + along_x, acc);
-    p->vz = toward(p->vz, fmul(wz, speed) + along_z, acc);
+    /* wings open with the jump key in a fall, and close on the ground */
+    if (in->jump && !p->jump_was && p->winged && !p->on_ground && p->off_ms >= EDGE_MS && p->vy < 0 && !p->flying && !p->in_water && !p->on_ladder && !web)
+        p->gliding = 1;
+    p->jump_was = in->jump;
+    if (!p->winged || p->on_ground || p->flying || p->in_water || p->in_lava || p->on_ladder || web)
+        p->gliding = 0;
+    if (!p->gliding)
+        p->vx = toward(p->vx, fmul(wx, speed) + along_x, acc), p->vz = toward(p->vz, fmul(wz, speed) + along_z, acc);
 
-    if (p->flying) {
+    if (p->gliding) {
+        glide(p, ms);
+    } else if (p->flying) {
         p->vy = toward(p->vy, in->jump ? FIX_FRAC(75, 10) : in->sneak ? -FIX_FRAC(75, 10) : 0, 60 * dt);
     } else if (p->in_water) {
         p->vy -= fmul(FIX(6), dt);
@@ -358,7 +389,7 @@ static void step(Player *p, const World *w, const Input *in, int ms)
     /* falls: from the highest point since last on the ground or in water */
     if (p->flying && p->on_ground)
         p->flying = 0;                  /* landed */
-    if (p->in_water || p->flying || p->on_ladder || web || p->y > p->fall_top || was_on_ground)
+    if (p->in_water || p->flying || p->on_ladder || web || (p->gliding && p->vy > -FIX(10)) || p->y > p->fall_top || was_on_ground)
         p->fall_top = p->y;
     if (p->on_ground && !was_on_ground) {
         const fix fell = water_at(w, p->x, p->y + FIX_ONE / 16, p->z) ? 0 : p->fall_top - p->y;

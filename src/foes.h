@@ -16,7 +16,7 @@
  *     cave spider     half the size, and quicker
  *   in deep water:
  *     sea zombie      after you only while you swim
- *   in the Hollow (and very deep down):
+ *   in the Netherglow (and very deep down):
  *     bone knight     a dark skeleton with a sword
  *     magma slime     a slime with fire in it
  *     stonegrim       slow, tall, plated with umbrite; one blow sends you flying (the murk's horns wake
@@ -49,7 +49,9 @@
 
 enum { F_ZOMBIE, F_SKELETON, F_SPIDER, F_SLIME, F_WITCH, F_MUMMY, F_FROST, F_GLOOMWING, F_WRAITH, F_PUFFCAP,
        F_CAVE_SPIDER, F_SEA_ZOMBIE, F_KNIGHT, F_MAGMA, F_STONEGRIM,
-       F_CINDER, F_DRIFTER, F_TUSKER, F_RAIDER, F_KINDS };
+       F_CINDER, F_DRIFTER, F_TUSKER, F_RAIDER,
+       F_DRAGON, F_CRYSTAL,      /* never among these: dragon.c's, here for their names and looks */
+       F_KINDS };
 
 /* what one is about: wandering, after you, drawing back for a blow (WIND), in it, getting
  * its breath back */

@@ -233,7 +233,7 @@ static int view(uint32_t seed, const char *out, int argc, char **argv)
         return 1;
     shot_time(&g);
     int scale = 1;
-    if (getenv("SHOT_HOLLOW"))          /* through the rift first: x y z are the Hollow's */
+    if (getenv("SHOT_HOLLOW"))          /* through the rift first: x y z are the Netherglow's */
         game_travel(&g);
     if (argc >= 6) {
         g.player.x = (fix)(atof(argv[0]) * FIX_ONE);

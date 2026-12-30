@@ -552,6 +552,74 @@ SPRITES = {
 }
 
 
+def frame_top():
+    """The gate's frame from above: pale stone, a green rim, and the hollow an eye goes into."""
+    import make_art
+    stone = make_art.TEX["pale_stone"]
+    px = blank()
+    rim = [(38, 92, 80), (62, 132, 110), (96, 170, 138)]
+    rng = random.Random(71)
+    for y in range(16):
+        for x in range(16):
+            d = min(x, y, 15 - x, 15 - y)
+            px[y][x] = stone[y][x] if d in (0, 3) else rim[rng.choice((0, 1, 1, 2)) if d == 1 else rng.choice((0, 0, 1))] if d < 3 else \
+                (22, 38, 36) if d > 4 else (44, 66, 58)
+    for x, y in ((1, 1), (14, 1), (1, 14), (14, 14)):
+        px[y][x] = stone[y][x]
+    return px
+
+
+def frame_side():
+    import make_art
+    stone = make_art.TEX["pale_stone"]
+    px = [[stone[y][x] for x in range(16)] for y in range(16)]
+    for x in range(16):                      # (its top 13 rows from the bottom show)
+        px[3][x] = [(62, 132, 110), (96, 170, 138), (38, 92, 80)][(x * 7 // 3) % 3]
+        px[4][x] = [(38, 92, 80), (62, 132, 110)][(x // 2) % 2]
+        if x % 5 in (1, 2):
+            px[5][x] = (38, 92, 80)
+        if x % 5 == 1:
+            px[6][x] = (54, 112, 92)
+    return px
+
+
+def frame_eye():
+    px = blank()
+    for y in range(16):
+        for x in range(16):
+            d = abs(x - 7.5) + abs(y - 7.5)
+            px[y][x] = (18, 44, 34) if abs(x - 7.5) < 1 and abs(y - 7.5) < 3 else (206, 232, 120) if d < 3.5 else (92, 178, 106) if d < 5.5 else (34, 100, 78)
+    return px
+
+
+def gate():
+    """The open gate: night, with far lights in it."""
+    px = blank()
+    rng = random.Random(9)
+    for y in range(16):
+        for x in range(16):
+            px[y][x] = (6 + rng.randrange(6), 12 + rng.randrange(10), 24 + rng.randrange(14))
+    for _ in range(22):
+        px[rng.randrange(16)][rng.randrange(16)] = rng.choice([(72, 150, 148), (120, 96, 190), (50, 110, 150), (186, 226, 214), (60, 70, 140)])
+    return px
+
+
+def egg():
+    px = blank()
+    rng = random.Random(27)
+    for y in range(16):
+        for x in range(16):
+            px[y][x] = rng.choice([(14, 8, 20), (20, 12, 28), (10, 6, 14), (26, 14, 36)])
+    for _ in range(16):
+        x, y = rng.randrange(16), rng.randrange(16)
+        px[y][x] = (92, 32, 126)
+        px[y][(x + 1) % 16] = (52, 22, 74)
+    return px
+
+
+SPRITES.update({"FRAME_TOP": frame_top(), "FRAME_SIDE": frame_side(), "FRAME_EYE": frame_eye(), "GATE": gate(), "EGG": egg()})
+
+
 def rgb565(c):
     return (c[0] >> 3) << 11 | (c[1] >> 2) << 5 | (c[2] >> 3)
 

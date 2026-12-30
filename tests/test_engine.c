@@ -669,7 +669,7 @@ static void test_water(void)
     water_reset(&wg.water), water_wake(&wg.water, w);
     CHECK(wg.water.n > 0 && water_rests(&wg, 100) > 0 && AT(7, 0, 0) == S_FLOW && AT(0, 0, -7) == S_FLOW, "stopped and woken, it runs on to its end (%d)", AT(7, 0, 0));
 
-    /* the Hollow's glowwater runs as glowwater */
+    /* the Netherglow's glowwater runs as glowwater */
     TRAY();
     PUT(0, 0, 0, B_GLOWWATER);
     water_rests(&wg, 100);
@@ -680,7 +680,7 @@ static void test_water(void)
     game_free(&wg);
 }
 
-/* Part F: the Hollow, the rift between it and the surface, and saving both. */
+/* Part F: the Netherglow, the rift between it and the surface, and saving both. */
 static void make_ring(Game *g)
 {
     const int x = FLOOR(g->player.x), y = FLOOR(g->player.y), z = FLOOR(g->player.z);
@@ -1124,7 +1124,7 @@ static void test_motion(void)
 static void test_hollow(void)
 {
     static Game hg, lg;
-    CHECK(game_init(&hg, 31337, MODE_SURVIVAL) == 0, "a world with a way to the Hollow");
+    CHECK(game_init(&hg, 31337, MODE_SURVIVAL) == 0, "a world with a way to the Netherglow");
     World *w = &hg.world;
     hg.clock_off = 1;
     still_frames(&hg, 500);                       /* settle on the ground */
@@ -1146,12 +1146,12 @@ static void test_hollow(void)
     }
     still_frames(&hg, 50);
     CHECK(w->realm == REALM_HOLLOW && !hg.travelling && hg.has_ring && hg.ring_x == sx &&
-          hg.ring_z == sz && hg.ring_y == sy, "in the Hollow, the way back remembered");
+          hg.ring_z == sz && hg.ring_y == sy, "in the Netherglow, the way back remembered");
     CHECK(game_in_ring(&hg), "arrived standing in a ring");
     still_frames(&hg, 3000);
     CHECK(w->realm == REALM_HOLLOW && hg.rift_ms == 0, "it doesn't send you straight back");
 
-    /* what the Hollow is made of, over the whole window (made in full first: a trip makes
+    /* what the Netherglow is made of, over the whole window (made in full first: a trip makes
      * only the nearest chunks, the rest come one a frame) */
     world_stream(w, FLOOR(hg.player.x), FLOOR(hg.player.z), SLOTS * SLOTS);
     long found[S_END] = {0};
@@ -1167,18 +1167,18 @@ static void test_hollow(void)
     static const uint8_t own[] = {B_CINDER, B_GLOAM, B_GLOW_MOSS, B_GLOWCAP_STALK, B_GLOWCAP,
                                   B_GLOWWATER, B_BONE, B_RIFT_STONE, B_UMBRITE_ORE, B_RUIN_BRICKS};
     for (unsigned i = 0; i < sizeof own; i++)
-        CHECK(found[own[i]] > 0, "the Hollow has %s (%ld)", BLOCK_NAMES[own[i]], found[own[i]]);
+        CHECK(found[own[i]] > 0, "the Netherglow has %s (%ld)", BLOCK_NAMES[own[i]], found[own[i]]);
     CHECK(found[B_GRASS] == 0 && found[B_WATER] == 0 && found[B_LOG] == 0 && found[B_SAND] == 0,
           "and nothing of the surface's");
     CHECK(sky == 0 && wet_floor == 0, "rock above and below everywhere (%d open tops)", sky);
     CHECK(world_underground(w, FLOOR(hg.player.x), 30, FLOOR(hg.player.z)), "all underground");
-    printf("  Hollow window: air %ld, glowcaps %ld, bone %ld, umbrite %ld, glowwater %ld\n",
+    printf("  Netherglow window: air %ld, glowcaps %ld, bone %ld, umbrite %ld, glowwater %ld\n",
            found[B_AIR], found[B_GLOWCAP], found[B_BONE], found[B_UMBRITE_ORE], found[B_GLOWWATER]);
-    /* the same seed makes the same Hollow, chunk for chunk */
+    /* the same seed makes the same Netherglow, chunk for chunk */
     const uint32_t made = world_checksum(w);
     worldgen_at(w, w->seed, FLOOR(hg.player.x), FLOOR(hg.player.z));
     world_stream(w, FLOOR(hg.player.x), FLOOR(hg.player.z), SLOTS * SLOTS);
-    CHECK(world_checksum(w) == made, "made again, the Hollow is the same");
+    CHECK(world_checksum(w) == made, "made again, the Netherglow is the same");
 
     /* it is drawn dim and violet, with glowing blocks bright */
     Camera c = game_camera(&hg);
@@ -1186,7 +1186,7 @@ static void test_hollow(void)
     long sum = 0;
     for (int i = 0; i < SCREEN_W * SCREEN_H; i++)
         sum += (fb[i] & 31) - (fb[i] >> 11);
-    CHECK(sum > 0, "the Hollow looks more violet than red (%ld)", sum);
+    CHECK(sum > 0, "the Netherglow looks more violet than red (%ld)", sum);
 
     /* umbrite: needs an iron pick, makes the quickest pick */
     CHECK(block_needs(B_UMBRITE_ORE) == 3 && item_drop(B_UMBRITE_ORE, 0, 0, 0) == I_UMBRITE &&
@@ -1197,7 +1197,7 @@ static void test_hollow(void)
         rift_recipe |= RECIPES[i].item == B_RIFT_STONE, pick_recipe |= RECIPES[i].item == I_UMBRITE_PICK;
     CHECK(rift_recipe && pick_recipe, "recipes for rift stone and the umbrite pick");
 
-    /* a change in the Hollow, then saved and loaded there: both realms come back */
+    /* a change in the Netherglow, then saved and loaded there: both realms come back */
     const int hx = FLOOR(hg.player.x) + 3, hz = FLOOR(hg.player.z);
     const int hy = FLOOR(hg.player.y) + 1;
     world_edit(w, hx, hy, hz, B_GLOWCAP);
@@ -1207,7 +1207,7 @@ static void test_hollow(void)
     SaveInfo info;
     CHECK(len == size && save_check(buf, len, &info) == 0 && info.realm == REALM_HOLLOW &&
           info.has_ring && info.ring_x == sx && info.ring_y == sy && info.ring_z == sz,
-          "a save made in the Hollow says so");
+          "a save made in the Netherglow says so");
     CHECK(game_load(&lg, buf, len) == 0 && lg.world.realm == REALM_HOLLOW &&
           world_get(&lg.world, hx, hy, hz) == B_GLOWCAP && lg.has_ring && lg.ring_y == sy,
           "and loads there, with its changes");
@@ -1717,7 +1717,7 @@ static void test_worldgen(World *w)
           "buildings: bricks %ld cobble %ld planks %ld", bricks, cobble, planks);
     printf("  6 windows: bricks %ld cobble %ld planks %ld sandstone above ground %ld\n",
            bricks, cobble, planks, sandstone_up);
-    for (int b = 1; b < B_CINDER; b++)  /* (the Hollow's blocks are its own: test_hollow) */
+    for (int b = 1; b < B_CINDER; b++)  /* (the Netherglow's blocks are its own: test_hollow) */
         CHECK(found[b] > 0, "the world has %s in it", BLOCK_NAMES[b]);
     worldgen(w, 1235);
 }
@@ -2052,7 +2052,8 @@ static void test_survival(Game *g)
     static const Item ELSE[] = {I_BEEF, I_PORK, I_MUTTON, I_CHICKEN, I_LEATHER, I_FEATHER, I_STRING, I_SEEDS,
                                    I_BERRIES, I_CROWN, I_HORN, I_POWDER, I_SLIMEBALL, I_BONES, I_EMBER_ROD,
                                    I_WATER_BUCKET, I_LAVA_BUCKET, I_MILK_BUCKET, I_FISH, I_TREASURE_MAP,
-                                   I_WEB, I_LICHEN, I_ROOTS /* with shears */};
+                                   I_WEB, I_LICHEN, I_ROOTS /* with shears */,
+                                   I_PEARL, I_FRAME /* creative */, I_WINGS, I_EGG};
     for (int i = 0; i < (int)(sizeof ELSE / sizeof *ELSE); i++)
         had[ELSE[i]] = 1;
     for (int again = 0; again < 2; again++)
@@ -2431,7 +2432,7 @@ static void test_survival(Game *g)
     g->bag_cur = nb - 1;
     press(g, k);
     CHECK(!g->bag_open && g->inv[2].item == list[nb - 1] && g->inv[2].count == 1 &&
-          things > 70 && nb > things + 60 && list[nb - 1] == I_END - 1,
+          things > 70 && nb > things + 60 && list[nb - 1] == ITEM_OF(B_VIOLET),
           "creative: picked %s from %d blocks and things (%d things)", item_name(g->inv[2].item), nb, things);
     /* its tabs: each thing under one of them, and once round is back at all of it */
     press(g, tab);
@@ -2618,7 +2619,7 @@ static void test_blocks(void)
         for (int f = 0; f < 3; f++)
             CHECK(BLOCK_TEX[b][f] < TEX_COUNT, "%s face %d has a texture", n, f);
         CHECK(b == B_GRASS || BLOCK_TEX[b][1] != 0, "%s isn't drawn as grass", n);
-        CHECK((BLOCK_HARDNESS[b] > 0) == (!block_liquid((Block)b) && b != B_BEDROCK), "%s has a hardness", n);
+        CHECK((BLOCK_HARDNESS[b] > 0) == (!block_liquid((Block)b) && b != B_BEDROCK && b != B_VOID), "%s has a hardness", n);
         for (int c = 1; c < b; c++)
             CHECK((block_liquid((Block)b) && liquid_kind((Block)b) == liquid_kind((Block)c)) || memcmp(BLOCK_TEX[b], BLOCK_TEX[c], 3) != 0, "%s looks like %s", n,
                   BLOCK_NAMES[c]);
@@ -2759,7 +2760,7 @@ static void test_save(void)
           info.x == a.player.x && info.y == a.player.y && info.z == a.player.z &&
           info.yaw == a.player.yaw && info.pitch == a.player.pitch && info.slot == 5 &&
           info.inv[3].item == B_CHEST && info.inv[3].count == 17 && info.mode == MODE_SURVIVAL &&
-          info.health == 13 && info.version == 10 && info.spawn_z == FIX(44) + 77 &&
+          info.health == 13 && info.version == 11 && info.spawn_z == FIX(44) + 77 &&
           info.day_ms == 412345, "save reads back: seed %u, %ld changes in %ld chunks",
           (unsigned)info.seed, info.changes, info.chunks);
     printf("  save: %ld bytes for %ld changed blocks in %ld chunks\n", len, info.changes,
@@ -3572,7 +3573,7 @@ static void foes_one_by_one(int from, int to)
 
 static void test_foes_a(void) { foes_one_by_one(0, F_KINDS / 2); }
 static void test_foes_b(void) { foes_one_by_one(F_KINDS / 2, F_CINDER); }
-static void test_foes_c(void) { foes_one_by_one(F_CINDER, F_KINDS); }
+static void test_foes_c(void) { foes_one_by_one(F_CINDER, F_DRAGON); }
 
 static void test_foes(void)
 {
@@ -3801,7 +3802,7 @@ static void test_foes(void)
 }
 
 /* On the real land: they come at night, out of sight and few at once, never by a lantern or in a
- * village, and the day sees them off. And in caves and the Hollow at any time. */
+ * village, and the day sees them off. And in caves and the Netherglow at any time. */
 static void test_foes_come(void)
 {
     static Game g;
@@ -3881,7 +3882,7 @@ static void test_foes_come(void)
             }
             caves++, lived_in += here > 0;
         }
-        /* the Hollow */
+        /* the Netherglow */
         if (seed < 2) {
             g.travelling = 1;
             game_update(&g, &none, 40);
@@ -4552,6 +4553,13 @@ static void save_sum(uint8_t *buf, long len)
 }
 
 /* A save turned into one of version 9, in place: its new length. (Nothing falls in it, and no carts.) */
+static long as_10(uint8_t *buf, long len)
+{
+    memcpy(buf, "STRATA WORLD 10\n", 16);
+    save_sum(buf, len);
+    return len;
+}
+
 static long as_9(uint8_t *buf, long len)
 {
     memcpy(buf, "STRATA WORLD 9\n", 16);
@@ -4748,14 +4756,14 @@ static void test_chests(void)
     CHECK(s[0].item == B_LANTERN && s[0].count == 9 && g->chests.n == 1, "nine lanterns put away");
 
     /* saved and read back; every cut or changed copy refused */
-    CHECK(chests_add(&g->chests, REALM_HOLLOW, -300, 7, 12345) == 1, "one in the Hollow");
+    CHECK(chests_add(&g->chests, REALM_HOLLOW, -300, 7, 12345) == 1, "one in the Netherglow");
     g->chests.all[1].s[23].item = I_IRON_PICK, g->chests.all[1].s[23].count = 1;
     worldgen_keep_land(-3, 5);
     long len = save_size(g);
     uint8_t *buf = malloc((size_t)len);
     CHECK(save_write(g, buf) == len, "a save's size with chests");
     SaveInfo info;
-    CHECK(save_check(buf, len, &info) == 0 && info.version == 10 && info.chests == 2 && info.areas == 1, "it checks out");
+    CHECK(save_check(buf, len, &info) == 0 && info.version == 11 && info.chests == 2 && info.areas == 1, "it checks out");
     worldgen_free_land();
     CHECK(game_load(&b, buf, len) == 0, "loaded");
     int ax = 0, az = 0;
@@ -5337,7 +5345,7 @@ static void test_kept_animals(void)
         animals_update(z, w, px + FIX(400), py, pz, 0, 50);
     CHECK(animals_kept(z) == 3 && z->a[0].x == at, "they wait for you (%d)", animals_kept(z));
     animals_leave(z, 3);
-    CHECK(animals_count(z) == 3, "and when you wake or come back from the Hollow");
+    CHECK(animals_count(z) == 3, "and when you wake or come back from the Netherglow");
     while (animals_kept(z) < KEPT_MOST) {
         const int i = animals_put(z, A_CHICKEN, px, py, pz + FIX(5), 0);
         CHECK(i >= 0 && animals_feed(z, i, I_SEEDS), "one more");
@@ -5721,12 +5729,12 @@ static void test_weather(void)
     CHECK(save_write(&g, buf) == len && game_load(&b, buf, len) == 0 && b.raining == 1 && b.weather_ms == 77777 && b.weather.level == 256,
           "loaded in the rain");
     free(buf);
-    /* none in the Hollow */
+    /* none in the Netherglow */
     b.clock_off = 0;
     game_travel(&b);
     const Input none = {0};
     game_update(&b, &none, 50);
-    CHECK(b.world.realm == REALM_HOLLOW && !b.weather.level, "no weather in the Hollow");
+    CHECK(b.world.realm == REALM_HOLLOW && !b.weather.level, "no weather in the Netherglow");
     render_set_storm(0);
     game_free(&b);
     game_free(&g);
@@ -7047,7 +7055,7 @@ static void test_exploring(void)
     g.hunt = (Hunt){.on = 1, .y = 28, .x = -300, .z = 411, .found = 2};
     const long len = save_write(&g, buf);
     SaveInfo info;
-    CHECK(len == save_size(&g) && save_check(buf, len, &info) == 0 && info.version == 10 && info.boats == 2 && info.seen == 3, "saved");
+    CHECK(len == save_size(&g) && save_check(buf, len, &info) == 0 && info.version == 11 && info.boats == 2 && info.seen == 3, "saved");
     CHECK(game_load(&b, buf, len) == 0 && boats_count(&b.boats) == 2 && b.boats.b[0].x == FIX(12) + 5 && b.boats.b[0].yaw == DEG(200) &&
           b.boats.b[1].realm == REALM_HOLLOW && b.hunt.on && b.hunt.x == -300 && b.hunt.z == 411 && b.hunt.y == 28 && b.hunt.found == 2 &&
           b.explored.n == 3 && !memcmp(b.explored.t, g.explored.t, 3 * sizeof(MapTile)), "and loaded");
@@ -7306,11 +7314,11 @@ static void test_map(void)
     CHECK(g.note_ms > 0 && strstr(g.note, "south"), "Enter tells: \"%s\"", g.note);
     hold(&g, B_DIRT, 1);
     CHECK(!map_hud_key(&g), "without one there is none");
-    /* not in the Hollow */
+    /* not in the Netherglow */
     hold(&g, I_MAP, 1);
     g.world.realm = REALM_HOLLOW;
     map_use(&g, I_MAP);
-    CHECK(!g.map_open && strstr(g.note, "surface"), "in the Hollow it says \"%s\"", g.note);
+    CHECK(!g.map_open && strstr(g.note, "surface"), "in the Netherglow it says \"%s\"", g.note);
     g.world.realm = REALM_SURFACE;
     game_free(&g);
 }
@@ -7477,10 +7485,10 @@ static void test_hunt(void)
     press_ok(&b);
     CHECK(b.hunt.on && (b.hunt.x != one.x || b.hunt.z != one.z) && b.hunt.found == 1, "the next map leads somewhere else");
     b.map_open = MAP_SHUT;
-    /* and with nowhere to bury it nothing opens; in the Hollow neither */
+    /* and with nowhere to bury it nothing opens; in the Netherglow neither */
     b.hunt.on = 0, b.world.realm = REALM_HOLLOW;
     hunt_use(&b, I_TREASURE_MAP);
-    CHECK(!b.map_open && !b.hunt.on && strstr(b.note, "surface"), "in the Hollow: \"%s\"", b.note);
+    CHECK(!b.map_open && !b.hunt.on && strstr(b.note, "surface"), "in the Netherglow: \"%s\"", b.note);
     b.world.realm = REALM_SURFACE;
     game_free(&b);
     game_free(&g);
@@ -8391,11 +8399,409 @@ static void test_carts(void)
     game_free(&h), game_free(&g);
 }
 
+/* ---- 2.7: the way to the World's End -------------------------------------------------------- */
+
+/* the window round (x, z) of that realm, and you there on (x, y, z) */
+static void stand_in(Game *g, int realm, int x, int y, int z)
+{
+    world_to_realm(&g->world, realm);
+    worldgen_at(&g->world, g->world.seed, x, z);
+    player_place(&g->player, &g->world, FIX(x) + FIX_ONE / 2, FIX(y), FIX(z) + FIX_ONE / 2);
+    g->player.pitch = 0;
+}
+
+static void test_gate(void)
+{
+    static Game g, b;
+    static uint8_t buf[1 << 20], again[1 << 20];
+    const Input none = {0};
+    const Input enter = {.place_held = 1, .ok = 1};
+    CHECK(game_init(&g, 77, MODE_SURVIVAL) == 0, "a world with strongholds");
+    World *const w = &g.world;
+    /* where they are: apart, always the same, and all of one piece */
+    int sx[8], sy[8], sz[8], n = 0;
+    while (n < 8 && worldgen_stronghold(77, n, &sx[n], &sy[n], &sz[n]))
+        n++;
+    CHECK(n == 3, "three strongholds (%d)", n);
+    for (int k = 0; k < n; k++) {
+        const int far = (int)(fsqrt(FIX((sx[k] / 8) * (sx[k] / 8) + (sz[k] / 8) * (sz[k] / 8))) >> 16) * 8;
+        CHECK(far >= 340 && far <= 600, "stronghold %d is %d blocks out", k, far);
+        const int y = sy[k] + DEEP_UP;
+        stand_in(&g, REALM_DEEPS, sx[k], y + 1, sz[k]);
+        int frames = 0, eyes = 0, lava = 0, bricks = 0, chests = 0;
+        for (int dx = -26; dx <= 26; dx++)
+            for (int dz = -26; dz <= 26; dz++)
+                for (int up = -3; up < 8; up++) {
+                    const Block at = world_get(w, sx[k] + dx, y + up, sz[k] + dz);
+                    frames += shape_frame(at), eyes += at == S_FRAME + 1, bricks += at == B_STONE_BRICKS, chests += at == B_CHEST;
+                    lava += at == B_LAVA && abs(dx) <= 1 && abs(dz) <= 1;
+                }
+        CHECK(frames == 12 && eyes < 12 && lava == 9 && bricks > 500 && chests > 0, "stronghold %d: %d frames, %d eyes, %d lava, %d bricks, %d chests", k, frames, eyes, lava,
+              bricks, chests);
+    }
+    /* the ring, filled eye by eye */
+    int rx = 0, ry = -1, rz = 0;
+    for (int dx = -3; dx <= 3; dx++)
+        for (int dz = -3; dz <= 3; dz++)
+            for (int up = -2; up < 5; up++)
+                if (ry < 0 && shape_frame(world_get(w, sx[2] + dx, sy[2] + DEEP_UP + up, sz[2] + dz)))
+                    rx = sx[2], ry = sy[2] + DEEP_UP + up, rz = sz[2];
+    int cx = 0, cz = 0;
+    CHECK(gate_ring(&g, rx + 2, ry, rz, &cx, &cz) >= 0 && cx == rx && cz == rz, "the frames are a ring round %d %d (%d %d)", rx, rz, cx, cz);
+    CHECK(gate_ring(&g, rx, ry, rz, &cx, &cz) == -1, "its middle isn't of it");
+    hold(&g, I_EYE, 16);
+    int put = 0;
+    for (int dx = -2; dx <= 2; dx++)
+        for (int dz = -2; dz <= 2; dz++) {
+            if (world_get(w, rx + dx, ry, rz + dz) != S_FRAME)
+                continue;
+            CHECK(world_get(w, rx, ry, rz) != S_GATE, "shut while a frame is empty");
+            /* look down on it from over it */
+            player_place(&g.player, w, FIX(rx + dx) + FIX_ONE / 2, FIX(ry + 1), FIX(rz + dz) + FIX_ONE / 2);
+            g.player.pitch = -PITCH_MAX;
+            calm(&g, none, 6);
+            const int had = g.inv[0].count;
+            calm(&g, enter, 1), calm(&g, none, 6);
+            put++;
+            CHECK(world_get(w, rx + dx, ry, rz + dz) == S_FRAME + 1 && g.inv[0].count == had - 1, "an eye is in frame %d %d", dx, dz);
+        }
+    int open = 0;
+    for (int dx = -1; dx <= 1; dx++)
+        for (int dz = -1; dz <= 1; dz++)
+            open += world_get(w, rx + dx, ry, rz + dz) == S_GATE;
+    CHECK(put && open == 9, "the gate is open after %d eyes (%d cells)", put, open);
+    /* through it */
+    g.player.x = FIX(rx) + FIX_ONE / 2, g.player.z = FIX(rz) + FIX_ONE / 2, g.player.y = FIX(ry + 1);
+    calm(&g, none, 20);
+    CHECK(w->realm == REALM_END && FLOOR(g.player.x) == END_X && FLOOR(g.player.z) == END_Z && FLOOR(g.player.y) == END_FLOOR && g.player.on_ground && g.health == HEALTH_MAX,
+          "at the World's End (%d) at %d %d %d, health %d", w->realm, FLOOR(g.player.x), FLOOR(g.player.y), FLOOR(g.player.z), g.health);
+    CHECK(g.player.yaw == DEG(270), "looking at the great island");
+    CHECK(!game_in_ring(&g), "no rift there");
+    /* saved there and loaded */
+    const long len = save_write(&g, buf);
+    CHECK(len == save_size(&g) && game_load(&b, buf, len) == 0 && b.world.realm == REALM_END && save_write(&b, again) == len && !memcmp(buf, again, (size_t)len),
+          "saved and loaded at the World's End");
+    CHECK(world_get(&b.world, END_X, END_FLOOR - 1, END_Z) == B_OBSIDIAN, "the platform is there");
+    game_free(&b);
+    /* over the edge */
+    for (int at = 0; at < 2; at++) {
+        g.mode = at ? MODE_SURVIVAL : MODE_CREATIVE, g.player.can_fly = !at;
+        stand_in(&g, REALM_END, END_X, END_FLOOR, END_Z);
+        for (int dx = -2; dx <= 2; dx++)
+            for (int dz = -2; dz <= 2; dz++)
+                for (int y = 1; y < END_FLOOR; y++)
+                    world_set(w, END_X + dx, y, END_Z + dz, B_AIR);
+        player_place(&g.player, w, FIX(END_X) + FIX_ONE / 2, FIX(12), FIX(END_Z) + FIX_ONE / 2);
+        drops_item(&g.drops, I_STICK, 3, FIX(END_X) + FIX_ONE / 2, FIX(5), FIX(END_Z) + FIX_ONE / 2);
+        calm(&g, none, 40);
+        CHECK(!drops_count(&g.drops), "what falls into the void is gone (%d)", drops_count(&g.drops));
+        CHECK(at ? g.knocked_out && g.hurt_by == HURT_VOID : !g.knocked_out && FLOOR(g.player.x) == END_X, "%s", at ? "the void is the end of you" : "in creative it gives you back");
+    }
+    game_wake(&g);
+    CHECK(w->realm == REALM_SURFACE && g.health == HEALTH_MAX && !g.knocked_out, "you wake at home (%d)", w->realm);
+    /* home through a gate there, health and all kept */
+    game_gate(&g);
+    CHECK(w->realm == REALM_END, "and back");
+    g.health = 7;
+    world_edit(w, END_X, END_FLOOR, END_Z, S_GATE);
+    calm(&g, none, 3);
+    CHECK(w->realm == REALM_SURFACE && g.health >= 7 && g.health < 10 && size_of(g.player.x - g.spawn_x) < FIX(2), "home from the World's End, health %d", g.health);
+    /* an eye thrown: it goes the right way, and comes down (or breaks) */
+    int broke = 0, came = 0;
+    for (int k = 0; k < 40; k++) {
+        foe_yard(&g, B_STONE, 0), drops_reset(&g.drops, 1);
+        hold(&g, I_EYE, 5);
+        g.player.pitch = DEG(30);
+        calm(&g, none, 3), calm(&g, enter, 1);
+        CHECK(g.inv[0].count == 4 && g.gate.eye.ms > 0, "the eye is off");
+        const Thrown e = g.gate.eye;
+        int64_t best = INT64_MAX;
+        int to = 0;
+        for (int i = 0; i < n; i++) {
+            const int64_t dx = sx[i] - FLOOR(g.player.x), dz = sz[i] - FLOOR(g.player.z);
+            if (dx * dx + dz * dz < best)
+                best = dx * dx + dz * dz, to = heading(FIX((int)dx), FIX((int)dz));
+        }
+        CHECK(size_of(turn_to(heading(e.vx, e.vz), to)) < DEG(4), "towards the nearest stronghold");
+        calm(&g, none, 60);
+        CHECK(!g.gate.eye.ms, "it is down");
+        const int back = drops_count(&g.drops) + g.inv[0].count - 4;
+        broke += !back, came += back == 1;
+    }
+    CHECK(broke + came == 40 && broke > 1 && broke < 20, "%d of 40 broke, %d came down", broke, came);
+    stand_in(&g, REALM_EMBER, 0, 30, 0);
+    hold(&g, I_EYE, 5);
+    calm(&g, enter, 1);
+    CHECK(g.inv[0].count == 5 && !g.gate.eye.ms, "no way from the Ember");
+    /* a pearl */
+    world_to_realm(w, REALM_SURFACE), worldgen_at(w, w->seed, FLOOR(g.spawn_x), FLOOR(g.spawn_z));
+    foe_yard(&g, B_STONE, 0);
+    hold(&g, I_PEARL, 3);
+    g.player.pitch = DEG(10), g.food = 5;
+    calm(&g, none, 3), calm(&g, enter, 1);
+    CHECK(g.gate.pearl.ms > 0 && g.inv[0].count == 2, "a pearl is off");
+    calm(&g, none, 40);
+    CHECK(!g.gate.pearl.ms && FLOOR(g.player.z) > FLOOR(g.spawn_z) + 8 && g.player.y >= FIX(40) && !world_in_solid(w, g.player.x, g.player.y, g.player.z) &&
+          g.health == HEALTH_MAX - 5, "it took you to %d, health %d", FLOOR(g.player.z) - FLOOR(g.spawn_z), g.health);
+    game_free(&g);
+}
+
+/* ---- the dragon, the ending and the wings (2.7) ---- */
+
+static void run_for(Game *g, int ms)
+{
+    static const Input none;
+    for (; ms > 0; ms -= 50)
+        g->foes.spawn_ms = g->animals.spawn_ms = -100000, game_update(g, &none, 50);
+}
+
+static int ground_at(const World *w, int x, int z)
+{
+    int y = WORLD_H - 1;
+    while (y > 0 && !block_solid(world_get(w, x, y, z)))
+        y--;
+    return y;
+}
+
+static int wings_lying(const Game *g)
+{
+    int n = 0;
+    for (int i = 0; i < DROPS_MAX; i++)
+        n += g->drops.d[i].alive && g->drops.d[i].s.count && g->drops.d[i].s.item == I_WINGS;
+    return n;
+}
+
+static void test_dragon(void)
+{
+    static Game g, b;
+    static uint8_t buf[1 << 20], again[1 << 20];
+    const Input none = {0}, strike = {.break_held = 1};
+    SaveInfo info;
+    CHECK(game_init(&g, 77, MODE_CREATIVE) == 0, "a world with a dragon");
+    Dragon *const d = &g.dragon;
+    CHECK(d->hp == DRAGON_HP && !d->broken && !d->beaten && !d->ended, "it is whole in a new world");
+    run_for(&g, 1000);
+    CHECK(!dragon_here(&g) && d->hp == DRAGON_HP, "it isn't under the open sky");
+
+    /* its round: it stays about the middle, out of the pillars, and comes down now and then */
+    stand_in(&g, REALM_END, 40, 29, 0);
+    g.player.flying = 1;
+    dragon_arrive(&g);
+    int low = 999, high = 0, wide = 0, inside = 0, sat = 0, swoops = 0;
+    for (int i = 0; i < 20 * 150; i++) {
+        run_for(&g, 50);
+        const int x = FLOOR(d->x), y = FLOOR(d->y), z = FLOOR(d->z), r2 = x * x + z * z;
+        low = y < low ? y : low, high = y > high ? y : high, wide = r2 > wide ? r2 : wide;
+        inside += block_solid(world_get(&g.world, x, y, z)), sat += d->mode == D_PERCH, swoops += d->mode == D_SWOOP;
+    }
+    printf("   dragon: y %d..%d, out to %d, %d of 3000 steps in a block, sat for %d\n", low, high, (int)fsqrt(FIX(wide)) >> 16, inside, sat);
+    CHECK(low >= END_FLOOR + 3 && high < 60, "it stays between the ground and the top (%d..%d)", low, high);
+    CHECK(wide < 34 * 34, "it stays about the fountain");
+    CHECK(inside == 0, "it never flies through anything (%d)", inside);
+    CHECK(sat > 100, "it comes down to the fountain (%d)", sat);
+    CHECK(swoops == 0 && g.health == HEALTH_MAX, "it leaves a creative player be");
+
+    /* the crystals heal it, until they are gone */
+    dragon_arrive(&g), d->hp = 100;
+    run_for(&g, 10000);
+    CHECK(d->hp > 110 && d->hp <= 121, "crystals heal it (%d)", d->hp);
+    for (int i = 0; i < END_PILLARS; i++) {
+        int x, y, z;
+        worldgen_end_pillar(g.world.seed, i, &x, &y, &z);
+        CHECK(world_get(&g.world, x, y - 1, z) == B_BEDROCK, "a crystal's foot");
+        d->mode = D_CIRCLE, d->ms = 9000, d->x = d->z = 0, d->y = FIX(50);
+        if (i & 1) {                                /* one by a blow, one by an arrow */
+            player_place(&g.player, &g.world, FIX(x) + FIX_ONE / 2, FIX(y), FIX(z) - FIX(1) - FIX_ONE / 2);
+            g.player.flying = 1, g.player.yaw = 0, g.player.pitch = -DEG(10);
+            run_for(&g, 100);
+            CHECK(d->at == 3 + i, "you aim at crystal %d (%d)", i, d->at);
+            game_update(&g, &strike, 50);
+        } else {
+            player_place(&g.player, &g.world, FIX(x + 30), FIX(y + 2), FIX(z));
+            g.player.flying = 1;
+            Arrow *const a = &g.arrows.a[0];
+            *a = (Arrow){.x = FIX(x) + FIX_ONE / 2, .y = FIX(y + 1), .z = FIX(z - 8), .vz = FIX(24), .ms = 4000, .points = 6};
+            for (int k = 0; k < 14 && !(d->broken >> i & 1); k++)
+                game_update(&g, &none, 50);
+        }
+        CHECK(d->broken >> i & 1, "crystal %d bursts", i);
+        run_for(&g, 500);
+    }
+    CHECK(d->broken == 0xFF, "all of them are gone");
+    d->hp = 100, run_for(&g, 5000);
+    CHECK(d->hp == 100, "nothing heals it now");
+
+    /* arrows: they bite as it flies, and glance off it as it sits */
+    for (int sits = 0; sits < 2; sits++) {
+        dragon_arrive(&g), d->mode = sits ? D_PERCH : D_CIRCLE, d->ms = 9000, d->hp = 100;
+        if (sits)
+            d->x = d->z = FIX_ONE / 2, d->y = FIX(END_FLOOR + 5) + FIX_ONE / 2;
+        g.arrows.a[0] = (Arrow){.x = d->x - FIX(1), .y = d->y, .z = d->z + FIX(3), .vz = -FIX(24), .vx = FIX(8), .ms = 4000, .points = 8};
+        for (int k = 0; k < 6; k++)
+            game_update(&g, &none, 50);
+        CHECK(sits ? d->hp == 100 : d->hp == 97, "an arrow in its side (%d: %d)", sits, d->hp);
+    }
+
+    /* survival: it swoops and breathes; peaceful: it doesn't */
+    for (int peace = 0; peace < 2; peace++) {
+        game_free(&g);
+        CHECK(game_init(&g, 78, MODE_SURVIVAL) == 0, "a fight");
+        g.peaceful = peace;
+        int hit_by[2] = {0, 0}, thrown = 0;
+        for (int k = 0; k < 2; k++) {
+            const int x = k ? 5 : 14, z = k ? 1 : 2;
+            stand_in(&g, REALM_END, x, 40, z);
+            stand_in(&g, REALM_END, x, ground_at(&g.world, x, z) + 1, z);
+            dragon_arrive(&g), d->ms = 100;
+            if (k)
+                d->mode = D_PERCH, d->ms = 9000, d->x = d->z = FIX_ONE / 2, d->y = FIX(END_FLOOR + 5) + FIX_ONE / 2, d->yaw = DEG(90);
+            g.health = HEALTH_MAX, g.hurt_rest = 0, g.knocked_out = 0;
+            for (int t = 0; t < 20 * 8 && g.health == HEALTH_MAX; t++)
+                run_for(&g, 50);
+            hit_by[k] = HEALTH_MAX - g.health, thrown |= g.player.vy > 0 || g.player.vx || g.player.vz;
+        }
+        printf("   %s: a swoop %d, its breath %d\n", peace ? "peaceful" : "survival", hit_by[0], hit_by[1]);
+        if (!peace) {                               /* and you reach its head from the ground */
+            fix head_x = FIX(3);
+            int reached = 0;
+            for (int x = 3; x < 8; x++) {
+                stand_in(&g, REALM_END, x, ground_at(&g.world, x, 0) + 1, 0);
+                dragon_arrive(&g), d->mode = D_PERCH, d->ms = 9000, d->x = d->z = FIX_ONE / 2, d->y = FIX(END_FLOOR + 5), d->yaw = DEG(90), d->rest_ms = 5000;
+                g.player.yaw = DEG(270), g.player.pitch = DEG(20), g.health = HEALTH_MAX, g.knocked_out = 0;
+                run_for(&g, 100);
+                reached += d->at == 2, head_x = d->at == 2 ? FIX(x) : head_x;
+            }
+            CHECK(reached >= 2, "its head is within reach (%d places)", reached);
+            stand_in(&g, REALM_END, FLOOR(head_x), ground_at(&g.world, FLOOR(head_x), 0) + 1, 0);
+            g.player.yaw = DEG(270), g.player.pitch = DEG(20), d->hp = 100, g.inv[0] = (Slot){.item = I_IRON_SWORD, .count = 1}, g.slot = 0, g.strike_ms = 0, g.break_wait = 0;
+            run_for(&g, 50), game_update(&g, &strike, 50);
+            CHECK(d->hp < 97 && d->hp > 85, "a sword at its head (%d)", d->hp);
+        }
+        CHECK(peace ? !hit_by[0] && !hit_by[1] : hit_by[0] >= 6 && hit_by[1] >= 3 && thrown, "what it does to you (%d %d)", hit_by[0], hit_by[1]);
+    }
+    g.peaceful = 0, g.health = HEALTH_MAX;
+
+    /* saved half way, and read back; and what is wrong is refused */
+    d->hp = 63, d->broken = 0x25, g.health = HEALTH_MAX, g.knocked_out = 0;
+    long len = save_write(&g, buf);
+    CHECK(len > 0 && !save_check(buf, len, &info) && info.version == 11 && info.dragon == 63 && info.broken == 0x25 && !info.beaten, "saved half way");
+    CHECK(game_load(&b, buf, len) == 0 && b.dragon.hp == 63 && b.dragon.broken == 0x25 && dragon_here(&b) && b.dragon.mode == D_CIRCLE, "and loaded");
+    CHECK(save_write(&b, again) == len && !memcmp(buf, again, (size_t)len), "the same again");
+    game_free(&b);
+
+    /* its end: it rises, falls to bits, and leaves the way home, an egg and wings */
+    d->mode = D_PERCH, d->ms = 9000, d->x = d->z = FIX_ONE / 2, d->y = FIX(END_FLOOR + 5) + FIX_ONE / 2, d->hp = 3, d->broken = 0xFF;
+    player_place(&g.player, &g.world, FIX(8), FIX(ground_at(&g.world, 8, 0) + 1), FIX_ONE / 2);
+    dragon_blast(&g, d->x, d->y, d->z);
+    CHECK(d->mode == D_DYING && d->hp == 0 && !d->beaten, "it is beaten");
+    len = save_write(&g, buf);
+    CHECK(game_load(&b, buf, len) == 0 && b.dragon.mode == D_DYING, "saved as it falls: it falls again");
+    run_for(&b, 8000);
+    CHECK(b.dragon.beaten, "and is gone there too");
+    game_free(&b);
+    g.health = HEALTH_MAX;
+    run_for(&g, 8000);
+    CHECK(d->beaten && !dragon_here(&g), "it is gone");
+    CHECK(world_get(&g.world, 0, END_FLOOR + 4, 0) == S_EGG, "the egg on its post");
+    int gate = 0;
+    for (int x = -3; x <= 3; x++)
+        for (int z = -3; z <= 3; z++)
+            gate += world_get(&g.world, x, END_FLOOR, z) == S_GATE;
+    CHECK(gate == 20, "the way home (%d)", gate);
+    int have = wings_lying(&g);
+    for (int i = 0; i < BAG_SLOTS; i++)
+        have += g.inv[i].count && g.inv[i].item == I_WINGS;
+    CHECK(have == 1, "wings (%d)", have);
+    CHECK(g.xp > 3000, "and experience");
+
+    /* home, with the ending the first time; Enter closes it, but not at once */
+    static uint16_t fb[SCREEN_W * SCREEN_H];
+    for (int time = 0; time < 2; time++) {
+        g.travelling = 0, g.rift_armed = 1, g.knocked_out = 0, g.health = HEALTH_MAX;
+        player_place(&g.player, &g.world, FIX(1) + FIX_ONE / 2, FIX(END_FLOOR), FIX_ONE / 2);
+        for (int i = 0; i < 100 && g.world.realm == REALM_END; i++)
+            run_for(&g, 50), game_draw(&g, fb, 2);
+        CHECK(g.world.realm == REALM_SURFACE, "through the gate, home");
+        CHECK((g.ending != 0) == (time == 0) && d->ended, "the ending, once (%d)", time);
+        if (!time) {
+            const fix y = g.player.y;
+            game_draw(&g, fb, 1);
+            const Input ok = {.ok = 1};
+            game_update(&g, &ok, 50);
+            CHECK(g.ending, "not closed at once");
+            run_for(&g, 20000), game_draw(&g, fb, 1);
+            CHECK(g.ending && g.player.y == y && g.health == HEALTH_MAX, "the world waits");
+            game_update(&g, &ok, 50);
+            CHECK(!g.ending, "Enter goes on");
+            g.ending = 1, run_for(&g, 60000);
+            CHECK(!g.ending, "or it ends by itself");
+            len = save_write(&g, buf);
+            CHECK(game_load(&b, buf, len) == 0 && b.dragon.beaten && b.dragon.ended && !b.ending, "saved");
+            game_free(&b);
+            stand_in(&g, REALM_END, 8, END_FLOOR + 2, 0), dragon_arrive(&g);
+            run_for(&g, 3000);
+            CHECK(!dragon_here(&g), "it doesn't come back");
+        }
+    }
+    for (int k = 0; k < 5; k++) {                   /* health and flags that can't be */
+        static const uint8_t bad[5][2] = {{201, 0}, {0, 1}, {200, 2}, {200, 4}, {255, 3}};
+        len = save_write(&g, buf);
+        long at = -1;
+        for (long i = SAVE_HEAD; i < len - 3 && at < 0; i++)            /* (its three bytes: 200 lost, none left, 3) */
+            if (buf[i] == 200 && buf[i + 1] == 0xFF && buf[i + 2] == 3)
+                at = i;
+        CHECK(at > 0, "where it is saved");
+        buf[at] = bad[k][0], buf[at + 2] = bad[k][1], save_sum(buf, len);
+        CHECK(save_check(buf, len, &info) != 0, "refused: %d %d", bad[k][0], bad[k][1]);
+    }
+    game_free(&g);
+
+    /* a world of 2.6: its dragon waits, whole */
+    CHECK(game_init(&g, 79, MODE_SURVIVAL) == 0, "an older world");
+    len = as_10(buf, save_write(&g, buf));
+    CHECK(!save_check(buf, len, &info) && info.version == 10 && info.dragon == DRAGON_HP, "version 10 is read");
+    CHECK(game_load(&b, buf, len) == 0 && b.dragon.hp == DRAGON_HP && !b.dragon.broken && !b.dragon.beaten, "whole");
+    game_free(&b);
+
+    /* wings: jump in a fall and they carry you, gently; without them you just fall */
+    fix far[2];
+    for (int k = 0; k < 2; k++) {
+        stand_in(&g, REALM_SURFACE, 0, 62, 0);
+        g.worn[1] = k ? (Slot){.item = I_WINGS, .count = 1} : (Slot){0};
+        g.player.flying = 0, g.player.yaw = DEG(90), g.player.pitch = -DEG(8), g.health = HEALTH_MAX, g.knocked_out = 0;
+        const fix x0 = g.player.x;
+        run_for(&g, 400);
+        const Input jump = {.jump = 1};
+        game_update(&g, &jump, 50);
+        CHECK(g.player.gliding == k, "wings open: %d", k);
+        int t = 0;
+        for (; t < 400 && !g.player.on_ground && !g.player.in_water; t++)
+            run_for(&g, 50);
+        far[k] = g.player.x - x0;
+        run_for(&g, 50);
+        CHECK(!g.player.gliding, "they close where you land");
+        if (k)
+            CHECK(g.health == HEALTH_MAX && g.worn[1].wear > 0, "gently (%d, worn %d)", g.health, g.worn[1].wear);
+        printf("   %s: %d blocks on in %d ms\n", k ? "wings" : "none", FLOOR(far[k]), t * 50);
+    }
+    CHECK(far[1] > FIX(40) && far[0] < FIX(4), "they carry you");
+    stand_in(&g, REALM_SURFACE, 0, 62, 0);              /* straight down they don't save you */
+    g.player.flying = 0, g.player.pitch = -DEG(89), g.health = HEALTH_MAX, g.knocked_out = 0, g.worn[1] = (Slot){.item = I_WINGS, .count = 1};
+    world_edit(&g.world, 0, 5, 0, B_STONE);
+    run_for(&g, 400);
+    const Input jump = {.jump = 1};
+    game_update(&g, &jump, 50);
+    for (int t = 0; t < 400 && !g.player.on_ground && !g.player.in_water; t++)
+        run_for(&g, 50);
+    CHECK(g.player.in_water || g.health < HEALTH_MAX, "a dive still hurts (%d)", g.health);
+    game_free(&g);
+}
+
 static void (*const GROUPS[])(void) = {group_shared, group_places, test_stretches, test_animals, test_far,
                                        test_standing_still, test_save, test_motion, test_outside,
                                        test_sharp_table, test_chests, test_villages, test_dusk, test_foes, test_foes_come,
                                        test_foes_a, test_foes_b, test_kept_animals, test_survival_more,
-                                       test_weather, test_bow_and_runes, test_steps_and_flying, test_sparks, test_texture_pack, test_pack_creatures, test_rich_land, test_lush_land, test_shaped_blocks, test_ember, test_foes_c, test_new_beasts, test_trading, test_light, test_lamps, test_exploring, test_boats, test_map, test_fishing, test_hunt, test_deeps, test_lairs, test_falling, test_water, test_bounce, test_carts};
+                                       test_weather, test_bow_and_runes, test_steps_and_flying, test_sparks, test_texture_pack, test_pack_creatures, test_rich_land, test_lush_land, test_shaped_blocks, test_ember, test_foes_c, test_new_beasts, test_trading, test_light, test_lamps, test_exploring, test_boats, test_map, test_fishing, test_hunt, test_deeps, test_lairs, test_falling, test_water, test_bounce, test_carts, test_gate, test_dragon};
 #define NGROUPS ((int)(sizeof GROUPS / sizeof *GROUPS))
 
 /* test_engine: everything; test_engine <n>: group n alone ("groups": how many there are) */

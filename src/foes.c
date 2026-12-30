@@ -55,7 +55,7 @@ static const struct {
     [F_GLOOMWING] = {"Gloomwing", S_SWOOPS, 20, 2, 18, 12, 8, 0, 16, 1, 0, 0, 0, 0, 350, 2600,
                      PACE(14, 42), DEG(330), B_BERRY_BUSH, 1, 2, I_AMBER},
     [F_WRAITH] = {"Wraith", S_BITES, 40, 7, 16, 34, 5, 0, 16, 1, 1, 30, 140, 1, 650, 1200,
-                  PACE(9, 26), DEG(240), I_AMBER, 1, 1, I_CRYSTAL},
+                  PACE(9, 26), DEG(240), I_PEARL, 1, 2, I_PEARL},
     [F_PUFFCAP] = {"Puffcap", S_BURSTS, 20, 43, 14, 24, 7, 0, 16, 1, 1, 0, 0, 0, 1500, 0,
                    PACE(7, 26), DEG(200), I_POWDER, 1, 2, B_GLOWCAP},
     [F_CAVE_SPIDER] = {"Cave Spider", S_LEAPS, 12, 2, 15, 15, 9, 0, 10, 1, 2, 0, 0, 0, 380, 1100,
@@ -76,10 +76,14 @@ static const struct {
                   PACE(9, 27), DEG(220), I_PORK, 1, 2, I_GOLD},
     [F_RAIDER] = {"Raider", S_THROWS, 24, 4, 17, 32, 5, 12, 16, 1, 1, 52, 88, 0, 1100, 1700,
                   PACE(9, 24), DEG(230), I_ARROW, 1, 3, I_AMBER},
+    [F_DRAGON] = {"Dragon", S_SWOOPS, 200, 10, 70, 24, 24, 0, 16, 9, 0, 0, 0, 0, 0, 0, PACE(110, 170), DEG(100), 0, 0, 0, 0},
+    [F_CRYSTAL] = {"Crystal", S_SWOOPS, 1, 0, 0, 32, 13, 0, 16, 9, 0, 0, 0, 0, 0, 0, PACE(0, 0), 0, 0, 0, 0, 0},
 #undef PACE
 };
 
 const char *foe_name(int kind) { return KINDS[kind].name; }
+/* those that leave you be until you strike one */
+static int mild(const Foe *f, const World *w) { return f->kind == F_TUSKER || (f->kind == F_WRAITH && w->realm == REALM_END); }
 static int woken(const Foe *f) { return f->kind == F_STONEGRIM && f->cross; }
 int foe_health(const Foe *f) { return f->small ? 4 : KINDS[f->kind].hp * (woken(f) ? 3 : 1); }
 
@@ -752,7 +756,7 @@ static void step(Foes *z, Foe *f, const World *w, const Prey *you, Chips *chips,
             f->seen = (a.d < FIX(24) && !you->quiet) || (a.d < FIX(2) && size_of(a.dy) < FIX(3));
     }
     f->lost_ms = f->seen ? 0 : f->lost_ms < 60000 ? f->lost_ms + dt : 60000;
-    const int after = f->lost_ms < FORGET_MS && (f->kind != F_TUSKER || f->cross);
+    const int after = f->lost_ms < FORGET_MS && (!mild(f, w) || f->cross);
     f->call_ms = f->kind == F_TUSKER && f->call_ms > 0 ? f->call_ms - dt : f->call_ms;
     f->dodge_ms = f->dodge_ms > dt ? f->dodge_ms - dt : 0;
 
@@ -803,7 +807,7 @@ static int wild(Block b)
     case B_COPPER_ORE: case B_CRYSTAL_ORE: case B_CINDER: case B_GLOAM: case B_GLOW_MOSS: case B_BONE:
     case B_UMBRITE_ORE: case B_RUIN_BRICKS: case B_EMBER_ROCK: case B_ASH_SAND: case B_EMBER_MOSS: case B_EMBER_BRICKS:
     case B_SPARK_ORE: case B_GOLD_ORE: case B_QUARTZ_ORE: case B_TUFF: case B_DRIPSTONE: case B_MOSS: case B_MURK:
-    case B_SLATE_COAL: case B_SLATE_IRON: case B_SLATE_COPPER: case B_SLATE_GOLD: case B_SLATE_SPARK: case B_SLATE_AMBER:
+    case B_SLATE_COAL: case B_SLATE_IRON: case B_SLATE_COPPER: case B_SLATE_GOLD: case B_SLATE_SPARK: case B_SLATE_AMBER: case B_PALE_STONE:
         return 1;
     default:
         return 0;
@@ -827,6 +831,8 @@ static int in_a_village(const World *w, int x, int z)
 /* who lives on such ground */
 static int kind_for(const World *w, Block ground, int under, int y, uint32_t r)
 {
+    if (w->realm == REALM_END)
+        LIST(F_WRAITH);
     if (w->realm == REALM_HOLLOW)
         LIST(F_KNIGHT, F_MAGMA, F_KNIGHT, F_MAGMA, F_STONEGRIM, F_WRAITH);
     if (w->realm == REALM_EMBER) {
@@ -876,7 +882,7 @@ static void try_water(Foes *z, const World *w, const Prey *you)
 
 static void try_spawn(Foes *z, const World *w, const Prey *you)
 {
-    const int px = FLOOR(you->x), py = FLOOR(you->y), pz = FLOOR(you->z), hollow = w->realm == REALM_HOLLOW || w->realm == REALM_EMBER;
+    const int px = FLOOR(you->x), py = FLOOR(you->y), pz = FLOOR(you->z), hollow = w->realm == REALM_HOLLOW || w->realm == REALM_EMBER || w->realm == REALM_END;
     if (you->in_water && !hollow)
         try_water(z, w, you);
     const int below = !hollow && world_underground(w, px, py + 1, pz);
@@ -963,7 +969,7 @@ void foes_update(Foes *z, const World *w, const Prey *you, Chips *chips, int dt)
         if (!f->alive)
             continue;
         const fix dx = size_of(f->x - you->x), dz = size_of(f->z - you->z);
-        if (dx > FAR_OFF || dz > FAR_OFF || !world_loaded(w, FLOOR(f->x), FLOOR(f->z))) {
+        if (dx > FAR_OFF || dz > FAR_OFF || (w->realm == REALM_END && f->y < FIX(2)) || !world_loaded(w, FLOOR(f->x), FLOOR(f->z))) {
             f->alive = 0;
             continue;
         }
@@ -1010,6 +1016,7 @@ int foes_strike(Foes *z, int i, int points, fix px, fix pz, Chips *chips, int *i
     f->hp -= points, f->hit_ms = HIT_MS;
     f->seen = 1, f->lost_ms = 0, f->look_ms = 300;
     puff(f, chips, 3);
+    f->cross |= f->kind == F_WRAITH;
     for (int k = 0; k < FOES_MAX && f->kind == F_TUSKER; k++)       /* they stand by each other */
         if (z->f[k].alive && z->f[k].kind == F_TUSKER && size_of(z->f[k].x - f->x) < FIX(14) && size_of(z->f[k].z - f->z) < FIX(14))
             z->f[k].cross = 1, z->f[k].seen = 1, z->f[k].lost_ms = 0;
@@ -1056,7 +1063,7 @@ int foes_barter(Foes *z, int i, int *item, int *n)
 {
     static const struct { Item item; uint8_t least, most; } GIVES[] = {
         {I_QUARTZ, 4, 9}, {0, 1, 1}, {I_STRING, 3, 8}, {I_POWDER, 2, 4}, {I_ARROW, 6, 16}, {I_IRON, 2, 5},
-        {I_LEATHER, 2, 6}, {I_EMBER_ROD, 1, 1}, {I_COAL, 6, 12}, {I_LIGHTER, 1, 1}, {I_CRYSTAL, 1, 2}, {I_SPARK_DUST, 5, 12}};
+        {I_LEATHER, 2, 6}, {I_EMBER_ROD, 1, 1}, {I_COAL, 6, 12}, {I_PEARL, 1, 2}, {I_CRYSTAL, 1, 2}, {I_SPARK_DUST, 5, 12}};
     Foe *f = &z->f[i];
     if (!f->alive || f->dying_ms || f->kind != F_TUSKER || f->cross || f->call_ms > 0)
         return 0;

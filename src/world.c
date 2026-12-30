@@ -64,6 +64,10 @@ const uint8_t BLOCK_TEX[B_COUNT][3] = {
     [B_GLOWCAP] = {TEX_CAP_TOP, TEX_CAP_TOP, TEX_CAP_UNDER},
     [B_GLOWWATER] = {TEX_GLOWWATER, TEX_GLOWWATER, TEX_GLOWWATER},
     [B_SLIME] = {TEX_SLIME, TEX_SLIME, TEX_SLIME},
+    [B_STONE_BRICKS] = {TEX_STONE_BRICKS, TEX_STONE_BRICKS, TEX_STONE_BRICKS},
+    [B_PALE_STONE] = {TEX_PALE_STONE, TEX_PALE_STONE, TEX_PALE_STONE},
+    [B_VIOLET] = {TEX_VIOLET, TEX_VIOLET, TEX_VIOLET},
+    [B_VOID] = {TEX_VOID, TEX_VOID, TEX_VOID},
     [B_BONE] = {TEX_BONE_TOP, TEX_BONE_SIDE, TEX_BONE_TOP},
     [B_RIFT_STONE] = {TEX_RIFT_STONE, TEX_RIFT_STONE, TEX_RIFT_STONE},
     [B_UMBRITE_ORE] = {TEX_UMBRITE_ORE, TEX_UMBRITE_ORE, TEX_UMBRITE_ORE},
@@ -183,6 +187,10 @@ const char *const BLOCK_NAMES[B_COUNT] = {
     [B_GLOWCAP] = "Glowcap",
     [B_GLOWWATER] = "Glowwater",
     [B_SLIME] = "Slime Block",
+    [B_STONE_BRICKS] = "Stone Bricks",
+    [B_PALE_STONE] = "Pale Stone",
+    [B_VIOLET] = "Violet Bricks",
+    [B_VOID] = "The Void",
     [B_BONE] = "Bone Pillar",
     [B_RIFT_STONE] = "Rift Stone",
     [B_UMBRITE_ORE] = "Umbrite Ore",
@@ -347,6 +355,9 @@ const uint8_t BLOCK_HARDNESS[B_COUNT] = {
     [B_LAMP] = 6,
     [B_KEG] = 1,
     [B_SLIME] = 1,
+    [B_STONE_BRICKS] = 30,
+    [B_PALE_STONE] = 60,
+    [B_VIOLET] = 30,
     [B_GOLD_ORE] = 60,
     [B_PALE_PLANKS] = 40,
     [B_RAIN_PLANKS] = 40,
@@ -799,7 +810,7 @@ void world_refresh_chunk(World *w, int cx, int cz)
     for (int x = x0; x < x0 + CHUNK; x += 1 << FINEST_LOG)
         for (int z = z0; z < z0 + CHUNK; z += 1 << FINEST_LOG)
             w->tops[f][TOP_IDX(f, x, z)] = finest_height(w, x, z);
-    for (int x = x0; x < x0 + CHUNK && w->realm != REALM_SURFACE; x += 1 << FINEST_LOG)
+    for (int x = x0; x < x0 + CHUNK && !realm_open(w->realm); x += 1 << FINEST_LOG)
         for (int z = z0; z < z0 + CHUNK; z += 1 << FINEST_LOG)
             find_gap(w, x, z);
     for (int i = f - 1; i >= 0; i--)
@@ -821,7 +832,7 @@ void world_refresh(World *w)
     for (int x = 0; x < WORLD_XZ; x += 1 << FINEST_LOG)
         for (int z = 0; z < WORLD_XZ; z += 1 << FINEST_LOG)
             w->tops[f][TOP_IDX(f, x, z)] = finest_height(w, x, z);
-    for (int x = 0; x < WORLD_XZ && w->realm != REALM_SURFACE; x += 1 << FINEST_LOG)
+    for (int x = 0; x < WORLD_XZ && !realm_open(w->realm); x += 1 << FINEST_LOG)
         for (int z = 0; z < WORLD_XZ; z += 1 << FINEST_LOG)
             find_gap(w, x, z);
     for (int i = f - 1; i >= 0; i--)
@@ -928,7 +939,7 @@ void world_apply_edits(World *w, int cx, int cz)
 {
     static uint8_t RAW_SHAPED[256], known;           /* the bytes that are no cubes */
     for (int i = 0; !known && i < 256; i++)
-        RAW_SHAPED[i] = (uint8_t)(i >= RAW_SHAPES || block_shaped((Block)i));
+        RAW_SHAPED[i] = (uint8_t)(i >= RAW_FRAME || block_shaped((Block)i));
     known = 1;
     /* the slot's last chunk's shaped blocks out; those just made, out of the blocks into the list */
     const int x0 = cx * CHUNK, z0 = cz * CHUNK;
@@ -977,8 +988,8 @@ void world_apply_edits(World *w, int cx, int cz)
 
 int world_underground(const World *w, int x, int y, int z)
 {
-    if (w->realm != REALM_SURFACE)
-        return 1;                       /* under their rock sky everywhere */
+    if (w->realm != REALM_SURFACE)      /* under their rock sky everywhere, or never */
+        return !realm_open(w->realm);
     if (!world_loaded(w, x, z))
         return 0;
     const uint8_t *col = w->blocks + WIDX(x, 0, z);
@@ -1057,7 +1068,7 @@ void world_set(World *w, int x, int y, int z, Block b)
     if (block_shaped(b))
         b = B_AIR;
     w->blocks[WIDX(x, y, z)] = (uint8_t)b;
-    if (w->realm != REALM_SURFACE)
+    if (!realm_open(w->realm))
         find_gap(w, x, z);
     uint8_t *const col = &w->cols[COL_IDX(x, z)];
     if (b != B_AIR ? y + 1 > *col : y + 1 == *col)

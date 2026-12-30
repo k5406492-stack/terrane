@@ -1040,6 +1040,62 @@ HUNTMAP = """
 ..oooooooooooo..
 ................"""
 
+# (2.7) a pearl, an eye that looks for the way, wings
+FAR = {"a": (8, 36, 34), "b": (16, 74, 66), "c": (28, 108, 92), "d": (50, 148, 122), "e": (110, 206, 172), "f": (222, 252, 236),
+       "g": (124, 196, 90), "i": (214, 234, 120), "j": (16, 34, 28),
+       "k": (52, 48, 66), "l": (206, 204, 222), "m": (158, 154, 184), "n": (118, 112, 148)}
+PEARL = """
+................
+................
+.....aaaaaa.....
+...aabbbbbbaa...
+..aabcddddcbaa..
+..abcdeeedccba..
+.aabdeffeddcbaa.
+.abcdeffedccbba.
+.abcddeeddccbba.
+.abcccdddccbbba.
+.aabccccccbbbaa.
+..abbbccbbbbba..
+..aabbbbbbbbaa..
+...aabbbbbbaa...
+.....aaaaaa.....
+................"""
+EYE = """
+................
+................
+.....aaaaaa.....
+...aaccddccaa...
+..accddggddcca..
+..acdggiigggca..
+.acdggijjiggdca.
+.acdgiijjiigdca.
+.acdgiijjiigdca.
+.acdggijjiggdca.
+.accdggiiggdcca.
+..accdggggdcca..
+..aaccddddccaa..
+...aaccccccaa...
+.....aaaaaa.....
+................"""
+WINGS = """
+................
+......kk.kk.....
+.....klmkmlk....
+...kklmmkmmlkk..
+..klmmnmkmnmmlk.
+.klmmnnmkmnnmmlk
+.kmmnmnmkmnmnmmk
+.kmnmmnkkknmmnmk
+.kmnmnmk.kmnmnmk
+.kmnmnmk.kmnmnmk
+.knmnmnk.knmnmnk
+.kmnmnk...knmnmk
+.knmnnk...knnmnk
+..kmnk.....knmk.
+..knk.......knk.
+...k.........k.."""
+
 ICONS = [  # in the order of src/items.h, from I_STICK; (its map, what its head is of)
     ("STICK", STICK, None), ("COAL", COAL, None), ("AMBER", AMBER, None), ("IRON", INGOT, "IRONBAR"),
     ("COPPER", INGOT, "COPPER"), ("CRYSTAL", CRYSTAL, None), ("WOOD_PICK", PICK, "WOOD"),
@@ -1091,6 +1147,7 @@ ICONS = [  # in the order of src/items.h, from I_STICK; (its map, what its head 
     ("BROADLEAF", "sprite BROADLEAF", None), ("LICHEN", "sprite LICHEN", None), ("ROOTS", "sprite ROOTS", None),
     # 2.6
     ("CART", CART, "IRONBAR"), ("POWER_RAIL", "sprite RAIL_POWER", None),
+    ("PEARL", PEARL, FAR), ("EYE", EYE, FAR), ("FRAME", "shape frame", None), ("WINGS", WINGS, FAR), ("EGG", "shape egg", None),
 ]
 BLOCKS = [("DOOR", DOOR, None)]    # after them: blocks shown by a picture (icons.h, item_icon)
 
@@ -1104,7 +1161,7 @@ def shape(what):
     import make_sprites
     kind, *of = what.split()
     tex = {k: (lambda x, y, p=make_art.TEX[k]: p[y][x]) for k in make_art.TEX}
-    for k in ("BED_HEAD", "BED_FOOT", "BED_SIDE", "BED_SIDE_HEAD"):
+    for k in ("BED_HEAD", "BED_FOOT", "BED_SIDE", "BED_SIDE_HEAD", "FRAME_TOP", "FRAME_SIDE", "EGG"):
         tex[k] = lambda x, y, p=make_sprites.SPRITES[k]: p[y][x]
     big = 16
     if kind == "slab":
@@ -1113,6 +1170,10 @@ def shape(what):
         boxes = [((0, 0, 0), (16, 2, 16), of[0], of[0])]
     elif kind == "cube":
         boxes = [((0, 0, 0), (16, 16, 16), of[0], of[1])]
+    elif kind == "frame":
+        boxes = [((0, 0, 0), (16, 13, 16), "FRAME_TOP", "FRAME_SIDE")]
+    elif kind == "egg":
+        boxes = [((a, lo, a), (16 - a, hi, 16 - a), "EGG", "EGG") for a, lo, hi in ((3, 0, 2), (1, 2, 8), (2, 8, 12), (4, 12, 15), (6, 15, 16))]
     elif kind == "stairs":
         boxes = [((0, 0, 0), (16, 8, 16), of[0], of[0]), ((0, 8, 8), (16, 16, 16), of[0], of[0])]
     else:       # a bed: two cells long
@@ -1182,7 +1243,7 @@ def pixels(art, of):
         return sprite(art[7:])
     rows = art.strip("\n").split("\n")
     assert len(rows) == 16 and all(len(r) == 16 for r in rows), [len(r) for r in rows]
-    pal = {**PALETTE, **dict(zip("oXYZ", HEADS_ALL[of]))} if of else PALETTE
+    pal = of if isinstance(of, dict) else {**PALETTE, **dict(zip("oXYZ", HEADS_ALL[of]))} if of else PALETTE
     return [None if ch == "." else pal[ch] for r in rows for ch in r]
 
 

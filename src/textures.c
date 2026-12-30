@@ -62,6 +62,12 @@ static const PicModel *model_of(const uint16_t *looks, const uint8_t *own, int l
 }
 const PicModel *pic_animal(int kind, int look) { return model_of(of_animal[kind], OWN_OF_ANIMAL[kind], look); }
 const PicModel *pic_foe(int kind, int look) { return model_of(of_foe[kind], OWN_OF_FOE[kind], look); }
+/* pic_foe, but the game's own if a pack's has too few boxes for who puts them together by number (dragon.c). */
+const PicModel *pic_foe_of(int kind, int look, int boxes)
+{
+    const PicModel *const m = pic_foe(kind, look);
+    return m->n >= boxes ? m : &OWN_MODELS[OWN_OF_FOE[kind][look] - 1];
+}
 
 void textures_drop_models(void)
 {

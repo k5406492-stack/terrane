@@ -46,6 +46,8 @@ extern const PicFace *pic_faces;          /* the game's own, then the pack's */
 /* A creature's shape and skin: the pack's if it has it, else the game's own (creatures.h). A look
  * there is none of is look 0. */
 const PicModel *pic_animal(int kind, int look), *pic_foe(int kind, int look);
+/* (the game's own, if the pack's has fewer boxes than that) */
+const PicModel *pic_foe_of(int kind, int look, int boxes);
 /* Forget the pack's (for tests). */
 void textures_drop_models(void);
 

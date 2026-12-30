@@ -467,6 +467,43 @@ skin("wraith", (64, 64), CLOAK, {(0, 0): sides(CLOAK, front=lambda side, x, y, w
                                  (32, 0): ragged(CLOAK, 493, .25), (0, 34): ragged(CLOAK, 494, .4), (44, 34): rows((9, CLOAK), (13, fur((128, 140, 160), 495, .08)))},
      [((0, 0), "front", 2, 4, "g..g w..w", letters("g 78c8ff w e4f8ff"))])
 
+# the dragon of the World's End: coal-black scales in rows, a pale crest, lilac eyes; its wings thin
+# and grey between long bones, torn at the back; the crystal: clear panes in a frame, a rose heart
+def scaled(c, seed, every=4):
+    f = fur(c, seed, .13)
+    def paint(side, x, y, w, h, u, v):
+        q, k = f(side, x, y, w, h, u, v), (x + (y // every % 2) * 2) % 4
+        up = 1.35 if y % every == 0 and k in (1, 2) else .62 if y % every == every - 1 else 1
+        return tuple(min(255, round(i * up)) for i in q)
+    return paint
+
+
+def web(side, x, y, w, h, u, v):
+    # (a wing's skin: x along the bone, y from it to its back edge)
+    rib = min(abs(x - r - y * (r - 14) * .012) for r in (1, 9, 18, 27))
+    edge = 27 - 3.2 * abs(math.sin((x + 1) * math.pi / 9))
+    if y > edge:
+        return None
+    base = 46 - y * .55 + 5 * math.sin(x * 1.7 + y * .9)
+    c = (62, 58, 70) if rib < .7 else (base, base * .93, base * 1.12)
+    return tuple(max(8, round(q)) for q in c)
+
+
+COAL, CREST, SHADE = scaled((34, 31, 40), 601), fur((112, 108, 122), 602, .1), scaled((27, 25, 32), 603, 3)
+skin("enderdragon/dragon", (128, 128), COAL,
+     {(110, 26): CREST, (0, 0): COAL, (24, 0): CREST, (56, 44): fur((58, 54, 66), 604, .1), (56, 68): fur((64, 60, 72), 605, .1), (-28, 44): web, (-28, 72): web,
+      (56, 15): SHADE, (88, 22): SHADE, (88, 32): sides(SHADE, top=fur((92, 40, 66), 606, .1)), (56, 0): rows((1, SHADE), (3, CREST)), (72, 52): rows((1, SHADE), (2, CREST))},
+     [((56, 15), "front", 0, 3, "PPp..pPP .PP..PP.", letters("P e07cfa p 9a34c8")), ((56, 15), "right", 5, 3, "pPP .pP", letters("P e07cfa p 9a34c8")), ((56, 15), "left", 0, 3, "PPp Pp.", letters("P e07cfa p 9a34c8")),
+      ((88, 22), "front", 0, 0, ".n..n. t.tt.t", letters("n 0c0a10 t d8d4c8")), ((88, 22), "right", 0, 1, "t.t.t.t.", letters("t c4c0b4")), ((88, 22), "left", 0, 1, ".t.t.t.t", letters("t c4c0b4"))], light=.7)
+
+
+def pane(side, x, y, w, h, u, v):
+    rim = x in (0, w - 1) or y in (0, h - 1)
+    return (226, 214, 236) if rim and (x + y) % 5 else (250, 246, 255) if rim else (206, 190, 222) if x + y == 5 and x in (2, 3) else None
+
+
+skin("end_crystal/end_crystal", (64, 32), nothing, {(0, 0): pane, (32, 0): sides(tones(hexes("a03c9c c95cc4 ea8ae2 ffd0fa"), 607, 2, .5))}, light=.3)
+
 
 class Creatures(pc.Shapes):
     """A pack's shapes, but for those that are the game's own."""

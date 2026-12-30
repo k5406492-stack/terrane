@@ -77,7 +77,7 @@ REED = [(92, 118, 52), (110, 136, 62), (128, 150, 72), (150, 140, 82)]
 TILE = [(138, 80, 66), (150, 90, 74), (162, 100, 84), (174, 112, 96)]
 IRONWORK = [(40, 40, 44), (54, 54, 58), (66, 66, 70)]
 GLOW = [(242, 186, 84), (250, 206, 110), (255, 226, 150), (255, 242, 196)]
-# part F: the Hollow, dim violet, teal and bone (never fire or red)
+# part F: the Netherglow, dim violet, teal and bone (never fire or red)
 CINDER = [(44, 46, 56), (54, 56, 68), (64, 66, 80), (76, 78, 94)]
 GLOAM = [(66, 48, 100), (80, 58, 118), (94, 70, 134), (108, 84, 150)]
 GLOWMOSS = [(34, 132, 126), (48, 162, 150), (70, 194, 176), (124, 232, 210)]
@@ -1393,6 +1393,29 @@ def murk_horn(top):
     return px
 
 
+def stone_bricks():
+    """Dressed stone: one long block over two halves, the edges worn."""
+    return slab_bricks([mul(c, .97) for c in STONE], 611, mul(STONE[0], .66), 8, 16)
+
+
+def pale_stone():
+    """The World's End: pale yellow rock, pitted all over."""
+    px = tones([(206, 208, 148), (216, 218, 158), (224, 226, 168), (232, 234, 180)], (14, 32, 38, 16), field(612, 3, 2, .5))
+    rnd = random.Random(613)
+    for _ in range(9):
+        x, y = rnd.randrange(S), rnd.randrange(S)
+        for i, (dx, dy) in enumerate(((0, 0), (1, 0), (0, 1), (-1, 1))[:rnd.choice([2, 3, 4])]):
+            px[(y + dy) % S][(x + dx) % S] = (186, 186, 126) if i else (172, 170, 112)
+        px[(y + 2) % S][x] = (240, 241, 196)
+    return px
+
+
+def violet():
+    """Violet bricks of the towers there: four to a block, a light upper edge on each."""
+    pal = [(150, 106, 150), (164, 118, 164), (174, 128, 174), (188, 144, 187)]
+    return slab_bricks(pal, 614, (122, 84, 124), 8, 8)
+
+
 TEX = {
     "grass_top": GRASS_PX, "grass_side": over(DIRT_PX, GRASS_PX, 13), "dirt": DIRT_PX,
     "stone": STONE_PX, "sand": tones(SAND, (12, 30, 40, 18), field(4, 2, 1, .6)),
@@ -1437,7 +1460,7 @@ TEX = {
     "thorn_side": ribs(THORN, 152), "thorn_top": rib_top(THORN),
     "glass": pane(), "clay_tiles": slab_bricks(TILE, 156, (172, 154, 142), 4, 8), "lantern": lamp(),
     "chest_side": chest_face(False), "chest_top": chest_face(True),
-    # part F: the Hollow
+    # part F: the Netherglow
     "cinder": porous(CINDER, 160), "gloam": tones(GLOAM, (18, 32, 32, 18), field(162, 2, 3, .3)),
     "glow_moss": glow_specks(GLOWMOSS, 164, (200, 255, 240), 12),
     "glow_moss_side": over(porous(CINDER, 160), glow_specks(GLOWMOSS, 164, (200, 255, 240), 12), 166),
@@ -1498,6 +1521,8 @@ TEX = {
     "murk_horn": murk_horn(False), "murk_horn_top": murk_horn(True),
     # 2.6
     "slime": slime(),
+    # 2.7
+    "stone_bricks": stone_bricks(), "pale_stone": pale_stone(), "violet": violet(), "void": [[(24, 16, 33)] * S for _ in range(S)],
 }
 ORDER = list(TEX)
 

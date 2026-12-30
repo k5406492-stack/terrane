@@ -15,7 +15,7 @@ int lamp_of(Block b)
     if (block_liquid(b))
         return liquid_kind(b) == LIQUID_LAVA ? 15 : liquid_kind(b) == LIQUID_GLOW ? 10 : 0;
     if (shape_only(b))
-        return shape_torch(b) ? 14 : shape_spark_torch(b) && b < S_SPARK_TORCH + 5 ? 7 : shape_portal(b) ? 11 : b == S_VINE + 1 ? 14 : shape_lichen(b) ? 7 : shape_cluster(b) ? 5 : 0;
+        return shape_torch(b) ? 14 : shape_spark_torch(b) && b < S_SPARK_TORCH + 5 ? 7 : shape_portal(b) ? 11 : b == S_GATE ? 15 : shape_frame(b) ? 1 : b == S_VINE + 1 ? 14 : shape_lichen(b) ? 7 : shape_cluster(b) ? 5 : 0;
     switch (b) {
     case B_LANTERN: case B_GLOWROCK: case B_LAMP_LIT: case B_JACK: case B_LAVA: return 15;
     case B_FURNACE_LIT: return 13;

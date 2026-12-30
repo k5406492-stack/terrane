@@ -32,6 +32,8 @@
 #include "map.h"
 #include "fish.h"
 #include "hunt.h"
+#include "dragon.h"
+#include "gate.h"
 #include "falling.h"
 
 #define SKIP_RATE 20u          /* ... this many times as fast: 3 s of it */
@@ -60,7 +62,7 @@
 
 enum { MODE_SURVIVAL, MODE_CREATIVE };
 enum { FROM_NOWHERE, FROM_FRONT, FROM_RIGHT, FROM_BEHIND, FROM_LEFT };     /* (as you face) */
-enum { HURT_FALL, HURT_AIR, HURT_HUNGER, HURT_LAVA, HURT_FIRE, HURT_BLAST, HURT_BLOCK, HURT_FOE };
+enum { HURT_FALL, HURT_AIR, HURT_HUNGER, HURT_LAVA, HURT_FIRE, HURT_BLAST, HURT_BLOCK, HURT_VOID, HURT_FOE };
 /* the camera: your eyes, or outside you behind your shoulder or in front, looking back */
 enum { CAM_EYES, CAM_BEHIND, CAM_FRONT, CAMS };
 
@@ -143,7 +145,7 @@ typedef struct Game {
     /* the rift (part F): stand in a ring of 8 rift stones for RIFT_MS to go to the other
      * realm; ring_* is the surface ring to come back to (has_ring 0: none yet) */
     int rift_ms, rift_armed;
-    int travelling;           /* 1: through a rift, 2: through a portal */
+    int travelling;           /* 1: through a rift, 2: through a portal, 3: through the gate to the World's End, or home */
     int has_ring, ring_x, ring_y, ring_z;
     Animals animals;          /* part G: the few friendly animals near you (not saved) */
     FarMap far;               /* the far land past the rays' 48 blocks (far.h; not saved) */
@@ -181,6 +183,11 @@ typedef struct Game {
     Hunt hunt;                /* buried treasure (hunt.h; saved) */
     /* 2.6 */
     Falls falls;              /* sand and lit kegs in the air (falling.h; saved) */
+    /* 2.7 */
+    Gate gate;                /* eyes and pearls in the air (gate.h) */
+    Dragon dragon;            /* (dragon.h; how it fares is saved) */
+    int ending;               /* its words are up: for so long, ms (ending.c) */
+    int wings_ms;             /* gliding: until they wear */
 } Game;
 
 #define RIFT_MS 2000
@@ -201,6 +208,10 @@ void game_wake(Game *g);
 void game_use_one(Game *g);
 void game_wear_held(Game *g, int by);
 uint32_t game_rnd(Game *g);
+/* You are hurt so many points (survival); by: HURT_*. */
+void game_hurt(Game *g, int points, int by);
+/* You strike with what you hold (its wear, your arm): for so many points. */
+int game_strike(Game *g);
 /* Block (x, y, z) changed: what hung on it falls off, what lay on it may fall. */
 void game_settle(Game *g, int x, int y, int z);
 /* A block comes down there: who stands in it is hurt, and lifted onto it. 0: there is no room to. */
@@ -215,7 +226,7 @@ int block_soft(Block b);
 int game_liquid_seen(const Game *g, int *x, int *y, int *z);
 /* Show a short message over the hotbar. */
 void game_note(Game *g, const char *s);
-/* Go through the rift now: to the Hollow from the surface, or back to the ring you came
+/* Go through the rift now: to the Netherglow from the surface, or back to the ring you came
  * through. The window is made again there (about a second, like a load). */
 void game_travel(Game *g);
 /* An obsidian frame round the open cell (x, y, z)? A portal opens in it: 1. */
@@ -223,6 +234,8 @@ int game_open_portal(Game *g, int x, int y, int z);
 /* Through a portal: the ember world, or back. An eighth of the way there is the whole way here;
  * out of the nearest portal you know on the other side, or one that opens there for you. */
 void game_portal(Game *g);
+/* Through the gate: to the World's End, or home from there, to your bed or where the world began. */
+void game_gate(Game *g);
 /* Is the player standing in a ring of rift stones (feet level)? */
 int game_in_ring(const Game *g);
 /* From the surface into the Deeps under it (REALM_DEEPS) or back, on the spot: game_update does it

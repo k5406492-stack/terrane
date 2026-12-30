@@ -78,7 +78,12 @@ enum {
     S_RAIL_BEND = S_FLOW + 3 * 8,          /* + 0 .. 3: from west or east (bit 0) to north or south (bit 1) */
     S_RAIL_UP = S_RAIL_BEND + 4,           /* + the side it climbs to */
     S_POWER_RAIL = S_RAIL_UP + 4,          /* as S_RAIL (2) and S_RAIL_UP (4); + 6: with a spark */
-    S_END = S_POWER_RAIL + 12
+    /* 2.7: the way to the World's End. A frame and one with an eye in it are made with the land: they
+     * have bytes of their own below the others' (RAW_FRAME). */
+    S_FRAME = S_POWER_RAIL + 12,           /* + 1: with an eye */
+    S_GATE = S_FRAME + 2,                  /* the open gate: a sheet of night, flat over its cell */
+    S_EGG,
+    S_END
 };
 #define FLOWS 8
 enum { LIQUID_NONE, LIQUID_WATER, LIQUID_GLOW, LIQUID_LAVA };
@@ -87,13 +92,14 @@ _Static_assert((int)S_LOW_END <= (int)B_SHAPED && WILDS == 5, "more shapes than 
 /* While a chunk is made its shapes stand in the block array too, each as a byte over the cubes'
  * (world_apply_edits takes them out). The wiring, never part of the land, has none. */
 #define RAW_SHAPES 160
+#define RAW_FRAME (RAW_SHAPES - 2)
 static inline uint8_t raw_of(Block b)
 {
-    return (uint8_t)(b < S_FIRST ? b : b < S_WIRE ? b - S_LOW + RAW_SHAPES : b - S_PLANT + (S_WIRE - S_LOW) + RAW_SHAPES);
+    return (uint8_t)(b >= S_FRAME ? b - S_FRAME + RAW_FRAME : b < S_FIRST ? b : b < S_WIRE ? b - S_LOW + RAW_SHAPES : b - S_PLANT + (S_WIRE - S_LOW) + RAW_SHAPES);
 }
 static inline Block raw_block(uint8_t r)
 {
-    return (Block)(r < RAW_SHAPES ? r : r - RAW_SHAPES < S_WIRE - S_LOW ? r - RAW_SHAPES + S_LOW : r - RAW_SHAPES - (S_WIRE - S_LOW) + S_PLANT);
+    return (Block)(r < RAW_FRAME ? r : r < RAW_SHAPES ? r - RAW_FRAME + S_FRAME : r - RAW_SHAPES < S_WIRE - S_LOW ? r - RAW_SHAPES + S_LOW : r - RAW_SHAPES - (S_WIRE - S_LOW) + S_PLANT);
 }
 _Static_assert(S_LAND_END - S_PLANT + (S_WIRE - S_LOW) + RAW_SHAPES <= 256, "more shapes in the land than bytes for them");
 
@@ -128,7 +134,8 @@ static inline int shape_cluster(Block b) { return IN_RANGE(b, S_CLUSTER, 6); }
 static inline int shape_lichen(Block b) { return IN_RANGE(b, S_LICHEN, 6); }
 static inline int shape_flow(Block b) { return IN_RANGE(b, S_FLOW, 3 * FLOWS); }
 static inline int shape_power_rail(Block b) { return IN_RANGE(b, S_POWER_RAIL, 12); }
-static inline int shape_rail(Block b) { return IN_RANGE(b, S_RAIL, 2) || IN_RANGE(b, S_RAIL_BEND, S_END - S_RAIL_BEND); }
+static inline int shape_rail(Block b) { return IN_RANGE(b, S_RAIL, 2) || IN_RANGE(b, S_RAIL_BEND, S_FRAME - S_RAIL_BEND); }
+static inline int shape_frame(Block b) { return IN_RANGE(b, S_FRAME, 2); }
 /* one that hangs on a side, a floor or a ceiling: 0 the floor, 1 + side, 5 the ceiling (-1: another) */
 static inline int shape_stuck(Block b) { return shape_cluster(b) ? b - S_CLUSTER : shape_lichen(b) ? b - S_LICHEN : -1; }
 /* wiring but for the wire and pistons */
@@ -172,7 +179,7 @@ typedef struct {
     uint8_t turn;                /* its top's picture turned: the side its upper edge lies at */
     uint8_t hide;                /* sides never drawn: 1 << 2 * axis, << 1 for the higher one */
 } ShapePart;
-#define SPRITE 200
+#define SPRITE 180
 #define SHAPE_PARTS 9
 
 /* How b at some place looks. joins: for a fence, bit 1 << side for each it runs on to; the same

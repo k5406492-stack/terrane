@@ -14,7 +14,7 @@ typedef uint16_t Item;           /* an item's number */
 enum {
     I_STICK = ITEM_FIRST, I_COAL, I_AMBER, I_IRON, I_COPPER, I_CRYSTAL,
     I_WOOD_PICK, I_STONE_PICK, I_IRON_PICK,
-    I_UMBRITE, I_UMBRITE_PICK,    /* part F: from the Hollow */
+    I_UMBRITE, I_UMBRITE_PICK,    /* part F: from the Netherglow */
     I_WOOD_AXE, I_STONE_AXE, I_IRON_AXE, I_UMBRITE_AXE,
     I_WOOD_SPADE, I_STONE_SPADE, I_IRON_SPADE, I_UMBRITE_SPADE,
     I_WOOD_SWORD, I_STONE_SWORD, I_IRON_SWORD, I_UMBRITE_SWORD,
@@ -48,6 +48,8 @@ enum {
     I_DRIP, I_GLOW_BERRIES, I_MOSS_CARPET, I_SHARD, I_CLUSTER, I_WEB, I_RAIL, I_BROADLEAF, I_LICHEN, I_ROOTS,
     /* 2.6 */
     I_CART, I_POWER_RAIL,
+    /* 2.7: to the World's End, and from there */
+    I_PEARL, I_EYE, I_FRAME, I_WINGS, I_EGG,
     I_LATE_END,
     /* 2.5: the later cubes, a way on, so that things to come needn't move them (saves keep numbers) */
     I_CUBES_2 = 320,

@@ -6,7 +6,8 @@
  * others keep theirs, so old saves and older builds read them right; one saved is left out */
 #define KIND_GONE 2
 
-static const char MAGIC[17] = "STRATA WORLD 10\n";  /* (its 0 byte isn't written) */
+static const char MAGIC[17] = "STRATA WORLD 11\n";  /* (its 0 byte isn't written) */
+static const char MAGIC_10[17] = "STRATA WORLD 10\n";
 static const char MAGIC_9[16] = "STRATA WORLD 9\n";   /* and its 0 byte */
 static const char MAGIC_8[16] = "STRATA WORLD 8\n";
 static const char MAGIC_7[16] = "STRATA WORLD 7\n";
@@ -21,7 +22,7 @@ static const char MAGIC_1[16] = "STRATA WORLD 1\n";
 #define LIMIT_XZ FIX(30000)        /* fix is 16.16: a little inside the 32768 blocks it holds */
 #define LIMIT_CHUNK (30000 / CHUNK + 1)
 #define MAX_CHANGES (CHUNK * CHUNK * WORLD_H)      /* a chunk's every block */
-#define IN_HOLLOW 0x8000u                          /* in a chunk's count: it is the Hollow's */
+#define IN_HOLLOW 0x8000u                          /* in a chunk's count: it is the Netherglow's */
 #define IN_EMBER 0x4000u                           /* the ember world's (version 7; a count is less) */
 _Static_assert(MAX_CHANGES <= 0x4000, "a chunk's count runs into the realm's bits");
 /* (a surface chunk changed all through counts 0x4000 itself: no ember chunk has none) */
@@ -48,7 +49,7 @@ static uint32_t check_of(const uint8_t *buf, long len)
     const uint8_t *p = buf + 24;
     const long n = len - 24;
     uint32_t h = 2166136261u;
-    for (int i = 0; i < 16 && (buf[13] >= '7' || (buf[13] == '1' && buf[14] == '0')); i++)
+    for (int i = 0; i < 16 && (buf[13] >= '7' || (buf[13] == '1' && (buf[14] == '0' || buf[14] == '1'))); i++)
         h = (h ^ buf[i]) * 16777619u;
     for (long i = 0; i < n; i++)
         h = (h ^ p[i]) * 16777619u;
@@ -204,6 +205,7 @@ long save_write(const Game *g, uint8_t *buf)
         put32(buf + at + 16, (uint32_t)g->bed_z);
     }
     put32(buf + at + 20, (uint32_t)g->xp);
+    buf[at + 25] = (uint8_t)(DRAGON_HP - g->dragon.hp), buf[at + 26] = g->dragon.broken, buf[at + 27] = (uint8_t)(g->dragon.beaten ? 1 + 2 * g->dragon.ended : 0);
     buf[at + 24] = g->raining != 0, put32(buf + at + 28, (uint32_t)g->weather_ms);
     at += MORE;
     for (int i = HEAD_SLOTS; i < BAG_SLOTS; i++, at += 2)
@@ -307,8 +309,11 @@ static int position_ok(fix x, fix y, fix z)
  * the version */
 static long head_of(const uint8_t *buf, long len, int *version)
 {
-    *version = 10;
+    *version = 11;
     if (len >= SAVE_HEAD && !memcmp(buf, MAGIC, 16))
+        return SAVE_HEAD;
+    *version = 10;
+    if (len >= SAVE_HEAD && !memcmp(buf, MAGIC_10, 16))
         return SAVE_HEAD;
     *version = 9;
     if (len >= SAVE_HEAD && !memcmp(buf, MAGIC_9, 16))
@@ -416,9 +421,13 @@ static int the_rest(const uint8_t *buf, long len, long *at, SaveInfo *s, Game *g
         !place_ok(s->bed_x, s->bed_z, s->bed_y, s->bed_realm) || xp > XP_MAX || s->raining > 1 || left > WEATHER_MAX_MS)
         return -1;
     s->xp = (int)xp, s->weather_ms = (int)left;
-    for (int i = 25; i < MORE; i++)
+    const int first = s->version < 11 ? 25 : 28;          /* (the dragon's three bytes: all 0 while it is whole) */
+    for (int i = first; i < MORE; i++)
         if ((i < 28 || i >= 32) && buf[p + i])
             return -1;
+    s->dragon = DRAGON_HP - buf[p + 25], s->broken = buf[p + 26], s->beaten = buf[p + 27];
+    if (s->dragon < 0 || s->beaten > 3 || s->beaten == 2 || (s->beaten && s->dragon))
+        return -1;
     p += MORE;
     for (int i = HEAD_SLOTS; i < BAG_SLOTS && !old; i++, p += 2)
         s->inv[i].item = buf[p], s->inv[i].count = buf[p + 1];
@@ -620,6 +629,7 @@ int save_check(const uint8_t *buf, long len, SaveInfo *info)
     SaveInfo s;
     memset(&s, 0, sizeof s);
     s.version = version;
+    s.dragon = DRAGON_HP;
     s.food = FOOD_MAX, s.sated = SATED_MAX / 4, s.weather_ms = WEATHER_FIRST_MS;
     s.seed = get32(buf + 24);
     s.x = (fix)get32(buf + 28), s.y = (fix)get32(buf + 32), s.z = (fix)get32(buf + 36);

@@ -85,6 +85,7 @@ static void game_reset(Game *g, int mode)
     boats_reset(&g->boats), carts_reset(&g->carts), fish_reset(&g->fishing), falls_reset(&g->falls);
     memset(&g->hunt, 0, sizeof g->hunt);
     g->map_open = g->map_drawn = 0;
+    g->gate = (Gate){0}, dragon_reset(&g->dragon), g->ending = g->wings_ms = 0;
     g->clock_off = 0;
 }
 
@@ -145,6 +146,9 @@ int game_load(Game *g, const uint8_t *buf, long len)
     g->player.yaw = s.yaw;
     g->player.pitch = s.pitch;
     g->day_ms = s.day_ms;
+    g->dragon.hp = s.dragon, g->dragon.broken = (uint8_t)s.broken, g->dragon.beaten = s.beaten & 1, g->dragon.ended = s.beaten >> 1;
+    if (s.realm == REALM_END)
+        dragon_arrive(g);
     g->has_ring = s.has_ring, g->ring_x = s.ring_x, g->ring_y = s.ring_y, g->ring_z = s.ring_z;
     hand_reset(&g->hand, &g->player, game_held(g));
     you_reset(&g->you, &g->player);
@@ -249,6 +253,14 @@ static int beside_bed(const World *w, int x, int y, int z, fix *px, fix *py, fix
     return 0;
 }
 
+static void set_day(const Game *g);
+/* The light of the realm you have come to, at once. */
+static void day_now(const Game *g)
+{
+    set_day(g);
+    render_day_now();
+}
+
 /* The window round (x, z) of that realm, made again if it has to be. */
 static void go_to(Game *g, int realm, int x, int z)
 {
@@ -264,9 +276,9 @@ static void go_to(Game *g, int realm, int x, int z)
         worldgen_at(&g->world, g->world.seed, x, z);
 }
 
-void game_wake(Game *g)
+/* Your bed, or where the world began: its window is made, and *x .. *z is the place there. */
+static void to_bed(Game *g, fix *px, fix *py, fix *pz)
 {
-    boats_leave(g), carts_leave(g);
     fix x = g->spawn_x, y = g->spawn_y, z = g->spawn_z;
     int by_bed = 0;
     if (g->has_bed) {
@@ -278,6 +290,17 @@ void game_wake(Game *g)
     }
     if (!by_bed)
         go_to(g, REALM_SURFACE, FLOOR(x), FLOOR(z));
+    *px = x, *py = y, *pz = z;
+}
+
+void game_wake(Game *g)
+{
+    fix x, y, z;
+    const int was = g->world.realm;
+    boats_leave(g), carts_leave(g);
+    to_bed(g, &x, &y, &z);
+    if (was == REALM_END)
+        day_now(g);
     g->rift_ms = 0, g->rift_armed = 1;
     animals_leave(&g->animals, g->frame);
     foes_reset(&g->foes, g->frame), caves_reset(&g->caves);
@@ -298,8 +321,8 @@ int game_in_ring(const Game *g)
 {
     const Player *p = &g->player;
     const int x = FLOOR(p->x), y = FLOOR(p->y), z = FLOOR(p->z);
-    if (g->world.realm == REALM_DEEPS)
-        return 0;                       /* (the rifts are between the surface and the Hollow) */
+    if (g->world.realm == REALM_DEEPS || g->world.realm == REALM_END)
+        return 0;                       /* (the rifts are between the surface and the Netherglow) */
     for (int dx = -1; dx <= 1; dx++)
         for (int dz = -1; dz <= 1; dz++)
             if ((dx || dz) && world_get(&g->world, x + dx, y, z + dz) != B_RIFT_STONE)
@@ -316,7 +339,7 @@ static void edit_if(World *w, int x, int y, int z, Block b)
         world_edit(w, x, y, z, b);
 }
 
-/* Arriving in the Hollow at column (x, z): a cleared room with a cinder floor and a ring of
+/* Arriving in the Netherglow at column (x, z): a cleared room with a cinder floor and a ring of
  * rift stones round the middle, so the way back is there. Returns the feet y. */
 static int hollow_arrival(World *w, int x, int z)
 {
@@ -350,6 +373,7 @@ static void arrive(Game *g, fix px, fix py, fix pz, int yaw)
     foes_reset(&g->foes, g->frame), caves_reset(&g->caves);
     arrows_reset(&g->arrows);
     g->rift_ms = 0, g->rift_armed = 0, g->travelling = 0, g->portal_ms = -1;
+    g->gate = (Gate){0};
     g->break_at = -1;
     g->changes++;                       /* worth saving: where you are has changed */
 }
@@ -556,7 +580,7 @@ void game_travel(Game *g)
         world_to_realm(w, REALM_HOLLOW);
         worldgen_at(w, w->seed, x, z);
         px = FIX(x) + FIX_ONE / 2, py = FIX(hollow_arrival(w, x, z)), pz = FIX(z) + FIX_ONE / 2;
-        game_note(g, "The Hollow");
+        game_note(g, "The Netherglow");
     } else {
         world_to_realm(w, REALM_SURFACE);
         const int rx = g->has_ring ? g->ring_x : FLOOR(g->spawn_x);
@@ -568,6 +592,33 @@ void game_travel(Game *g)
         game_note(g, "Back under the sky");
     }
     arrive(g, px, py, pz, yaw);
+}
+
+void game_gate(Game *g)
+{
+    World *w = &g->world;
+    fix x, y, z;
+    falls_down(g);
+    if (w->realm != REALM_END) {
+        world_to_realm(w, REALM_END);
+        worldgen_at(w, w->seed, END_X, END_Z);
+        for (int dx = -2; dx <= 2; dx++)            /* whatever became of it: something to stand on, and room */
+            for (int dz = -2; dz <= 2; dz++)
+                for (int k = -1; k < 3; k++)
+                    edit_if(w, END_X + dx, END_FLOOR + k, END_Z + dz, k < 0 ? B_OBSIDIAN : B_AIR);
+        arrive(g, FIX(END_X) + FIX_ONE / 2, FIX(END_FLOOR), FIX(END_Z) + FIX_ONE / 2, DEG(270));
+        dragon_arrive(g);
+        game_note(g, "The World's End");
+        g->note_ms = 4000;
+    } else {
+        boats_leave(g), carts_leave(g);
+        to_bed(g, &x, &y, &z);
+        arrive(g, x, y, z, g->player.yaw);
+        game_note(g, w->realm == REALM_SURFACE ? "Back under the sky" : "Home again");
+        if (g->dragon.beaten && !g->dragon.ended)
+            g->dragon.ended = 1, g->ending = 1;
+    }
+    day_now(g);
 }
 
 Camera game_camera(const Game *g)
@@ -714,6 +765,7 @@ static void view_update(Game *g, int dt_ms)
     g->view_out = next < room ? next : room;
 }
 
+static void hurt(Game *g, int points, int by, int from);
 static void find_target(Game *g)
 {
     Camera c = game_camera(g);
@@ -733,7 +785,7 @@ static void find_target(Game *g)
     g->foe_at = foes_pick(&g->foes, c.x, c.y, c.z, fx, fy, fz, g->aim < STRIKE_REACH ? g->aim : STRIKE_REACH, &fd);
     if (g->foe_at >= 0)
         g->aim = fd, g->target.hit = 0, g->animal_at = -1;
-    boats_aim(g), carts_aim(g);
+    boats_aim(g), carts_aim(g), dragon_aim(g);
 }
 
 /* Coming into a village: its name. */
@@ -760,6 +812,11 @@ static void use_one(Game *g)
 }
 
 void game_use_one(Game *g) { use_one(g); }
+void game_hurt(Game *g, int points, int by)
+{
+    if (g->mode == MODE_SURVIVAL && !g->knocked_out)
+        hurt(g, points, by, FROM_NOWHERE);
+}
 uint32_t game_rnd(Game *g) { return rnd(g); }
 
 /* What you hold wears; when it breaks, it says so. */
@@ -965,7 +1022,7 @@ static void foes(Game *g, int dt)
     const int stir = caves_update(&g->caves, &g->world, &g->foes, &you, &g->chips, dug || !you.quiet, dt);
     if (stir)
         game_note(g, stir == CAVES_WOKEN ? "It has woken. Don't make a sound" : g->caves.cries > 1 ? "The horn cries again. It is near" : "A horn cries out in the dark");
-    const Blow b = g->foes.blow;
+    const Blow b = g->foes.blow.points ? g->foes.blow : g->dragon.blow;
     if (g->foes.blast)
         blast(g, g->foes.blast_x, g->foes.blast_y, g->foes.blast_z, g->foes.blast == 2 ? 34 : 105);
     g->safe_ms = g->safe_ms > dt ? g->safe_ms - dt : 0;
@@ -1077,20 +1134,27 @@ static void arrows(Game *g, int dt)
 
 /* Strike the creature aimed at: at once when the key goes down, then again and again while
  * it is held. */
-static void strike(Game *g)
+int game_strike(Game *g)
 {
-    if (g->strike_ms)
-        return;
     g->strike_ms = item_blow_ms(game_held(g));
     hand_do(&g->hand, HAND_SWING);
     const uint8_t rune = g->inv[g->slot].count ? g->inv[g->slot].enchant : 0;
-    foe_struck(g, g->foe_at, blow_now(g, rune), enchant_level(rune, E_FORCE),
-               enchant_level(rune, E_PLENTY), g->player.x, g->player.z);
+    const int points = blow_now(g, rune);
     int level;
     const int tool = item_tool(game_held(g), &level);
     if (tool)
         wear_held(g, tool == TOOL_SWORD ? 1 : 2);
     g->tired += 25;
+    return points;
+}
+
+static void strike(Game *g)
+{
+    if (g->strike_ms)
+        return;
+    const uint8_t rune = g->inv[g->slot].count ? g->inv[g->slot].enchant : 0;
+    const int points = game_strike(g);
+    foe_struck(g, g->foe_at, points, enchant_level(rune, E_FORCE), enchant_level(rune, E_PLENTY), g->player.x, g->player.z);
 }
 
 /* survival: falls, air under water, food, health coming back */
@@ -1290,7 +1354,7 @@ static void take_out(Game *g, int block, int x, int y, int z)
 static void swing(Game *g, const Input *in)
 {
     const Pick *t = &g->target;
-    if (in->break_held && g->foe_at < 0 && g->hand.act != HAND_SWING &&
+    if (in->break_held && g->foe_at < 0 && !g->dragon.at && g->hand.act != HAND_SWING &&
         (t->hit || (!g->hit_held && g->animal_at < 0))) {
         hand_do(&g->hand, HAND_SWING);
         if (t->hit && g->mode == MODE_SURVIVAL)
@@ -1513,7 +1577,7 @@ void game_burst(Game *g, fix mx, fix my, fix mz)
     blast(g, x, y, z, 160);
     settle(g, x, y, z, 6);
     falls_thrown(&g->falls, mx, my, mz);
-    drops_blast(&g->drops, &g->world, mx, my, mz), boats_blast(g, mx, my, mz), carts_blast(g, mx, my, mz);
+    drops_blast(&g->drops, &g->world, mx, my, mz), boats_blast(g, mx, my, mz), carts_blast(g, mx, my, mz), dragon_blast(g, mx, my, mz);
     chips_puff(&g->chips, mx, my, mz, FIX(2), 250, 220, 160, 12);
     for (int k = -1; k < FOES_MAX + ANIMALS_MAX; k++) {
         const Foe *f = k >= 0 && k < FOES_MAX ? &g->foes.f[k] : 0;
@@ -1691,6 +1755,10 @@ static void lie_down(Game *g)
     const Pick *t = &g->target;
     if (g->world.realm == REALM_EMBER) {
         game_note(g, "Too hot to sleep here");
+        return;
+    }
+    if (g->world.realm == REALM_END) {
+        game_note(g, "There is no night here to sleep through");
         return;
     }
     g->has_bed = 1, g->bed_realm = g->world.realm, g->bed_x = t->x, g->bed_y = t->y, g->bed_z = t->z;
@@ -2071,7 +2139,7 @@ static void strike_fire(Game *g)
         light_keg(g, t->x, t->y, t->z, KEG_MS);
     } else {
         chips_puff(&g->chips, FIX(x) + FIX_ONE / 2, FIX(y) + FIX_ONE / 2, FIX(z) + FIX_ONE / 2, FIX_ONE / 4, 255, 170, 60, 4);
-        if (g->world.realm != REALM_HOLLOW && world_get(&g->world, t->x, t->y, t->z) == B_OBSIDIAN && game_open_portal(g, x, y, z))
+        if (g->world.realm != REALM_HOLLOW && g->world.realm != REALM_END && world_get(&g->world, t->x, t->y, t->z) == B_OBSIDIAN && game_open_portal(g, x, y, z))
             game_note(g, "A portal opens");
     }
     wear_held(g, 1);
@@ -2171,16 +2239,21 @@ static void place(Game *g, const Input *in, int dt)
         eat(g, item, dt), eats = 1;
     } else if (item == I_BOW && !g->draw_ms) {
         bow(g, in, press, dt);
-    } else if (press && in->ok && (map_use(g, item) || fish_use(g, item) || hunt_use(g, item))) {
+    } else if (press && in->ok && (gate_use(g, item) || map_use(g, item) || fish_use(g, item) || hunt_use(g, item))) {
         g->place_wait = ACT_REPEAT_MS;
     } else if (press && item == I_HORN) {
         blow_horn(g);
+    } else if (press && item == I_WINGS && g->mode == MODE_CREATIVE) {      /* (on or off: nothing is used up) */
+        const int on = g->worn[1].count;
+        g->worn[1] = on ? (Slot){0} : (Slot){.item = I_WINGS, .count = 1};
+        hand_do(&g->hand, HAND_PUT);
+        game_note(g, on ? "You take them off" : "Jump as you fall, and glide");
     } else if (press && item_worn(item) && g->mode == MODE_SURVIVAL) {
         Slot *a = &g->inv[g->slot], *b = &g->worn[item_worn(item) - 1];
         const Slot was = *b;
         *b = *a, *a = was;
         hand_do(&g->hand, HAND_PUT);
-        game_note(g, was.count ? "You change armour" : "You put it on");
+        game_note(g, item == I_WINGS ? "Jump as you fall, and glide" : was.count ? "You change armour" : "You put it on");
     } else if (press && (item == I_BUCKET || item == I_WATER_BUCKET || item == I_LAVA_BUCKET)) {
         bucket(g, item);
     } else if (press && item == I_MILK_BUCKET) {
@@ -2230,11 +2303,32 @@ static void sleep_on(Game *g, int dt)
     game_note(g, "Good morning");
 }
 
+/* In the open gate: through it at once. And at the World's End, under everything: the void. */
+static void gate_near(Game *g)
+{
+    const Player *const p = &g->player;
+    const int x = FLOOR(p->x), y = FLOOR(p->y), z = FLOOR(p->z);
+    if (world_get(&g->world, x, y, z) == S_GATE || world_get(&g->world, x, y + 1, z) == S_GATE) {
+        g->travelling = 3;
+    } else if (g->world.realm == REALM_END && y < 2) {
+        if (g->mode == MODE_SURVIVAL) {
+            hurt(g, HEALTH_MAX, HURT_VOID, FROM_NOWHERE);
+        } else {
+            player_place(&g->player, &g->world, FIX(END_X) + FIX_ONE / 2, FIX(END_FLOOR), FIX(END_Z) + FIX_ONE / 2);
+            game_note(g, "The void gives you back");
+        }
+    }
+    for (int i = 0; i < DROPS_MAX && g->world.realm == REALM_END; i++)
+        if (g->drops.d[i].alive && g->drops.d[i].realm == REALM_END && g->drops.d[i].y < FIX(2))
+            g->drops.d[i].alive = 0;
+}
+
 void game_update(Game *g, const Input *in, int dt_ms)
 {
     static const Input none;
     if (g->travelling) {                /* the loading screen is up: go now */
-        g->travelling == 2 ? game_portal(g) : game_travel(g);
+        g->travelling == 3 ? game_gate(g) : g->travelling == 2 ? game_portal(g) : game_travel(g);
+        render_arrived();
         g->frame++;
         return;
     }
@@ -2250,6 +2344,11 @@ void game_update(Game *g, const Input *in, int dt_ms)
     if (g->knocked_out) {
         if (in->ok)
             game_wake(g);
+        g->frame++;
+        return;
+    }
+    if (g->ending) {
+        ending_update(g, in, dt_ms);
         g->frame++;
         return;
     }
@@ -2275,10 +2374,16 @@ void game_update(Game *g, const Input *in, int dt_ms)
     const Input *move = g->bag_open || g->sleep_ms > 0 ? &none : in;
     g->player.can_fly = g->mode == MODE_CREATIVE;
     g->player.slowed = g->eat_ms > 0 || g->draw_ms > 0;
+    g->player.winged = g->worn[1].count && g->worn[1].item == I_WINGS;
     g->player.hungry = g->mode == MODE_SURVIVAL && g->food <= FOOD_RUNS;
     if (!boats_ride(g, move, dt_ms) && !carts_ride(g, move, dt_ms)) {
         cross_over(g, dt_ms);
         player_update(&g->player, &g->world, move, dt_ms);
+    }
+    if (g->player.gliding && (g->wings_ms += dt_ms) >= 1000) {      /* a second in the air wears them */
+        g->wings_ms -= 1000;
+        if (g->mode == MODE_SURVIVAL && slot_wear(&g->worn[1], 1, rnd(g) >> 4))
+            game_note(g, "Your wings are worn through");
     }
     boats_update(g, dt_ms), carts_update(g, dt_ms);
     fish_update(g, dt_ms);
@@ -2353,11 +2458,14 @@ void game_update(Game *g, const Input *in, int dt_ms)
                 g->travelling = 2;
         }
     }
+    gate_near(g);
+    gate_update(g, dt_ms);
     find_target(g);
-    if (g->mode == MODE_SURVIVAL)
+    if (g->mode == MODE_SURVIVAL && !g->knocked_out)
         body(g, dt_ms);
     if (!g->knocked_out)
-        foes(g, dt_ms), defenders(g);
+        dragon_update(g, dt_ms), foes(g, dt_ms), defenders(g);
+    dragon_arrows(g, dt_ms);
     arrows(g, dt_ms);
     falls_update(g, dt_ms);
     sparks(g, dt_ms);
@@ -2410,7 +2518,7 @@ void game_update(Game *g, const Input *in, int dt_ms)
         act_on_animal(g, move);
     g->scare_held = g->animal_at >= 0 && move->break_held;
     swing(g, move);
-    if (boats_struck(g, move) || carts_struck(g, move)) {
+    if (boats_struck(g, move) || carts_struck(g, move) || dragon_struck(g, move)) {
         ;
     } else if (g->mode == MODE_SURVIVAL) {
         break_survival(g, move, dt_ms);
@@ -2558,9 +2666,10 @@ static void draw_hud(Game *g, uint16_t *fb)
         draw_fill(fb, cx - 8, cy + 10, 16 * g->draw_ms / DRAW_MS, 2, g->draw_ms < DRAW_MS ? RGB(236, 236, 236) : RGB(128, 255, 32));
     }
     /* the creature you are fighting: its name and what health it has left */
-    if (g->foe_ms > 0 && g->foe_of) {
-        const char *s = foe_name(g->foe_kind);
-        const int w = 182, x = (SCREEN_W - w) / 2, left = w * (g->foe_hp > 0 ? g->foe_hp : 0) / g->foe_of;
+    const int dragon = dragon_here(g) && !(g->foe_ms > 0 && g->foe_of);
+    if ((g->foe_ms > 0 && g->foe_of) || dragon) {
+        const char *s = foe_name(dragon ? F_DRAGON : g->foe_kind);
+        const int w = 182, x = (SCREEN_W - w) / 2, left = dragon ? (w * g->dragon.hp + DRAGON_HP - 1) / DRAGON_HP : w * (g->foe_hp > 0 ? g->foe_hp : 0) / g->foe_of;
         ui_centred(fb, s, SCREEN_W / 2, 3, UI_WHITE);
         draw_fill(fb, x, 13, w, 5, RGB(76, 0, 8)), draw_fill(fb, x + 1, 14, w - 2, 1, RGB(110, 8, 20));
         if (left)
@@ -2675,7 +2784,7 @@ static void draw_knocked_out(const Game *g, uint16_t *fb)
     else
         snprintf(by, sizeof by, "%s", g->hurt_by == HURT_AIR ? "You ran out of air" : g->hurt_by == HURT_HUNGER ? "You had nothing to eat"
                  : g->hurt_by == HURT_LAVA ? "You fell in the lava" : g->hurt_by == HURT_FIRE ? "You burned up"
-                 : g->hurt_by == HURT_BLAST ? "You were too near the blast" : g->hurt_by == HURT_BLOCK ? "A block fell on you" : "You fell too far");
+                 : g->hurt_by == HURT_BLAST ? "You were too near the blast" : g->hurt_by == HURT_BLOCK ? "A block fell on you" : g->hurt_by == HURT_VOID ? "You fell into the void" : "You fell too far");
     /* the view, red: a third of it, more red further down */
     for (int y = 0; y < SCREEN_H; y++) {
         const uint16_t red = (uint16_t)((7 + y * 7 / SCREEN_H) << 11);
@@ -2701,7 +2810,7 @@ static int animal_shows(const Game *g, const Camera *c, int i)
 }
 
 /* All that is drawn as boxes: the animals, the chips in the air, and you from outside. */
-#define GAME_BOXES (ANIMALS_MAX * ANIMAL_BOXES + FOES_BOXES + ARROWS_MAX + CHIPS_MAX + YOU_BOXES + BOATS_BOXES + CARTS_BOXES + FISH_BOXES)
+#define GAME_BOXES (ANIMALS_MAX * ANIMAL_BOXES + FOES_BOXES + ARROWS_MAX + CHIPS_MAX + YOU_BOXES + BOATS_BOXES + CARTS_BOXES + FISH_BOXES + DRAGON_BOXES)
 static int game_boxes(const Game *g, const Camera *eye, int out_of_you, RBox *out)
 {
     const Camera *outside = out_of_you ? eye : 0;
@@ -2711,6 +2820,7 @@ static int game_boxes(const Game *g, const Camera *eye, int out_of_you, RBox *ou
             skip |= 1u << i;
     int n = animals_boxes_but(&g->animals, skip, out, ANIMALS_MAX * ANIMAL_BOXES);
     n += foes_boxes(&g->foes, ANIMALS_MAX + 1, out + n, FOES_BOXES);
+    n += dragon_boxes(g, eye, out + n, DRAGON_BOXES);
     n += arrows_boxes(&g->arrows, out + n, ARROWS_MAX);
     n += chips_boxes(&g->chips, out + n, CHIPS_MAX);
     n += boats_boxes(g, eye, out + n, BOATS_BOXES);
@@ -2739,7 +2849,7 @@ static int game_sprites(const Game *g, RSprite *out)
         s->px = d->s.count ? picture_of(d->s.item) : SPRITE_PIXELS[SPR_ORB];
         s->glow = !d->s.count;
     }
-    return n;
+    return n + gate_sprites(g, out + n);
 }
 
 /* How cracked the block being broken looks: 1 .. CRACK_STAGES, 0 none. */
@@ -2793,7 +2903,7 @@ void game_picture_keys(const Game *g, int scale, uint32_t key[GAME_KEYS])
     for (int i = 0; i < nf; i++)
         if (render_ball_seen(&c, falls[i].x + FIX_ONE / 2, falls[i].y + FIX_ONE / 2, falls[i].z + FIX_ONE / 2, FIX_ONE))
             MIX(falls[i].x), MIX(falls[i].y), MIX(falls[i].z), MIX(falls[i].b | falls[i].lit << 16);
-    static RSprite sprites[DROPS_MAX];
+    static RSprite sprites[DROPS_MAX + GATE_SPRITES];
     const int ns = game_sprites(g, sprites);
     for (int i = 0; i < ns; i++)
         if (render_ball_seen(&c, sprites[i].x, sprites[i].y, sprites[i].z, FIX_ONE / 2))
@@ -2820,7 +2930,7 @@ void game_picture_keys(const Game *g, int scale, uint32_t key[GAME_KEYS])
     MIX(g->note_ms > 0 ? (uint32_t)(uintptr_t)g->note : 0), MIX(g->name_ms > 0);
     MIX(g->show_info), MIX(g->rift_ms), MIX(g->hurt_ms > 0 ? 1 + g->hurt_from : 0);
     MIX(g->player.chill_ms ? 1 + g->chill_by : 0), MIX(g->hud_off);
-    MIX(g->foe_ms > 0 ? 1 + g->foe_kind + g->foe_hp * 16 : 0);
+    MIX(g->foe_ms > 0 ? 1 + g->foe_kind + g->foe_hp * 16 : 0), MIX(dragon_here(g) ? 1 + g->dragon.hp : 0);
     MIX(g->draw_ms), MIX(map_hud_key(g));
     MIX(g->break_at), MIX(g->break_done), MIX(g->break_need), MIX(outside ? (uint32_t)g->aim : hand_key(&g->hand));
     key[KEY_HUD] = h;
@@ -2867,7 +2977,7 @@ static int32_t view_setup(Game *g, Camera *c)
     const int outside = game_view_camera(g, c);
     set_day(g);
     render_set_boxes(boxes, game_boxes(g, c, outside, boxes));
-    static RSprite sprites[DROPS_MAX];
+    static RSprite sprites[DROPS_MAX + GATE_SPRITES];
     render_set_sprites(sprites, game_sprites(g, sprites));
     static RFall falls[FALLS_MAX];
     render_set_falls(falls, falls_shown(&g->falls, falls));
@@ -2888,8 +2998,13 @@ int game_bag_still(const Game *g)
 
 void game_draw(Game *g, uint16_t *fb, int scale)
 {
-    if (game_bag_still(g))
+    if (!g->ending && game_bag_still(g))
         return;
+    if (g->ending) {
+        ending_draw(g, fb);
+        g->map_drawn = g->bag_drawn = 0;
+        return;
+    }
     if (g->map_open && !g->knocked_out) {
         g->map_drawn = map_draw(g, fb);
         if (g->map_drawn)
@@ -2925,10 +3040,10 @@ void game_draw(Game *g, uint16_t *fb, int scale)
         return;
     }
     if (g->travelling) {                /* shown while the other realm is made */
-        const int ember = g->travelling == 2;
+        const int ember = g->travelling == 2, gate = g->travelling == 3;
         ui_dirt(fb, 0, SCREEN_H, 4);
-        ui_centred(fb, g->world.realm != REALM_SURFACE ? "Back to the surface" : ember ? "Into the Ember" : "Into the Hollow", SCREEN_W / 2, 100, UI_WHITE);
-        ui_centred(fb, ember ? "Through the portal..." : "Through the rift...", SCREEN_W / 2, 122, ember ? RGB(200, 130, 240) : RGB(140, 220, 210));
+        ui_centred(fb, gate ? g->world.realm == REALM_END ? "Home" : "To the World's End" : g->world.realm != REALM_SURFACE ? "Back to the surface" : ember ? "Into the Ember" : "Into the Netherglow", SCREEN_W / 2, 100, UI_WHITE);
+        ui_centred(fb, gate ? "Through the gate..." : ember ? "Through the portal..." : "Through the rift...", SCREEN_W / 2, 122, ember ? RGB(200, 130, 240) : RGB(140, 220, 210));
         return;
     }
     Camera c;

@@ -19,7 +19,7 @@
  * Then what the game has gained since: start-up
  * split into the world, the light tables and the first frame; chunks made one at a time;
  * a night view and a light change; full detail; a cave; under water; six animals close; a
- * trip to the Hollow and two views there. A speed check at the start and the end (a fixed
+ * trip to the Netherglow and two views there. A speed check at the start and the end (a fixed
  * sum, and a walk through the world's memory) says whether the calculator ran at its
  * usual speed: on 2026-12-21 one run went 1.38 times slower for no reason in the program.
  */
@@ -651,9 +651,59 @@ static void moving(void)
     glog_flush(&glog);
 }
 
+/* The World's End (2.7): whole frames of the game, its dragon away, in flight and sitting, breathing. */
+static void worlds_end(void)
+{
+    static const Input none;
+    static const struct { const char *name; int x, y, z, yaw, pitch, at; } SEE[] = {
+        {"over the island", -36, 34, 0, 90, -12, 0}, {"the fountain from the ground", 12, 0, 9, 233, 4, 0}, {"the dragon in flight", -8, 0, 4, 0, 28, 1},
+        {"the dragon close, breathing", 7, 0, 1, 262, 6, 2}};
+    if (esc())
+        return;
+    message("BENCHMARK", "THE WORLD'S END");
+    game_free(&game);
+    if (game_init(&game, SEED, MODE_CREATIVE))
+        return;
+    game.clock_off = 1;
+    World *const w = &game.world;
+    const uint32_t t = clock_us();
+    world_to_realm(w, REALM_DEEPS), game_gate(&game);
+    const uint32_t made = clock_us() - t;
+    Dragon *const d = &game.dragon;
+    for (int k = 0; k < (int)(sizeof SEE / sizeof *SEE) && !esc(); k++) {
+        int y = SEE[k].y;
+        for (y = y ? y : WORLD_H - 1; !SEE[k].y && y > 1 && !block_solid(world_get(w, SEE[k].x, y - 1, SEE[k].z)); y--)
+            ;
+        player_place(&game.player, w, FIX(SEE[k].x) + FIX_ONE / 2, FIX(y), FIX(SEE[k].z) + FIX_ONE / 2);
+        game.player.yaw = DEG(SEE[k].yaw), game.player.pitch = DEG(SEE[k].pitch), game.player.flying = 1;
+        uint32_t a = 0, thinks = 0;
+        for (int f = 0; f <= 2 * FRAMES; f++) {
+            if (f == 1)
+                a = clock_us(), thinks = 0;
+            /* it is held where it is seen */
+            d->hp = DRAGON_HP / 2, d->beaten = 0, d->broken = 0, d->ms = 9000;
+            if (SEE[k].at == 0)
+                d->mode = D_CIRCLE, d->x = FIX(-90), d->z = FIX(90), d->y = FIX(45);
+            else if (SEE[k].at == 1)
+                d->mode = D_CIRCLE, d->x = FIX(-9), d->z = FIX(12), d->y = FIX(y + 6), d->yaw = DEG(80);
+            else
+                d->mode = D_PERCH, d->x = d->z = FIX_ONE / 2, d->y = FIX(END_FLOOR + 5), d->yaw = DEG(90), d->breath_ms = 1500;
+            const uint32_t b = clock_us();
+            game_update(&game, &none, 33);
+            thinks += clock_us() - b;
+            game_draw(&game, fb, 2);
+        }
+        a = (clock_us() - a) / (2 * FRAMES);
+        lcd_blit(fb, SCR_320x240_565);
+        glog_line(&glog, clock_ms(), "what moves: the World's End, %s: %u.%u ms a frame, %u.%u of it thinking", SEE[k].name, MS(a), MS(thinks / (2 * FRAMES)));
+        glog_flush(&glog);
+    }
+    glog_line(&glog, clock_ms(), "what moves: the World's End made in %u ms", (unsigned)(made / 1000));
+}
+
 static void hollow_trip(const Player *start)
 {
-    /* the Hollow: the trip (the window made again there, the cave table relit), two views */
+    /* the Netherglow: the trip (the window made again there, the cave table relit), two views */
     message("BENCHMARK", "THE HOLLOW");
     {
         game.player = *start;
@@ -669,7 +719,7 @@ static void hollow_trip(const Player *start)
         const uint32_t v1 = time_view(&c, 2, 0, 0);
         c = look(at.x, at.y, at.z, 200, -8);
         const uint32_t v2 = time_view(&c, 2, 0, 0);
-        glog_line(&glog, clock_ms(), "the Hollow: trip %u ms, first frame there %u ms; at %d %d %d "
+        glog_line(&glog, clock_ms(), "the Netherglow: trip %u ms, first frame there %u ms; at %d %d %d "
                   "facing 30 %u.%u ms, facing 200 %u.%u ms", (unsigned)(trip / 1000),
                   (unsigned)(first / 1000), FLOOR(at.x), FLOOR(at.y), FLOOR(at.z), MS(v1), MS(v2));
     }
@@ -681,9 +731,9 @@ static void arrivals(void)
     if (game_init(&game, 605544043u, MODE_CREATIVE))
         return;
     game.clock_off = 1;
-    /* ---- the Hollow and the Ember, where you arrive ---- */
+    /* ---- the Netherglow and the Ember, where you arrive ---- */
     for (int which = 0; which < 2 && !esc(); which++) {
-        message("BENCHMARK", which ? "THE EMBER" : "THE HOLLOW");
+        message("BENCHMARK", which ? "THE EMBER" : "THE NETHERGLOW");
         if (game.world.realm != REALM_SURFACE)
             game_travel(&game);
         const uint32_t a = clock_us();
@@ -696,7 +746,7 @@ static void arrivals(void)
             sum += ms[v] = time_view(&c, 2, 0, 0);
         }
         glog_line(&glog, clock_ms(), "%s: made in %u ms; drawing %u.%u %u.%u %u.%u %u.%u ms, average %u.%u",
-                  which ? "the Ember" : "the Hollow", (unsigned)(made / 1000), MS(ms[0]), MS(ms[1]), MS(ms[2]), MS(ms[3]), MS(sum / 4));
+                  which ? "the Ember" : "the Netherglow", (unsigned)(made / 1000), MS(ms[0]), MS(ms[1]), MS(ms[2]), MS(ms[3]), MS(sum / 4));
         glog_flush(&glog);
     }
 }
@@ -804,11 +854,12 @@ int main(int argc, char **argv)
 
     const Player start = game.player;
 #ifdef BENCH_MOVING                        /* make ... MOVING=1: only what moves */
+    worlds_end();
     moving();
     finish("done");
     return 0;
 #endif
-#ifdef BENCH_PONDS                         /* make ... PONDS=1: only the ponds and the Hollow, in about 25 s */
+#ifdef BENCH_PONDS                         /* make ... PONDS=1: only the ponds and the Netherglow, in about 25 s */
     hollow_trip(&start);
     ponds();
     arrivals();
@@ -1483,6 +1534,7 @@ int main(int argc, char **argv)
     hollow_trip(&start);
     ponds();
     arrivals();
+    worlds_end();
     moving();
     speed_check("at the end");
     onchip_end();

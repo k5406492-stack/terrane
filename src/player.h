@@ -51,6 +51,8 @@ typedef struct {
     fix duck;                /* how much lower the eyes are for it */
     int hungry;              /* too hungry to run */
     int slowed;              /* (drawing a bow, eating) */
+    int winged, gliding;     /* wings on your back (2.7); they carry you */
+    int jump_was;
 } Player;
 
 /* 0: the eyes keep level (no bob, no dip); for the pause menu's STEP SWAY button */

@@ -59,6 +59,11 @@ enum {
     SPR_RAIL_BEND,
     SPR_RAIL_POWER,
     SPR_RAIL_POWER_ON,
+    SPR_FRAME_TOP,
+    SPR_FRAME_SIDE,
+    SPR_FRAME_EYE,
+    SPR_GATE,
+    SPR_EGG,
     SPRITES
 };
 

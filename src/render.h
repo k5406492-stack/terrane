@@ -82,13 +82,16 @@ int render_cave_ready(void);
 int render_sharp_ready(void);
 
 /* The light things stand in, 256 full, for r g b: by day and night (light as above), in the
- * Hollow, or in a cave (all of it: caves are dark only by their fog). */
+ * Netherglow, or in a cave (all of it: caves are dark only by their fog). */
 void render_light_at(int light, int realm, int underground, int rgb[3]);
 
 /* Which realm the cave tables are lit for (REALM_SURFACE or REALM_HOLLOW, world.h): the
- * Hollow is dimmer and violet, with its glowing blocks at full colour. A change rebuilds
+ * Netherglow is dimmer and violet, with its glowing blocks at full colour. A change rebuilds
  * them at once (about 110 ms on the calculator; done while the loading screen is up). */
 void render_set_realm(int realm);
+/* Come to another realm, the loading screen still up: build them all now rather than a piece a frame (back from the Ember
+ * the first second ran at two thirds of the speed). Not at the World's End, which has no caves. */
+void render_arrived(void);
 
 /* A box to draw over the world (animals, part G): centre, half sizes along its own axes
  * (x across, z forward) turned by yaw, and a colour; glow: not darkened by night. group:

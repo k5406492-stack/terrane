@@ -14,7 +14,7 @@ void worldgen(World *w, uint32_t seed);
  * around block column (x, z) instead. */
 void worldgen_at(World *w, uint32_t seed, int x, int z);
 
-/* The Hollow's floor height at (x, z): the first open block over its cinder (part F). */
+/* The Netherglow's floor height at (x, z): the first open block over its cinder (part F). */
 int worldgen_hollow_floor(uint32_t seed, int x, int z);
 
 /* The ember world's (2.0): lava stands up to EMBER_LAVA; at (x, z) the first open block over its
@@ -25,6 +25,17 @@ int worldgen_ember_floor(uint32_t seed, int x, int z, int *ceil);
 #define FORT_FLOOR 24
 int worldgen_fortress(uint32_t seed, int ax, int az, int *x, int *z);
 
+/* The World's End (2.7): the great island is level at END_FLOOR (the first open block) round the
+ * fountain at (0, 0); you arrive at (END_X, END_Z). The first open block over its rock at (x, z)
+ * (without towers and pillars; the great island only), -1 for the void; and pillar i's middle, y
+ * over its top, and its reach (returned). */
+#define END_FLOOR 28
+#define END_X 40
+#define END_Z 0
+#define END_PILLARS 8
+int worldgen_end_floor(uint32_t seed, int x, int z);
+int worldgen_end_pillar(uint32_t seed, int i, int *x, int *y, int *z);
+
 /* What kind of place (LOOT_*, chests.h) a chest the land came with at (x, z) stands in. */
 int worldgen_loot(uint32_t seed, int realm, int x, int y, int z);
 /* The kind of cave under (x, z) (under_gen.h), and what kind of place (LOOT_*) is at height wy, the Deeps' below 0. */
@@ -32,6 +43,8 @@ enum { UNDER_PLAIN, UNDER_LUSH, UNDER_DRIP, UNDER_DARK };
 #define DARK_TOP (-6)                   /* the dark is only below this */
 int worldgen_under(uint32_t seed, int x, int z);
 int worldgen_under_place(uint32_t seed, int x, int wy, int z);
+/* The middle of stronghold n's gate (hold_gen.h), at its floor; 0: there are no more. wy as above. */
+int worldgen_stronghold(uint32_t seed, int n, int *x, int *wy, int *z);
 
 /* Areas of 64 x 64 blocks that never get a village: a world from before there were any keeps
  * the land you built on. For the world in use; a new one starts with none. */
@@ -41,7 +54,7 @@ void worldgen_free_land(void);                 /* forget them all */
 int worldgen_kept_land(void);                  /* how many */
 void worldgen_kept_area(int i, int *ax, int *az);
 
-/* Make chunk (cx, cz) in its slot (from the surface's or the Hollow's generator, by
+/* Make chunk (cx, cz) in its slot (from the surface's or the Netherglow's generator, by
  * w->realm), then put back the player's changes in it. */
 void worldgen_chunk(World *w, int cx, int cz);
 

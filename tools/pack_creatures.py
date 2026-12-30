@@ -464,6 +464,23 @@ class Shapes:
                 long = (9, 13, 9, 11, 11, 10, 12, 9, 12)
                 arms = [bake(t, (0, 0), (-1, 0, -1), (2, n, 2), (((k % 3) - (k // 3 % 2) * .5 + .25) / 2 * 10 - 5, 15.6, ((k // 3) / 2) * 10 - 5), part="TAIL") for k, n in enumerate(long)]
                 self.put(name, sized([b.but(mid=[b.mid[0], b.mid[1] + 3, b.mid[2]]) for b in [bake(t, (0, 0), (-8, -8, -8), (16, 16, 16), (0, 8.6, 0))] + arms], .8), 0, 0, 0)
+        # the World's End (dragon.c hangs these together itself, by their order here; each is from its joint)
+        t = self.worn(self.tex("enderdragon/dragon:128"), "enderdragon/dragon_eyes:128")
+        if t:
+            j = (0, 24, 0)
+            self.put("DRAGON", sized([bake(t, (0, 0), (-6, -6, -16), (12, 12, 32), j), bake(t, (110, 26), (-.5, -9, -3), (1, 3, 6), j),
+                                      bake(t, (56, 15), (-4, -4, -5), (8, 8, 8), j), bake(t, (88, 22), (-3, 0, -12), (6, 2, 8), j), bake(t, (88, 32), (-3, 2, -12), (6, 2, 8), j),
+                                      bake(t, (0, 0), (-2.5, -6, -2), (1, 2, 3), j), bake(t, (96, 52), (-2.5, -2.5, -2.5), (5, 5, 5), j), bake(t, (24, 0), (-.5, -4.5, -1.5), (1, 2, 3), j)], 2))
+            wing = []
+            for m in (False, True):
+                for uv, at, size in (((56, 44), (0, -2, -2), (28, 4, 4)), ((-28, 44), (0, 0, 1), (28, 0, 28)), ((56, 68), (0, -1, -1), (28, 2, 2)), ((-28, 72), (0, 0, 1), (28, 0, 28))):
+                    wing.append(aside(bake(t, uv, (-size[0], *at[1:]) if m else at, size, j, mirror=m)))
+            self.put("DRAGON/1", sized(wing + [bake(t, (56, 52), (-2, -1, -2), (4, 12, 4), j), bake(t, (113, 69), (-1.5, 0, -1.5), (3, 12, 3), j), bake(t, (72, 52), (-2, 0, -6), (4, 2, 8), j),
+                                               bake(t, (0, 0), (-4, -1, -4), (8, 16, 8), j), bake(t, (98, 0), (-3, 0, -3), (6, 16, 6), j), bake(t, (56, 0), (-4.5, 0, -8), (9, 3, 12), j)], 2))
+        t = self.tex("end_crystal/end_crystal")
+        if t:
+            j = (0, 24, 0)
+            self.put("CRYSTAL", [bake(t, (0, 0), (-4, -4, -4), (8, 8, 8), j).but(half=[8, 8, 8]), bake(t, (32, 0), (-4, -4, -4), (8, 8, 8), j, glow=1).but(half=[5, 5, 5])])
         t = self.worn(self.tex("warden/warden:128"), "warden/warden_bioluminescent_layer:128")
         if t:
             on = (0, -10, 0)

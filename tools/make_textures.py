@@ -71,7 +71,7 @@ BLOCKS = {
     "SLATE COAL": ("deepslate_coal_ore", None), "SLATE IRON": ("deepslate_iron_ore", None), "SLATE COPPER": ("deepslate_copper_ore", None),
     "SLATE GOLD": ("deepslate_gold_ore", None), "SLATE SPARK": ("deepslate_redstone_ore", None), "SLATE AMBER": ("deepslate_emerald_ore", None),
     "DRIPSTONE": ("dripstone_block", None), "MOSS": ("moss_block", None), "GEODE": ("amethyst_block", None), "TUFF": ("tuff", None),
-    "CAGE": ("spawner", None), "MURK": ("sculk", None), "MURK HORN": ("sculk_shrieker_side", None), "MURK HORN TOP": ("sculk_shrieker_top", None), "SLIME": ("slime_block slime", None),
+    "CAGE": ("spawner", None), "MURK": ("sculk", None), "MURK HORN": ("sculk_shrieker_side", None), "MURK HORN TOP": ("sculk_shrieker_top", None), "SLIME": ("slime_block slime", None), "STONE BRICKS": ("stone_bricks stonebrick", None), "PALE STONE": ("end_stone", None), "VIOLET": ("purpur_block", None),
 }
 SPRITES = {
     "TORCH": ("torch torch_on", None), "LADDER": ("ladder", None), "WHEAT_0": ("wheat_stage1 wheat_stage_1", None), "WHEAT_1": ("wheat_stage4 wheat_stage_4", None),
@@ -88,6 +88,8 @@ SPRITES = {
     "DRIP_DOWN": ("pointed_dripstone_down_middle", None), "VINE": ("cave_vines_plant", None), "VINE_LIT": ("cave_vines_plant_lit", None), "WEB": ("cobweb web", None),
     "RAIL": ("rail rail_normal", None), "BROADLEAF": ("big_dripleaf_top", None), "LICHEN": ("glow_lichen", None), "ROOTS": ("hanging_roots", None), "CLUSTER": ("amethyst_cluster", None),
     "RAIL_BEND": ("rail_corner rail_normal_turned", None), "RAIL_POWER": ("powered_rail rail_golden", None), "RAIL_POWER_ON": ("powered_rail_on rail_golden_powered", None),
+    "FRAME_TOP": ("end_portal_frame_top endframe_top", None), "FRAME_SIDE": ("end_portal_frame_side endframe_side", None), "FRAME_EYE": ("end_portal_frame_eye endframe_eye", None),
+    "EGG": ("dragon_egg", None),
 }
 ITEMS = {
     "STICK": "stick", "COAL": "coal", "AMBER": "emerald", "IRON": "iron_ingot", "COPPER": "copper_ingot", "CRYSTAL": "diamond", "UMBRITE": "netherite_ingot",
@@ -98,7 +100,8 @@ ITEMS = {
     "SPARK DUST": "redstone redstone_dust", "REPEATER": "repeater", "GOLD": "gold_ingot", "RAW GOLD": "raw_gold", "QUARTZ": "quartz", "BUCKET": "bucket bucket_empty",
     "WATER BUCKET": "water_bucket bucket_water", "LAVA BUCKET": "lava_bucket bucket_lava", "MILK BUCKET": "milk_bucket bucket_milk", "FLINT AND STEEL": "flint_and_steel",
     "BLAST POWDER": "gunpowder", "SLIMEBALL": "slime_ball slimeball", "BONES": "bone", "EMBER ROD": "blaze_rod", "TOADSTOOL STEW": "mushroom_stew", "APPLE": "apple",
-    "GOLDEN APPLE": "golden_apple apple_golden", "PUMPKIN PIE": "pumpkin_pie", "MELON SLICE": "melon_slice melon", "GLOW BERRIES": "glow_berries", "GEODE SHARD": "amethyst_shard", "MINECART": "minecart minecart_normal", "BED": "red_bed bed", "DOOR": "oak_door door_wood",
+    "GOLDEN APPLE": "golden_apple apple_golden", "PUMPKIN PIE": "pumpkin_pie", "MELON SLICE": "melon_slice melon", "GLOW BERRIES": "glow_berries", "GEODE SHARD": "amethyst_shard", "MINECART": "minecart minecart_normal", "BED": "red_bed bed",
+    "WRAITH PEARL": "ender_pearl", "SEEKER'S EYE": "ender_eye", "WINGS": "elytra", "DOOR": "oak_door door_wood",
 }
 for ours, theirs in (("WOOD", "wooden wood"), ("STONE", "stone"), ("IRON", "iron"), ("UMBRITE", "netherite diamond")):
     for tool, name in (("PICK", "pickaxe"), ("AXE", "axe"), ("SPADE", "shovel"), ("SWORD", "sword"), ("HOE", "hoe")):

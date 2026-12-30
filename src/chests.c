@@ -35,6 +35,10 @@ static const Loot LOOT[LOOTS][LOOT_MAX] = {
                    {I_SPARK_DUST, 1, 4, 35}, {I_GOLD, 1, 4, 30}, {I_BUCKET, 1, 1, 25}, {I_GOLD_APPLE, 1, 1, 25}, {I_IRON_SWORD, 1, 1, 20}, {I_CRYSTAL, 1, 1, 12}},
     [LOOT_CITY] = {{I_COAL, 6, 15, 70}, {I_BONES, 1, 15, 60}, {I_GLOW_BERRIES, 1, 15, 50}, {I_CRYSTAL, 1, 3, 45}, {I_AMBER, 2, 8, 45}, {I_UMBRITE, 1, 2, 30},
                    {I_GOLD_APPLE, 1, 2, 35}, {I_UMBRITE_HOE, 1, 1, 12}, {I_ARMOUR + 14, 1, 1, 14}, {I_UMBRITE_SWORD, 1, 1, 10}, {I_IRON_PICK, 1, 1, 30}, {I_SHARD, 2, 9, 60}},
+    [LOOT_STRONGHOLD] = {{I_IRON, 1, 5, 80}, {I_GOLD, 1, 3, 50}, {I_BREAD, 1, 3, 70}, {I_APPLE, 1, 3, 60}, {I_SPARK_DUST, 4, 9, 40}, {I_CRYSTAL, 1, 3, 25},
+                         {I_IRON_PICK, 1, 1, 30}, {I_IRON_SWORD, 1, 1, 30}, {I_COAL, 3, 8, 50}, {I_GOLD_APPLE, 1, 1, 15}, {I_ARMOUR + 9, 1, 1, 20}},
+    [LOOT_END] = {{I_CRYSTAL, 2, 7, 100}, {I_IRON, 4, 8, 80}, {I_GOLD, 2, 7, 80}, {I_AMBER, 2, 6, 50}, {I_UMBRITE, 1, 3, 40}, {I_UMBRITE_SWORD, 1, 1, 20},
+                  {I_UMBRITE_PICK, 1, 1, 20}, {I_ARMOUR + 13, 1, 1, 15}, {I_ARMOUR + 12, 1, 1, 15}, {I_GOLD_APPLE, 1, 2, 30}},
 };
 
 static uint32_t roll(uint32_t *h)
