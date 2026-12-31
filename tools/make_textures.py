@@ -90,6 +90,8 @@ SPRITES = {
     "RAIL_BEND": ("rail_corner rail_normal_turned", None), "RAIL_POWER": ("powered_rail rail_golden", None), "RAIL_POWER_ON": ("powered_rail_on rail_golden_powered", None),
     "FRAME_TOP": ("end_portal_frame_top endframe_top", None), "FRAME_SIDE": ("end_portal_frame_side endframe_side", None), "FRAME_EYE": ("end_portal_frame_eye endframe_eye", None),
     "EGG": ("dragon_egg", None),
+    "WART_0": ("nether_wart_stage0 nether_wart_stage_0", None), "WART_1": ("nether_wart_stage1 nether_wart_stage_1", None), "WART_2": ("nether_wart_stage2 nether_wart_stage_2", None),
+    "BREWER": ("brewing_stand", None), "BREWER_FULL": ("brewing_stand", None),
 }
 ITEMS = {
     "STICK": "stick", "COAL": "coal", "AMBER": "emerald", "IRON": "iron_ingot", "COPPER": "copper_ingot", "CRYSTAL": "diamond", "UMBRITE": "netherite_ingot",
@@ -102,6 +104,10 @@ ITEMS = {
     "BLAST POWDER": "gunpowder", "SLIMEBALL": "slime_ball slimeball", "BONES": "bone", "EMBER ROD": "blaze_rod", "TOADSTOOL STEW": "mushroom_stew", "APPLE": "apple",
     "GOLDEN APPLE": "golden_apple apple_golden", "PUMPKIN PIE": "pumpkin_pie", "MELON SLICE": "melon_slice melon", "GLOW BERRIES": "glow_berries", "GEODE SHARD": "amethyst_shard", "MINECART": "minecart minecart_normal", "BED": "red_bed bed",
     "WRAITH PEARL": "ender_pearl", "SEEKER'S EYE": "ender_eye", "WINGS": "elytra", "DOOR": "oak_door door_wood",
+    "GLASS BOTTLE": "glass_bottle potion_bottle_empty", "EMBER WART": "nether_wart", "EMBER POWDER": "blaze_powder", "DRIFTER TEAR": "ghast_tear", "MAGMA CREAM": "magma_cream",
+    "SPIDER EYE": "spider_eye", "FERMENTED EYE": "fermented_spider_eye spider_eye_fermented", "SUGAR": "sugar", "GLINT MELON": "glistering_melon_slice melon_speckled",
+    "GLOW DUST": "glowstone_dust", "PUFFERFISH": "pufferfish fish_pufferfish_raw", "TUMBLER'S FOOT": "rabbit_foot", "WING MEMBRANE": "phantom_membrane",
+    "BREWING STAND": "brewing_stand", "CROSSBOW": "crossbow_standby", "LOADED CROSSBOW": "crossbow_arrow",
 }
 for ours, theirs in (("WOOD", "wooden wood"), ("STONE", "stone"), ("IRON", "iron"), ("UMBRITE", "netherite diamond")):
     for tool, name in (("PICK", "pickaxe"), ("AXE", "axe"), ("SPADE", "shovel"), ("SWORD", "sword"), ("HOE", "hoe")):
@@ -109,6 +115,14 @@ for ours, theirs in (("WOOD", "wooden wood"), ("STONE", "stone"), ("IRON", "iron
 for ours, theirs in (("LEATHER", "leather"), ("COPPER", "copper chainmail"), ("IRON", "iron"), ("UMBRITE", "netherite diamond")):
     for part, name in (("HELMET", "helmet"), ("COAT", "chestplate"), ("LEGGINGS", "leggings"), ("BOOTS", "boots")):
         ITEMS[ours + " " + part] = " ".join(t + "_" + name for t in theirs.split())
+# potions: the flask's own picture over what is in it, in its colour
+POTIONS = {
+           "WATER BOTTLE": (62, 104, 214), "BITTER BREW": (132, 84, 104), "HEALING POTION": (240, 44, 48), "HARMING POTION": (92, 18, 34),
+           "REGENERATION": (222, 104, 184), "POISON": (92, 158, 52), "SWIFTNESS": (120, 190, 218), "SLOWNESS": (96, 108, 138),
+           "STRENGTH": (168, 46, 30), "WEAKNESS": (88, 90, 84), "FIRE RESISTANCE": (240, 158, 50), "NIGHT SIGHT": (40, 42, 168),
+           "WATER BREATHING": (38, 132, 158), "LEAPING": (74, 222, 92), "SLOW FALLING": (222, 236, 230), "INVISIBILITY": (150, 154, 170),
+}
+FLASKS = {**POTIONS, "WATER": POTIONS["WATER BOTTLE"], "HEALING": POTIONS["HEALING POTION"], "HARMING": POTIONS["HARMING POTION"]}
 # things shown by a block's picture
 FLAT = {"TORCH": "TORCH", "LADDER": "LADDER", "SAPLING": "SAPLING_BROAD", "PINE SAPLING": "SAPLING_PINE", "PALE SAPLING": "SAPLING_PALE",
         "SAVANNA SAPLING": "SAPLING_SAVANNA", "RAINFOREST SAPLING": "SAPLING_RAIN", "BLOSSOM SAPLING": "SAPLING_BLOSSOM", "DARK SAPLING": "SAPLING_DARK",
@@ -255,6 +269,17 @@ def make(pack):
             im = im and tinted(im, SPRITES[name][1])
             if im and name == "PORTAL":
                 im.putalpha(255)
+            if im and name.startswith("BREWER"):         # (its picture has a bottle on one side only: that side twice, or the other)
+                half = im.crop((0, 0, 8, 16)) if name == "BREWER_FULL" else im.crop((8, 0, 16, 16)).transpose(Image.FLIP_LEFT_RIGHT)
+                im = Image.new("RGBA", (16, 16))
+                im.paste(half, (0, 0)), im.paste(half.transpose(Image.FLIP_LEFT_RIGHT), (8, 0))
+        elif im is None and kind == ITEM and name.replace("SPLASH ", "") in FLASKS:
+            flask = pack.find("i", "splash_potion potion_bottle_splash" if name.startswith("SPLASH ") else "potion potion_bottle_drinkable")
+            inside = pack.find("i", "potion_overlay")
+            if flask and inside:
+                r, g, b, al = inside.split()
+                c = FLASKS[name.replace("SPLASH ", "")]
+                im = Image.alpha_composite(Image.merge("RGBA", [ch.point(lambda v, k=k: v * k // 255) for ch, k in zip((r, g, b), c)] + [al]), flask)
         elif im is None and kind == ITEM:
             im = pack.find("i", ITEMS[name]) if name in ITEMS else sprites.get(FLAT.get(name))
         if im:

@@ -13,6 +13,7 @@ typedef struct {
     int yaw;                 /* the body's; the head looks where you look */
     int air, swim;           /* how much it is in the air, or swimming: 0 .. 256 */
     int paddle;              /* where in a stroke */
+    int unseen;              /* a potion hides you: no boxes at all */
     int sits, seat_yaw, row; /* in a boat (boat.h): which way it points, and where the oars are */
 } You;
 

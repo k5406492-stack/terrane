@@ -16,6 +16,8 @@ void growth_reset(Growth *g, uint32_t seed)
 
 int growth_holds(Block plant, Block ground)
 {
+    if (shape_wart(plant))
+        return ground == B_ASH_SAND;
     if (shape_wheat(plant))
         return ground == B_SOIL || ground == B_WET_SOIL;
     if ((plant == S_PLANT + PLANT_TOAD_BROWN || plant == S_PLANT + PLANT_TOAD_RED) &&
@@ -104,10 +106,15 @@ int growth_update(Growth *g, World *w, int px, int pz, int rain, int dt_ms)
                 continue;
             for (int i = 0; i < s->n; i++) {             /* (the list changes under us: one look each) */
                 const Block b = s->id[i];
-                if (!shape_wheat(b) && !shape_sapling(b))
+                if (!shape_wheat(b) && !shape_sapling(b) && !shape_wart(b))
                     continue;
                 const int x = cx * CHUNK + (s->at[i] >> 10), z = cz * CHUNK + (s->at[i] >> 6 & 15), y = s->at[i] & 63;
                 const uint32_t r = rnd(g);
+                if (shape_wart(b)) {                     /* (it needs no light and no water) */
+                    if (b < S_WART + WART_STAGES - 1 && r % WART_STAGE_S == 0)
+                        world_edit(w, x, y, z, (Block)(b + 1)), changed++;
+                    continue;
+                }
                 if (shape_sapling(b)) {
                     if (r % SAPLING_S == 0)
                         changed += growth_tree(w, x, y, z, b - S_SAPLING, r >> 8);

@@ -75,6 +75,8 @@ typedef struct {
     int arm;                     /* raised: angle steps */
     fix puff;                    /* the puffcap: how swollen, 0 .. 1 */
     int call_ms;                 /* the tusker: until it takes gold again */
+    int slow_ms, weak_ms, sick_ms, sick_rest;       /* a potion at work on it (2.8): slower, weak blows, poison */
+    uint8_t slow, sick;          /* how strong: 1, 2 */
 } Foe;
 
 typedef struct {
@@ -90,10 +92,11 @@ typedef struct {
     int prey;                    /* 0: nobody to hunt (creative, peaceful): they all go */
     int night;
     int quiet;                   /* you sneak or stand still: what a horn woke doesn't hear you */
+    int unseen;                  /* 0; or a potion hides you: 1 + the pieces of armour that don't */
 } Prey;
 
 /* What they did to you in the last foes_update. */
-typedef struct { int points; fix vx, vy, vz; int chill_ms; uint8_t by; } Blow;
+typedef struct { int points; fix vx, vy, vz; int chill_ms; uint8_t by, who; } Blow;       /* who: 1 + the one that struck you itself; 0: a shot */
 
 typedef struct {
     Foe f[FOES_MAX];
@@ -118,6 +121,12 @@ void foes_wake(Foes *z, int i);
 /* A burst throws one so fast. */
 void foes_throw(Foes *z, int i, fix vx, fix vy, fix vz);
 void foes_shove(Foes *z, int i, int level);
+/* A shield stopped its blow, you at (px, pz): it staggers back. */
+void foes_stopped(Foes *z, int i, fix px, fix pz);
+/* A potion (brew.h, FX_*) has caught it: slowness, weakness and poison do something to it. */
+void foes_ail(Foes *z, int i, int fx, int level, int32_t ms);
+/* Dead already: poison does nothing to it, healing hurts it and harming heals it. */
+int foe_undead(int kind);
 /* Does one stand (or fly) in block (x, y, z)? Nothing can be placed there. */
 int foes_in(const Foes *z, int x, int y, int zz);
 /* The one a ray from the eye meets first within max_dist (as animals_pick), -1 none. */

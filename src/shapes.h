@@ -83,9 +83,13 @@ enum {
     S_FRAME = S_POWER_RAIL + 12,           /* + 1: with an eye */
     S_GATE = S_FRAME + 2,                  /* the open gate: a sheet of night, flat over its cell */
     S_EGG,
-    S_END
+    /* 2.8. Fortresses have a bed of the wart: it has bytes of its own too (RAW_WART). */
+    S_WART,                                /* + stage */
+    S_BREWER = S_WART + 3,                 /* a brewing stand, + a bit for each bottle standing in it */
+    S_END = S_BREWER + 8
 };
 #define FLOWS 8
+#define WART_STAGES 3
 enum { LIQUID_NONE, LIQUID_WATER, LIQUID_GLOW, LIQUID_LAVA };
 _Static_assert((int)S_LOW_END <= (int)B_SHAPED && WILDS == 5, "more shapes than numbers");
 
@@ -93,13 +97,14 @@ _Static_assert((int)S_LOW_END <= (int)B_SHAPED && WILDS == 5, "more shapes than 
  * (world_apply_edits takes them out). The wiring, never part of the land, has none. */
 #define RAW_SHAPES 160
 #define RAW_FRAME (RAW_SHAPES - 2)
+#define RAW_WART (RAW_FRAME - WART_STAGES)
 static inline uint8_t raw_of(Block b)
 {
-    return (uint8_t)(b >= S_FRAME ? b - S_FRAME + RAW_FRAME : b < S_FIRST ? b : b < S_WIRE ? b - S_LOW + RAW_SHAPES : b - S_PLANT + (S_WIRE - S_LOW) + RAW_SHAPES);
+    return (uint8_t)(b >= S_WART ? b - S_WART + RAW_WART : b >= S_FRAME ? b - S_FRAME + RAW_FRAME : b < S_FIRST ? b : b < S_WIRE ? b - S_LOW + RAW_SHAPES : b - S_PLANT + (S_WIRE - S_LOW) + RAW_SHAPES);
 }
 static inline Block raw_block(uint8_t r)
 {
-    return (Block)(r < RAW_FRAME ? r : r < RAW_SHAPES ? r - RAW_FRAME + S_FRAME : r - RAW_SHAPES < S_WIRE - S_LOW ? r - RAW_SHAPES + S_LOW : r - RAW_SHAPES - (S_WIRE - S_LOW) + S_PLANT);
+    return (Block)(r < RAW_WART ? r : r < RAW_FRAME ? r - RAW_WART + S_WART : r < RAW_SHAPES ? r - RAW_FRAME + S_FRAME : r - RAW_SHAPES < S_WIRE - S_LOW ? r - RAW_SHAPES + S_LOW : r - RAW_SHAPES - (S_WIRE - S_LOW) + S_PLANT);
 }
 _Static_assert(S_LAND_END - S_PLANT + (S_WIRE - S_LOW) + RAW_SHAPES <= 256, "more shapes in the land than bytes for them");
 
@@ -136,6 +141,8 @@ static inline int shape_flow(Block b) { return IN_RANGE(b, S_FLOW, 3 * FLOWS); }
 static inline int shape_power_rail(Block b) { return IN_RANGE(b, S_POWER_RAIL, 12); }
 static inline int shape_rail(Block b) { return IN_RANGE(b, S_RAIL, 2) || IN_RANGE(b, S_RAIL_BEND, S_FRAME - S_RAIL_BEND); }
 static inline int shape_frame(Block b) { return IN_RANGE(b, S_FRAME, 2); }
+static inline int shape_wart(Block b) { return IN_RANGE(b, S_WART, WART_STAGES); }
+static inline int shape_brewer(Block b) { return IN_RANGE(b, S_BREWER, 8); }
 /* one that hangs on a side, a floor or a ceiling: 0 the floor, 1 + side, 5 the ceiling (-1: another) */
 static inline int shape_stuck(Block b) { return shape_cluster(b) ? b - S_CLUSTER : shape_lichen(b) ? b - S_LICHEN : -1; }
 /* wiring but for the wire and pistons */

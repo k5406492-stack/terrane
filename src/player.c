@@ -28,6 +28,9 @@
 #define GRAVITY     FIX(28)            /* blocks per second per second */
 #define JUMP_SPEED  FIX_FRAC(837, 100) /* reaches 1.25 blocks */
 #define FALL_MAX    FIX(60)
+#define FALL_SOFT   FIX(6)
+/* a jump with a potion of leaping: 1.8 and 2.5 blocks */
+static const fix LEAPS[3] = {JUMP_SPEED, FIX_FRAC(1010, 100), FIX_FRAC(1183, 100)};
 #define GLIDE_MOST  FIX(21)            /* across the land: what it is made fast enough for */
 #define MAX_STEP    FIX_FRAC(1, 4)     /* move at most a quarter block before checking */
 
@@ -317,8 +320,9 @@ static void step(Player *p, const World *w, const Input *in, int ms)
     const Block at_knee = world_get(w, FLOOR(p->x), FLOOR(p->y + FIX_ONE / 2), FLOOR(p->z));
     p->on_ladder = !p->flying && (shape_ladder(at_feet) || shape_ladder(at_knee) || shape_vine(at_feet) || shape_vine(at_knee));
     const int web = !p->flying && (at_feet == S_WEB || at_knee == S_WEB || world_get(w, FLOOR(p->x), FLOOR(p->y + P_EYE), FLOOR(p->z)) == S_WEB);
+    const fix brewed = p->flying || p->in_water ? 256 : 256 + p->pace;
     const fix speed = (p->flying ? p->running ? 2 * FLY_SPEED : FLY_SPEED : p->in_water ? SWIM_SPEED : p->slowed ? WALK_SPEED / 4
-                       : p->sneaking ? SNEAK_SPEED : p->running ? RUN_SPEED : WALK_SPEED) * (web ? 2 : p->chill_ms || p->in_lava ? 5 : 8) / 8;
+                       : p->sneaking ? SNEAK_SPEED : p->running ? RUN_SPEED : WALK_SPEED) * (web ? 2 : p->chill_ms || p->in_lava ? 5 : 8) / 8 * brewed / 256;
     p->chill_ms = p->chill_ms > ms ? p->chill_ms - ms : 0;
     const Block on = p->on_ground ? under_feet(p, w) : B_AIR;
     const fix acc = fmul(p->flying ? ACC_START : p->in_water ? ACC_SWIM : !p->on_ground ? ACC_AIR : on == B_ICE || on == B_PACKED_ICE ? ACC_ICE
@@ -349,11 +353,12 @@ static void step(Player *p, const World *w, const Input *in, int ms)
             p->vy = toward(p->vy, under ? FIX(3) : FIX_FRAC(12, 10), 40 * dt);
         }
     } else {
-        p->vy -= fmul(GRAVITY, dt);
-        if (p->vy < -FALL_MAX)
-            p->vy = -FALL_MAX;
+        const int soft = p->feather && p->vy <= 0;
+        p->vy -= fmul(soft ? GRAVITY / 8 : GRAVITY, dt);
+        if (p->vy < (soft ? -FALL_SOFT : -FALL_MAX))
+            p->vy = soft ? -FALL_SOFT : -FALL_MAX;
         if (in->jump && (p->on_ground || p->off_ms < EDGE_MS))
-            p->vy = JUMP_SPEED, p->off_ms = EDGE_MS, p->jumped++;
+            p->vy = LEAPS[p->leap], p->off_ms = EDGE_MS, p->jumped++;
         if (p->on_ladder)               /* down it slowly (sneaking: hold on) */
             p->vy = p->vy < -FIX(3) || in->sneak ? (in->sneak ? 0 : -FIX(3)) : p->vy;
         if (web)                        /* a cobweb: you hang in it, and sink */
@@ -396,6 +401,7 @@ static void step(Player *p, const World *w, const Input *in, int ms)
         p->landed += onto == B_SLIME && !p->sneaking ? 0 : onto == B_HAY ? fell / 5 : shape_bed(onto) ? fell / 2 : fell;
         if (fell > FIX_ONE && (world_get(w, FLOOR(p->x), FLOOR(p->y - FIX_ONE / 16), FLOOR(p->z)) == S_DRIP + DRIP_TIP || at_feet == S_DRIP + DRIP_TIP))
             p->landed += fell + FIX(2);     /* onto a spike: twice as far, and two more */
+        p->landed = p->feather ? 0 : p->landed > FIX(p->leap) ? p->landed - FIX(p->leap) : 0;
         p->fall_top = p->y;
         if (!p->sneaking && fell_at < -FIX(3) && (onto == B_SLIME || shape_bed(onto)))        /* up again */
             p->vy = -fell_at * (onto == B_SLIME ? 13 : 9) / 16, p->on_ground = 0, p->off_ms = EDGE_MS, p->dip_v = 0;

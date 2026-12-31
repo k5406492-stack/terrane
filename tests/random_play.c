@@ -20,9 +20,10 @@ int main(int argc, char **argv)
     r = (uint32_t)atoi(argv[1]) * 7919u + 1; const double secs = atof(argv[2]);
     render_init();
     if (game_init(&g, 777u + (uint32_t)atoi(argv[1]) * 13u, rnd(3) ? MODE_SURVIVAL : MODE_CREATIVE)) return 1;
-    static const Item THINGS[] = {B_SAND, B_GRAVEL, I_WATER_BUCKET, I_BUCKET, I_LAVA_BUCKET, I_RAIL, I_POWER_RAIL, I_CART, B_SLIME, B_ICE, B_KEG, I_LIGHTER, B_STONE, I_BOAT, B_SPARK_BLOCK, B_HAY, I_LEVER, I_TORCH, I_PISTON, B_COBBLE, I_BED, I_PEARL, I_EYE, I_WINGS, I_EGG, I_FRAME, I_BOW};
+    static const Item THINGS[] = {B_SAND, B_GRAVEL, I_WATER_BUCKET, I_BUCKET, I_LAVA_BUCKET, I_RAIL, I_POWER_RAIL, I_CART, B_SLIME, B_ICE, B_KEG, I_LIGHTER, B_STONE, I_BOAT, B_SPARK_BLOCK, B_HAY, I_LEVER, I_TORCH, I_PISTON, B_COBBLE, I_BED, I_PEARL, I_EYE, I_WINGS, I_EGG, I_FRAME, I_BOW, I_CROSSBOW, I_SHIELD, I_BREWER, I_BOTTLE, I_WART, B_ASH_SAND, I_MILK_BUCKET, I_IRON_SWORD, I_SPIDER_EYE,
+        I_POTION + BREW_SWIFT, I_POTION + BREW_LEAP, I_POTION + BREW_NIGHT, I_POTION + BREW_UNSEEN, I_POTION + BREW_FEATHER, I_POTION + BREW_POISON, I_SPLASH + BREW_HARMING, I_SPLASH + BREW_HEALING, I_SPLASH + BREW_SLOW};
     const int kinds = (int)(sizeof THINGS / sizeof *THINGS);
-    long ends = 0, endings = 0;
+    long ends = 0, endings = 0, stands = 0, drunk = 0;
     long trips = 0, frames = 0, drawn = 0, loads = 0, rides = 0, most_falls = 0, most_carts = 0;
     const clock_t from = clock();
     Input in = {0};
@@ -48,6 +49,17 @@ int main(int argc, char **argv)
                     world_edit(&g.world, bx, y, bz, item_shape(rnd(3) ? I_RAIL : I_POWER_RAIL)), rails_join(&g.world, bx, y, bz), game_settle(&g, bx, y, bz);
                     if (k == 3) { const int c = carts_put(&g.carts, g.world.realm, FIX(bx) + 32768, FIX(y) + 4096, FIX(bz) + 32768, 0); if (!rnd(2) && g.boats.riding < 0 && g.carts.riding < 0) g.carts.riding = c; g.carts.c[c].vx = FIX(SIDE_STEP[dir][0] * 6), g.carts.c[c].vz = FIX(SIDE_STEP[dir][1] * 6); }
                     if (k == 6) for (int up = 5; up < 9 && y + up < WORLD_H; up++) world_edit(&g.world, bx, y + up, bz, B_SAND), game_settle(&g, bx, y + up, bz);
+                }
+            }
+            if (!rnd(8)) {          /* a brewing stand, at work */
+                const int x = FLOOR(g.player.x) + rnd(7) - 3, y = FLOOR(g.player.y) + rnd(3) - 1, z = FLOOR(g.player.z) + rnd(7) - 3;
+                if (y > 1 && y < WORLD_H - 1 && world_get(&g.world, x, y, z) == B_AIR && block_solid(world_get(&g.world, x, y - 1, z)) && !block_shaped(world_get(&g.world, x, y - 1, z)) &&
+                    (world_edit(&g.world, x, y, z, S_BREWER), 1)) {
+                    static const Item WITH[] = {I_WART, I_SUGAR, I_GLINT_MELON, I_SPIDER_EYE, I_POWDER, I_SPARK_DUST, I_GLOW_DUST, I_FERMENTED};
+                    const int at = brewers_add(&g.brewers, g.world.realm, x, y, z);
+                    for (int k = 0; at >= 0 && k < BREW_IN; k++)
+                        if (rnd(3)) g.brewers.all[at].s[k] = (Slot){.item = (Item)(I_POTION + rnd(2 * BREWS)), .count = 1};
+                    if (at >= 0) g.brewers.all[at].s[BREW_IN] = (Slot){.item = WITH[rnd(8)], .count = (uint8_t)(1 + rnd(9))}, g.brewers.all[at].s[BREW_FUEL] = (Slot){.item = I_EMBER_POWDER, .count = 1};
                 }
             }
             if (!rnd(60)) { game_travel(&g); trips++; }
@@ -77,11 +89,19 @@ int main(int argc, char **argv)
             uint8_t *c = malloc((size_t)save_size(&h)); if (save_write(&h, c) != len || memcmp(b, c, (size_t)len)) { printf("AGAIN f %ld len %ld %ld falls %ld carts %ld:", frames, len, save_size(&h), (long)s.falls, (long)s.carts); int k = 0; for (long d = 24; d < len && k < 8; d++) if (b[d] != c[d]) printf(" %ld=%02x/%02x", d < 200 ? d : d - len, b[d], c[d]), k++; printf("\n"); }
             if (h.falls.waits != gw) { const int i = gw - 1; const int x = g.falls.wait[i].x, y = g.falls.wait[i].y, z = g.falls.wait[i].z; printf("WAITS AGAIN f %ld realm %d %d: %d %d; player %d %d %d; %d %d %d; in g %d over %d (loaded %d), in h %d over %d (loaded %d)\n", frames, g.world.realm, h.world.realm, gw, h.falls.waits, FLOOR(g.player.x), FLOOR(g.player.y), FLOOR(g.player.z), x, y, z,
                 world_get(&g.world, x, y, z), world_get(&g.world, x, y - 1, z), world_loaded(&g.world, x, z), world_get(&h.world, x, y, z), world_get(&h.world, x, y - 1, z), world_loaded(&h.world, x, z)); }
+            int off = (memcmp(h.worn, g.worn, sizeof g.worn) != 0) + 2 * (memcmp(h.inv, g.inv, sizeof g.inv) != 0) + 4 * (h.brewers.n != g.brewers.n);
+            for (int i = 0; i < EFFECTS && !g.knocked_out; i++)     /* (a fall ends them) */
+                off |= h.fx.ms[i] != g.fx.ms[i] || fx_on(&h.fx, i) != fx_on(&g.fx, i) ? 8 : 0;
+            for (int i = 0; !off && i < g.brewers.n; i++)
+                off = 16 * (memcmp(h.brewers.all[i].s, g.brewers.all[i].s, sizeof g.brewers.all[i].s) || h.brewers.all[i].ms != g.brewers.all[i].ms || h.brewers.all[i].fuel != g.brewers.all[i].fuel);
+            stands = g.brewers.n > stands ? g.brewers.n : stands, drunk += g.fx.ms[FX_SWIFT] > 0;
+            if (off) { printf("BREWS runtime error: not the same %ld: %d\n", frames, off); return 1; }
             free(c), free(b), game_free(&h); loads++;
         }
         frames++;
     }
     printf("seed %s: %ld trips, %ld frames, %ld drawn, %ld loads, %ld riding, most %ld falling, %ld carts\n", argv[1], trips, frames, drawn, loads, rides, most_falls, most_carts);
+    printf("   up to %ld stands, %ld saves with a potion at work\n", stands, drunk);
     printf("   %ld times at the World's End, %ld endings\n", ends, endings);
     return 0;
 }

@@ -64,6 +64,11 @@ enum {
     SPR_FRAME_EYE,
     SPR_GATE,
     SPR_EGG,
+    SPR_WART_0,
+    SPR_WART_1,
+    SPR_WART_2,
+    SPR_BREWER,
+    SPR_BREWER_FULL,
     SPRITES
 };
 

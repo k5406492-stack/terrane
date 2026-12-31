@@ -50,11 +50,22 @@ enum {
     I_CART, I_POWER_RAIL,
     /* 2.7: to the World's End, and from there */
     I_PEARL, I_EYE, I_FRAME, I_WINGS, I_EGG,
-    I_LATE_END,
+    /* 2.8: brewing (brew.h) and fighting */
+    I_BOTTLE, I_WART, I_EMBER_POWDER, I_TEAR, I_MAGMA_CREAM, I_SPIDER_EYE, I_FERMENTED, I_SUGAR, I_GLINT_MELON, I_GLOW_DUST,
+    I_PUFFER, I_FOOT, I_MEMBRANE, I_BREWER, I_SHIELD, I_CROSSBOW, I_LOADED,       /* (the crossbow with an arrow in it) */
+    I_POTION, I_SPLASH = I_POTION + 16,                                           /* + BREW_*; to drink, to throw */
+    I_LATE_END = I_SPLASH + 16,
     /* 2.5: the later cubes, a way on, so that things to come needn't move them (saves keep numbers) */
     I_CUBES_2 = 320,
     I_END = B_COUNT > B_CUBES_2 ? I_CUBES_2 + B_COUNT - B_CUBES_2 : (int)I_LATE_END
 };
+/* What is in a bottle. Whether it lasts longer or is stronger stands where another thing's rune does. */
+enum { BREW_WATER, BREW_BITTER, BREW_HEALING, BREW_HARMING, BREW_REGEN, BREW_POISON, BREW_SWIFT, BREW_SLOW, BREW_STRENGTH, BREW_WEAK,
+       BREW_FIRE, BREW_NIGHT, BREW_GILLS, BREW_LEAP, BREW_FEATHER, BREW_UNSEEN, BREWS };
+enum { BREW_PLAIN, BREW_LONG, BREW_STRONG };
+static inline int item_splash(int i) { return i >= I_SPLASH && i < I_SPLASH + BREWS; }
+static inline int item_potion(int i) { return i >= I_POTION && i < I_SPLASH + BREWS; }       /* either */
+static inline int item_brew(int i) { return (i - I_POTION) % BREWS; }
 /* the things with a name and a picture of their own: I_STICK .., then I_LATE .. */
 #define ICON_COUNT (I_CUBES - ITEM_FIRST + I_LATE_END - I_LATE)
 #define ICON_ITEM(n) ((n) < I_CUBES - ITEM_FIRST ? ITEM_FIRST + (n) : I_LATE + (n) - (I_CUBES - ITEM_FIRST))
@@ -111,8 +122,9 @@ int item_leaves(int item);
 int item_food(int item);
 /* How much a tool or armour lasts (blocks, blows, hits taken; 0: it doesn't wear). */
 int item_life(int item);
-/* Armour: 0 or the place it goes, 1 head .. 4 feet; its points (each takes off 4% of a blow). */
-enum { WORN_SLOTS = 4 };
+/* Armour: 0 or the place it goes, 1 head .. 4 feet; its points (each takes off 4% of a blow). The
+ * fifth place is the arm a shield goes on. */
+enum { ARMOUR_SLOTS = 4, WORN_ARM = ARMOUR_SLOTS, WORN_SLOTS };
 int item_worn(int item);
 int item_armour(int item);
 /* The furnace: what becomes of it (0: nothing), and how long it burns (ms, 0: it doesn't). */
@@ -125,7 +137,8 @@ enum { E_NONE, E_SWIFT, E_LASTING, E_PLENTY, E_KEEN, E_WARDING, E_FORCE, ENCHANT
 static inline int enchant_kind(uint8_t e) { return e >> 2; }
 static inline int enchant_level(uint8_t e, int kind) { return e >> 2 == kind ? e & 3 : 0; }
 int enchant_fits(int item, int kind);
-int enchant_valid(int item, uint8_t e);
+int enchant_valid(int item, uint8_t e);               /* (a potion's BREW_LONG or BREW_STRONG too) */
+int brew_can(int brew, int variant);                  /* is there such a potion? */
 const char *enchant_name(uint8_t e);                  /* "SWIFT II" */
 /* One use of it: its wear goes up (sparing it, now and then, when LASTING: rnd). 1: it broke,
  * and the slot is empty. */
@@ -170,7 +183,7 @@ typedef struct {
 } Recipe;
 extern const Recipe RECIPES[];
 extern const int RECIPE_COUNT;
-#define RECIPES_MAX 144       /* what the recipe book has room for */
+#define RECIPES_MAX 160       /* what the recipe book has room for */
 const char *group_name(int want);                     /* "LOG", "SAND" or the item's name */
 int recipe_ok(const Slot *inv, const Recipe *r);      /* the ingredients are there, and room */
 int recipe_make(Slot *inv, const Recipe *r);          /* 0 made, -1 not */

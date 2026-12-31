@@ -7,6 +7,8 @@ A first-person 3D block-building game for the TI-Nspire CX II calculator, writte
 
 | | |
 |---|---|
+| ![A brewing stand at work](docs/brewing.png) | ![Brewing stands and a bed of ember wart](docs/brewing_stands.png) |
+| ![Holding up a shield](docs/shield.png) | ![A loaded crossbow, and the potions at work](docs/crossbow.png) |
 | ![The dragon over the World's End](docs/dragon.png) | ![The dragon on its fountain, breathing](docs/dragon_breath.png) |
 | ![The gate in a stronghold, open](docs/end_gate.png) | ![A violet tower on an outer island](docs/end_tower.png) |
 | ![Books in a stronghold](docs/stronghold.png) | ![Gliding over the sea on wings](docs/wings.png) |
@@ -48,6 +50,9 @@ picture; shown at twice the calculator's 320 x 240.)
 - Farming: till, sow and reap wheat, plant saplings, breed animals and shear sheep.
 - Doors that open, ladders, fences, slabs and stairs; broken blocks drop small items; rain and snow.
 - Tools that wear out, a bow and arrows, experience points and a rune table that spends them.
+- Potions: a brewing stand turns three bottles at a time into any of fourteen, for healing, speed, strength, seeing in the
+  dark and more. Spark dust makes them last, glow dust makes them stronger, and blast powder makes them ones to throw.
+- A shield that stops blows and arrows from in front, and a crossbow that stays loaded until you shoot.
 - Wiring: spark dust, levers, buttons, plates, repeaters, lamps, pistons and kegs that blow up.
 - Villagers who trade for amber, wolves and cats to win over, and iron guards who keep the village safe.
 - Nineteen monsters in survival: zombies, skeletons, spiders, slimes, witches and more, at night, in
@@ -102,7 +107,7 @@ unplug the cable and turn the calculator off and on.
 | 8 4 6 2 | walk; 8 twice quickly to run |
 | Shift, held | sneak: slowly, and never over an edge; down while flying; hold on to a ladder or a vine |
 | 5 | jump, swim up, climb; in creative, twice quickly to fly and again to stop |
-| Enter | place a block; use a door, bed, chest, lever, workbench, furnace or rune table; trade with a villager; feed, milk or shear an animal; put on armour |
+| Enter | place a block; use a door, bed, chest, lever, workbench, furnace, brewing stand or rune table; trade with a villager; feed, milk or shear an animal; put on armour |
 | Enter, with a boat, rod or map | put the boat on water, and again to get in; throw the line, and pull it in when the float dips; look at the map |
 | 8 4 6 2, in a boat | row and steer; Shift gets out |
 | Enter, with a minecart | put it on rails, and again to get in (with an animal in it: let that out) |
@@ -110,7 +115,10 @@ unplug the cable and turn the calculator off and on.
 | Enter, with a Seeker's Eye or a pearl | throw it: the eye flies towards a stronghold, the pearl takes you where it lands |
 | 5 in a fall, with wings on | glide: look down to go faster, up to climb |
 | Enter, at glow berries | pick them; with berries in hand, at the underside of a block: plant them |
-| Enter, held | eat; draw the bow (let go to shoot) |
+| Enter, held | eat; drink; draw the bow (let go to shoot) |
+| Enter, held, with a crossbow | load it; then a press shoots |
+| Enter, held, with a sword | block, if a shield is on your arm (put it there with Enter, or in the bag) |
+| Enter, with a bottle | fill it at water; throw a potion made to be thrown |
 | Shift + Enter | place a block against a chest |
 | + and - | next and previous slot |
 | Tab | the bag and recipes; in creative, everything there is |

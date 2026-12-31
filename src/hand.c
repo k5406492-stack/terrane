@@ -24,7 +24,7 @@ void hand_reset(Hand *h, const Player *p, int item)
     h->item = item;
     h->down = h->act = h->act_ms = 0;
     h->yaw = p->yaw, h->pitch = p->pitch;
-    h->draw = 0;
+    h->draw = h->shield = h->unseen = 0;
     h->lag_x = h->lag_y = h->air = h->x = h->y = h->roll = h->swing = 0;
     h->light[0] = h->light[1] = h->light[2] = 256;
 }
@@ -87,7 +87,7 @@ void hand_update(Hand *h, const Player *p, int item, const int light[3], int dt_
 uint32_t hand_key(const Hand *h)
 {
     uint32_t k = 2166136261u;
-    const int v[] = {h->draw, h->item, h->x, h->y, h->roll, h->swing, h->light[0], h->light[1], h->light[2]};
+    const int v[] = {h->draw, h->shield, h->unseen, h->item, h->x, h->y, h->roll, h->swing, h->light[0], h->light[1], h->light[2]};
     for (int i = 0; i < (int)(sizeof v / sizeof *v); i++)
         k = (k ^ (uint32_t)v[i]) * 16777619u;
     return k;
@@ -322,8 +322,26 @@ static void box(uint16_t *fb, uint16_t face[3][256], V2 at, V2 a, V2 b, V2 up)
     lay(fb, face[0], back, br, ar, 0);
 }
 
+/* The shield on your other arm, at the left: only its top at rest, before you when you hold it up. */
+static void shield(uint16_t *fb, const Hand *h)
+{
+    static int light[3] = {-1};
+    static uint16_t face[2][256];
+    if (light[0] != h->light[0] || light[1] != h->light[1] || light[2] != h->light[2]) {
+        for (int k = 0; k < 3; k++)
+            light[k] = h->light[k];
+        lit(face[0], item_icon(I_SHIELD), light, 256), lit(face[1], item_icon(I_SHIELD), light, 120);
+    }
+    const int up = h->shield - 1, x = (-26 + up * 62 / 256) * 16 + h->x / 2 + h->draw * 2, y = (166 - up * 74 / 256) * 16 + h->y / 2 + up * h->y / 512;
+    const V2 u = px(92 * 16, (14 - up * 18 / 256) * 16), v = px((up * 6 / 256 - 10) * 16, 112 * 16);
+    for (int k = 2; k >= 0; k--)
+        lay(fb, face[k > 0], px(x - k * 24, y + k * 16), u, v, 1);
+}
+
 void hand_draw(uint16_t *fb, const Hand *h)
 {
+    if (h->shield && h->item != I_SHIELD)
+        shield(fb, h);
     if (h->y >= DOWN_PX * 16 && h->down)
         return;                           /* lowered out of sight */
     make(h);
@@ -352,12 +370,13 @@ void hand_draw(uint16_t *fb, const Hand *h)
             const V2 at = {o.x + e.x, o.y + e.y};
             lay(fb, made.face[k ? 1 : 0], at, u, v, 1);
         }
-        if (h->draw) {                    /* the arrow on it, pulled back */
+        if (h->draw && h->item == I_BOW) {        /* the arrow on it, pulled back */
             const V2 e = {u.x * (h->draw / 2 - 40) / 1400 + v.x * (h->draw / 2 - 40) / 1400, u.y * (h->draw / 2 - 40) / 1400 + v.y * (h->draw / 2 - 40) / 1400};
             const V2 at = {o.x + e.x, o.y + e.y};
             lay(fb, item_icon(I_ARROW), at, u, v, 1);
         }
     }
-    arm_at(fb, h, dx, dy);                /* over what it holds */
+    if (!h->unseen)
+        arm_at(fb, h, dx, dy);            /* over what it holds */
 #undef AT
 }

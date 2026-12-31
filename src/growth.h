@@ -10,6 +10,7 @@ typedef struct {
 } Growth;
 
 #define WHEAT_STAGE_S 300         /* seconds a stage takes on wet soil, about; twice on dry */
+#define WART_STAGE_S 600          /* and of the wart, which needs neither */
 #define SAPLING_S 900             /* until a sapling is a tree, where it has room */
 
 void growth_reset(Growth *g, uint32_t seed);

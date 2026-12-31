@@ -737,9 +737,18 @@ static uint16_t column_bare(const World *w, int x, int z)
         return (uint16_t)(lo | BARE_WET | (WORLD_H - lo) << 8);
     }
     for (int y = 0; y < high;) {
-        if (!(y & 3) && !col[y >> 2]) {
-            y += 4;
-            continue;
+        if (!(y & 3)) {
+            const word4 four = col[y >> 2];
+            if (!four) {
+                y += 4;
+                continue;
+            }
+            if (!((four - 0x01010101u) & ~four & 0x80808080u)) {     /* no air in it (up to `high` there is a block) */
+                if (y - from > n)
+                    lo = from, n = y - from;
+                from = y += 4;
+                continue;
+            }
         }
         if (at[y]) {
             if (y - from > n)
@@ -773,8 +782,8 @@ static void find_gap(World *w, int x, int z)
     for (int i = x; i < x + n; i++)
         for (int k = z; k < z + n; k++) {
             const word4 *const col = (const word4 *)(const void *)(w->blocks + WIDX(i, 0, k));
-            for (int q = 0; q < WORLD_H / 4; q++)
-                all[q] |= col[q];
+            for (int q = 0; q < WORLD_H / 4; q += 4)
+                all[q] |= col[q], all[q + 1] |= col[q + 1], all[q + 2] |= col[q + 2], all[q + 3] |= col[q + 3];
         }
     const uint8_t *const full = (const uint8_t *)all;
     int lo = 0, hi = 0;
@@ -939,21 +948,31 @@ void world_apply_edits(World *w, int cx, int cz)
 {
     static uint8_t RAW_SHAPED[256], known;           /* the bytes that are no cubes */
     for (int i = 0; !known && i < 256; i++)
-        RAW_SHAPED[i] = (uint8_t)(i >= RAW_FRAME || block_shaped((Block)i));
+        RAW_SHAPED[i] = (uint8_t)(i >= RAW_WART || block_shaped((Block)i));
     known = 1;
     /* the slot's last chunk's shaped blocks out; those just made, out of the blocks into the list */
     const int x0 = cx * CHUNK, z0 = cz * CHUNK;
     ShapeSlot *s = shapes_of(w, x0, z0);
     if (s->n)
         s->n = 0, memset(s->cols, 0, sizeof s->cols), w->shapes_made++;
+    word4 cubes = 0;
     for (int x = x0; x < x0 + CHUNK; x++) {
         uint8_t *const row = w->blocks + WIDX(x, 0, z0);      /* a chunk's columns lie one after another */
-        for (int q = 0; q < CHUNK * WORLD_H; q++)
-            if (RAW_SHAPED[row[q]]) {
-                const Block id = raw_block(row[q]);
-                row[q] = B_AIR;
-                put_shape(w, x, q % WORLD_H, z0 + q / WORLD_H, id);
+        for (int q = 0; q < CHUNK * WORLD_H; q += 4) {
+            const word4 four = *(const word4 *)(const void *)(row + q);
+            if (!four || four == cubes)                       /* air, or four just looked at */
+                continue;
+            if (!(RAW_SHAPED[four & 255] | RAW_SHAPED[four >> 8 & 255] | RAW_SHAPED[four >> 16 & 255] | RAW_SHAPED[four >> 24])) {
+                cubes = four;
+                continue;
             }
+            for (int k = q; k < q + 4; k++)
+                if (RAW_SHAPED[row[k]]) {
+                    const Block id = raw_block(row[k]);
+                    row[k] = B_AIR;
+                    put_shape(w, x, k % WORLD_H, z0 + k / WORLD_H, id);
+                }
+        }
     }
     const ChunkEdits *e = edits_of(w, cx, cz, 0);
     if (!e)

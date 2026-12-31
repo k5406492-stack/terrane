@@ -34,9 +34,9 @@ int bag_creative_tab(int tab, Item *out)
 {
     int n = 0, level;
     for (int b = B_AIR + 1; b < I_END; b++) {
-        if (!item_valid(b))
+        if (!item_valid(b) || b == I_LOADED)
             continue;
-        const int of = item_food(b) ? TAB_FOOD : item_life(b) || item_tool(b, &level) || item_worn(b) || b == I_ARROW || (b >= I_BOAT && b <= I_COMPASS) || b == I_TREASURE_MAP ? TAB_TOOLS
+        const int of = item_food(b) || item_potion(b) ? TAB_FOOD : item_life(b) || item_tool(b, &level) || item_worn(b) || b == I_ARROW || (b >= I_BOAT && b <= I_COMPASS) || b == I_TREASURE_MAP ? TAB_TOOLS
                      : item_is_block(b) ? TAB_BLOCKS : TAB_REST;
         if (tab == TAB_ALL || tab == of)
             out[n++] = (Item)b;
@@ -50,8 +50,8 @@ int bag_creative_blocks(Item *out) { return bag_creative_tab(TAB_ALL, out); }
 static int cell_slot(int cell) { return cell < 27 ? 9 + cell : cell - 27; }
 
 /* what the screen is */
-enum { AT_BAG, AT_CHEST, AT_OVEN, AT_BENCH };
-static int kind_of(const Game *g) { return g->chest >= 0 ? AT_CHEST : g->oven >= 0 ? AT_OVEN : g->bench ? AT_BENCH : AT_BAG; }
+enum { AT_BAG, AT_CHEST, AT_OVEN, AT_BENCH, AT_STAND };
+static int kind_of(const Game *g) { return g->chest >= 0 ? AT_CHEST : g->oven >= 0 ? AT_OVEN : g->stand >= 0 ? AT_STAND : g->bench ? AT_BENCH : AT_BAG; }
 
 /* the slot (g->bag_held's numbers) under the cursor, -1 for a recipe or the result */
 static int cursor_slot(int cur)
@@ -64,18 +64,21 @@ static int cursor_slot(int cur)
 #define SLOT_CHEST (BAG_SLOTS + GRID_CELLS)
 #define SLOT_WORN (SLOT_CHEST + CHEST_SLOTS)
 #define SLOT_OVEN (SLOT_WORN + WORN_SLOTS)
+#define SLOT_STAND (SLOT_OVEN + OVEN_SLOTS)
 
 static Slot *slot_at(Game *g, int s)
 {
     return s < BAG_SLOTS ? &g->inv[s] : s < SLOT_CHEST ? &g->grid[s - BAG_SLOTS]
          : s < SLOT_WORN ? &g->chests.all[g->chest].s[s - SLOT_CHEST]
-         : s < SLOT_OVEN ? &g->worn[s - SLOT_WORN] : &g->furnaces.all[g->oven].s[s - SLOT_OVEN];
+         : s < SLOT_OVEN ? &g->worn[s - SLOT_WORN]
+         : s < SLOT_STAND ? &g->furnaces.all[g->oven].s[s - SLOT_OVEN] : &g->brewers.all[g->stand].s[s - SLOT_STAND];
 }
 
 /* may such a thing lie in slot s? */
 static int takes(int s, int item)
 {
     return s < SLOT_WORN ? 1 : s < SLOT_OVEN ? item_worn(item) == s - SLOT_WORN + 1
+         : s >= SLOT_STAND ? brewer_takes(s - SLOT_STAND, item)
          : s == SLOT_OVEN + OVEN_IN ? item_smelted(item) != 0 : s == SLOT_OVEN + OVEN_FUEL ? item_burns(item) != 0 : 0;
 }
 
@@ -87,7 +90,8 @@ static int is_box(int kind, int cur)
 {
     return cur >= BAG_AT_SLOTS && cur < BAG_AT_GRID ? 1
          : kind == AT_CHEST ? cur >= BAG_AT_CHEST && cur < BAG_AT_WORN
-         : kind == AT_OVEN ? cur >= BAG_AT_OVEN && cur < BAG_AT_END
+         : kind == AT_OVEN ? cur >= BAG_AT_OVEN && cur < BAG_AT_STAND
+         : kind == AT_STAND ? cur >= BAG_AT_STAND && cur < BAG_AT_END
                  : cur < RECIPE_COUNT || cur == BAG_AT_RESULT ||
                    (cur >= BAG_AT_GRID && cur < BAG_AT_RESULT && (kind == AT_BENCH || in_small(cur - BAG_AT_GRID))) ||
                    (kind == AT_BAG && cur >= BAG_AT_WORN && cur < BAG_AT_OVEN);
@@ -98,12 +102,17 @@ static int is_box(int kind, int cur)
 /* a box's top left and size; row: the first row of recipes in sight */
 static int box_at(int kind, int row, int cur, int *x, int *y)
 {
-    const int alone = kind == AT_CHEST || kind == AT_OVEN, px = alone ? ALONE_X : MAIN_X, py = alone ? ALONE_Y : TOP_Y;
-    if (cur >= BAG_AT_OVEN) {
+    const int alone = kind == AT_CHEST || kind == AT_OVEN || kind == AT_STAND, px = alone ? ALONE_X : MAIN_X, py = alone ? ALONE_Y : TOP_Y;
+    if (cur >= BAG_AT_STAND) {
+        static const uint8_t AT[BREW_SLOTS][2] = {{55, 46}, {78, 53}, {101, 46}, {78, 14}, {16, 14}};
+        *x = px + AT[cur - BAG_AT_STAND][0], *y = py + AT[cur - BAG_AT_STAND][1];
+    } else if (cur >= BAG_AT_OVEN) {
         static const uint8_t AT[OVEN_SLOTS][3] = {{55, 16, UI_CELL}, {55, 52, UI_CELL}, {111, 30, BIG_CELL}};
         const uint8_t *const at = AT[cur - BAG_AT_OVEN];
         *x = px + at[0], *y = py + at[1];
         return at[2];
+    } else if (cur == BAG_AT_WORN + WORN_ARM) {         /* the shield: at your side */
+        *x = px + 77, *y = py + 61;
     } else if (cur >= BAG_AT_WORN) {
         *x = px + 7, *y = py + 7 + (cur - BAG_AT_WORN) * UI_CELL;
     } else if (cur >= BAG_AT_CHEST) {
@@ -184,6 +193,20 @@ static void send_across(Game *g, int from)
         inv_put(g->inv, a);
         if (a->count)
             game_note(g, "Your bag is full");
+        return;
+    }
+    if (g->stand >= 0) {
+        int to = -1;
+        for (int k = 0; k < BREW_BOTTLES && item_potion(a->item) && to < 0; k++)
+            to = slot_at(g, SLOT_STAND + k)->count ? -1 : k;
+        if (a->item == I_EMBER_POWDER && slot_at(g, SLOT_STAND + BREW_FUEL)->count < STACK_MAX)
+            to = BREW_FUEL;
+        else if (brew_goes_in(a->item))
+            to = BREW_IN;
+        if (to < 0)
+            game_note(g, item_potion(a->item) ? "It holds three bottles" : "Nothing is brewed from that");
+        else if (!put(a, slot_at(g, SLOT_STAND + to), STACK_MAX))
+            game_note(g, "That slot is taken");
         return;
     }
     if (g->oven >= 0) {
@@ -392,7 +415,7 @@ const Trade BAG_TRADES[FOLK_JOBS][TRADES] = {
     [JOB_LIBRARIAN] = {{B_REEDS, 24, I_AMBER, 1}, {I_LEATHER, 6, I_AMBER, 1}, {I_AMBER, 6, B_BOOKSHELF, 1},
                        {I_AMBER, 1, B_LANTERN, 1}, {I_AMBER, 1, B_GLASS, 4}, {I_AMBER, 1, I_CRYSTAL, 1}},
     [JOB_CLERIC] = {{I_BONES, 16, I_AMBER, 1}, {I_GOLD, 3, I_AMBER, 1}, {I_AMBER, 1, I_SPARK_DUST, 2},
-                    {I_AMBER, 4, B_GLOWROCK, 1}, {I_AMBER, 5, I_SLIMEBALL, 4}, {I_AMBER, 24, I_GOLD_APPLE, 1}},
+                    {I_AMBER, 4, B_GLOWROCK, 1}, {I_WART, 22, I_AMBER, 1}, {I_AMBER, 24, I_GOLD_APPLE, 1}},
     [JOB_SMITH] = {{I_COAL, 15, I_AMBER, 1}, {I_IRON, 4, I_AMBER, 1}, {I_AMBER, 6, I_IRON_PICK, 1},
                    {I_AMBER, 7, I_IRON_SWORD, 1}, {I_AMBER, 9, I_ARMOUR + 9, 1}, {I_AMBER, 1, I_ARROW, 16}},
     [JOB_COOK] = {{I_CHICKEN, 14, I_AMBER, 1}, {I_PORK, 7, I_AMBER, 1}, {I_BEEF, 10, I_AMBER, 1},
@@ -432,7 +455,7 @@ void bag_update(Game *g, const Input *in)
         trade_update(g, in);
     } else if (g->runes) {
         runes_update(g, in);
-    } else if (g->oven >= 0) {
+    } else if (g->oven >= 0 || g->stand >= 0) {
         survival_update(g, in);
     } else if (g->chest >= 0) {
         Slot was[CHEST_SLOTS];
@@ -455,8 +478,8 @@ void bag_close(Game *g)
             chests_drop(&g->chests, g->chest);      /* only looked at: as it was made */
         g->chest = -1, g->bag_cur = 0;
     }
-    if (g->oven >= 0 || g->runes || g->trade)
-        g->changes++, g->oven = -1, g->runes = g->trade = 0, g->bag_cur = 0;
+    if (g->oven >= 0 || g->stand >= 0 || g->runes || g->trade)
+        g->changes++, g->oven = g->stand = -1, g->runes = g->trade = 0, g->bag_cur = 0;
     if (g->bench && g->mode == MODE_CREATIVE)
         g->bag_cur = 0;
     g->bench = 0;
@@ -487,6 +510,13 @@ uint32_t bag_key(const Game *g)
         for (int i = 0; i < OVEN_SLOTS; i++)
             MIX(f->s[i].item), MIX(f->s[i].count);
         MIX(f->burn_of ? f->burn_ms * 14 / f->burn_of : 0), MIX(f->cook_ms * 24 / COOK_MS);
+    }
+    MIX(g->stand);
+    if (g->stand >= 0) {
+        const Brewer *b = &g->brewers.all[g->stand];
+        for (int i = 0; i < BREW_SLOTS; i++)
+            MIX(b->s[i].item), MIX(b->s[i].count), MIX(b->s[i].enchant);
+        MIX(b->fuel), MIX((b->ms + 199) / 200);         /* (its bubbles rise) */
     }
     for (int i = 0; i < GRID_CELLS; i++)
         MIX(g->grid[i].item), MIX(g->grid[i].count);
@@ -543,7 +573,9 @@ static const char *what_for(const Slot *a)
                                        "Against monsters", "Turns earth into soil for seeds"};
     const int tool = item_tool(a->item, &level), points = item_food(a->item) ? item_food(a->item) : item_armour(a->item);
     line[0] = 0;
-    if (tool)
+    if (item_potion(a->item))
+        brew_tell(a, line, sizeof line);
+    else if (tool)
         append(line, &i, use[tool]);
     else if (points)
         append(line, &i, "+"), append(line, &i, fmt_int(num, points)), append(line, &i, item_food(a->item) ? " Food" : " Armour");
@@ -555,6 +587,18 @@ static const char *what_for(const Slot *a)
         append(line, &i, "It calls nobody any more");
     else if (a->item == I_BOW)
         append(line, &i, "Hold Enter, let go to shoot");
+    else if (a->item == I_CROSSBOW)
+        append(line, &i, "Hold Enter to load it");
+    else if (a->item == I_LOADED)
+        append(line, &i, "Enter: shoot");
+    else if (a->item == I_SHIELD)
+        append(line, &i, "On your arm: hold Enter to block");
+    else if (a->item == I_BOTTLE)
+        append(line, &i, "Enter at water fills it");
+    else if (a->item == I_BREWER)
+        append(line, &i, "Potions are brewed on it");
+    else if (brew_goes_in(a->item))
+        append(line, &i, "Goes into potions");
     else if (a->item == I_SHEARS)
         append(line, &i, "For sheep");
     return line;
@@ -569,8 +613,9 @@ static void tell(uint16_t *fb, const Slot *a, int x, int y, int size, const char
     uint16_t colour[4];
     int n = 0;
     if (a->count) {
-        line[n] = item_name(a->item), colour[n++] = a->enchant ? RGB(85, 255, 255) : UI_WHITE;
-        if (a->enchant)
+        const int rune = a->enchant && !item_potion(a->item);
+        line[n] = item_name(a->item), colour[n++] = rune ? RGB(85, 255, 255) : UI_WHITE;
+        if (rune)
             line[n] = enchant_name(a->enchant), colour[n++] = UI_GREY;
         const char *const what = what_for(a);
         if (*what)
@@ -664,8 +709,8 @@ static void figure(const Game *g, uint16_t *fb, int x, int y)
                          BOOT[3] = {86, 62, 46}, TONE[3] = {206, 152, 116};
     static const uint8_t METAL[4][3] = {{152, 92, 52}, {214, 122, 78}, {216, 216, 222}, {74, 208, 192}};
     ui_well(fb, x, y, 51, 72, 0);
-    const uint8_t *on[WORN_SLOTS];
-    for (int k = 0; k < WORN_SLOTS; k++)
+    const uint8_t *on[ARMOUR_SLOTS];
+    for (int k = 0; k < ARMOUR_SLOTS; k++)
         on[k] = g->worn[k].count ? METAL[(g->worn[k].item - I_ARMOUR) / 4 & 3] : 0;
     for (int r = 0; r < 32; r++)
         for (int c = 0; c < 16; c++) {
@@ -704,6 +749,8 @@ static void figure(const Game *g, uint16_t *fb, int x, int y)
         }
     if (g->inv[g->slot].count)
         draw_item(fb, g->inv[g->slot].item, x + 3, y + 36);
+    if (g->worn[WORN_ARM].count)
+        draw_item(fb, I_SHIELD, x + 33, y + 34);
 }
 
 /* the bag's own slots, and which of them the hotbar has picked */
@@ -730,7 +777,7 @@ static void boxes(Game *g, uint16_t *fb, const char *if_empty)
         if (!s->count && c >= BAG_AT_WORN && c < BAG_AT_OVEN) {           /* what goes there, faint */
             const uint16_t under = c == g->bag_cur ? PICKED : UI_SLOT;
             ui_slot(fb, x, y, size, under);
-            draw_item(fb, I_ARMOUR + 8 + c - BAG_AT_WORN, x + 1, y + 1);
+            draw_item(fb, c == BAG_AT_WORN + WORN_ARM ? I_SHIELD : I_ARMOUR + 8 + c - BAG_AT_WORN, x + 1, y + 1);
             for (int k = 0; k < 256; k++) {
                 uint16_t *const p = &fb[(y + 1 + k / 16) * SCREEN_W + x + 1 + k % 16];
                 *p = *p == under ? *p : RGB(110, 110, 110);
@@ -865,9 +912,60 @@ static void chest_draw(Game *g, uint16_t *fb)
                 : in ? "Enter: pick up    Esc: close" : s < BAG_SLOTS ? "Enter: pick up    *: into the chest    Esc: close" : "Enter: pick up    *: into your bag    Esc: close");
 }
 
+/* The brewing stand: what goes in at the top, the pipes down to three bottles, the powder at the left. */
+static void stand_draw(Game *g, uint16_t *fb)
+{
+    const Brewer *const b = &g->brewers.all[g->stand];
+    const int px = ALONE_X, py = ALONE_Y, s = cursor_slot(g->bag_cur), done = b->ms ? BREW_MS - b->ms : 0;
+    char line[64], secs[12];
+    ui_panel(fb, px, py, PANEL_W, PANEL_H);
+    ui_ink(fb, "Brewing Stand", px + 8 + (PANEL_W - 16 - draw_text_width("Brewing Stand", 1)) / 2, py + 4);
+    /* the pipes */
+    const uint16_t pipe = RGB(120, 120, 120), lit = RGB(224, 166, 60);
+    const uint16_t c = b->ms ? lit : pipe;
+    draw_fill(fb, px + 86, py + 33, 2, 20, c);
+    draw_fill(fb, px + 63, py + 39, 48, 2, c), draw_fill(fb, px + 63, py + 39, 2, 7, c), draw_fill(fb, px + 109, py + 39, 2, 7, c);
+    /* the powder that burns: 20 brews of it */
+    ui_well(fb, px + 15, py + 35, 20, 6, UI_SLOT);
+    if (b->fuel)
+        draw_fill(fb, px + 16, py + 36, (18 * b->fuel + BREW_FUEL_FOR - 1) / BREW_FUEL_FOR, 4, lit);
+    /* how far it is: an arrow filling downwards, and bubbles */
+    for (int k = 0; k < 26; k++) {
+        const int half = k < 19 ? 2 : 26 - k;
+        draw_fill(fb, px + 130 - half, py + 14 + k, 2 * half, 1, k < done * 26 / BREW_MS ? UI_WHITE : UI_SLOT);
+    }
+    for (int k = 0; k < 5 && b->ms; k++) {
+        const int up = (done / 200 + k * 5) % 24;
+        draw_frame(fb, px + 60 + (k * 7 + up / 6) % 12, py + 35 - up, 3, 3, UI_WHITE);
+    }
+    ui_ink(fb, "Inventory", px + 8, py + 73);
+    boxes(g, fb, s == SLOT_STAND + BREW_FUEL ? "Ember powder burns here" : s == SLOT_STAND + BREW_IN ? "What goes into the bottles"
+                 : s >= SLOT_STAND ? "A bottle of water" : 0);
+    /* in words: what comes of it, or what it wants */
+    Slot to = {0};
+    int bottles = 0, makes = 0;
+    for (int k = BREW_BOTTLES - 1; k >= 0; k--)
+        bottles += b->s[k].count > 0, makes |= b->s[BREW_IN].count && brew_makes(&b->s[k], b->s[BREW_IN].item, &to);
+    ui_tip(fb, px - 24, py + PANEL_H + 4, PANEL_W + 48, 28);
+    if (makes) {
+        ui_text(fb, item_name(to.item), px - 18, py + PANEL_H + 9, UI_WHITE);
+        brew_tell(&to, line, sizeof line);
+        ui_text(fb, line, px - 18, py + PANEL_H + 20, UI_BLUE);
+        int i = 0;
+        const char *at = b->ms ? fmt_int(secs, (b->ms + 999) / 1000) : "No powder";
+        line[0] = 0, append(line, &i, at), append(line, &i, b->ms ? " s" : "");
+        ui_text(fb, line, px + PANEL_W + 18 - draw_text_width(line, 1), py + PANEL_H + 9, b->ms ? UI_GOOD : UI_BAD);
+    } else {
+        ui_text(fb, !bottles ? "Put in up to three bottles of water." : b->s[BREW_IN].count ? "That makes nothing of these bottles." : "Something has to go in at the top.", px - 18, py + PANEL_H + 9, UI_GREY);
+        ui_text(fb, "Ember wart goes in first.", px - 18, py + PANEL_H + 20, UI_GREY);
+    }
+    foot(g, fb, g->bag_held >= 0 ? KEYS_HELD : slot_at(g, s)->count && s < BAG_SLOTS ? "Enter: pick up    *: into the stand    Esc: close"
+                : slot_at(g, s)->count ? "Enter: pick up    *: into your bag    Esc: close" : "Enter: pick up    Esc: close");
+}
+
 static void creative_draw(Game *g, uint16_t *fb)
 {
-    static const char *const TITLE[ALL_TABS] = {"Everything", "Blocks", "Tools and Armour", "Food", "Materials"};
+    static const char *const TITLE[ALL_TABS] = {"Everything", "Blocks", "Tools and Armour", "Food and Potions", "Materials"};
     static const Item SIGN[ALL_TABS] = {B_CHEST, B_BRICKS, I_IRON_PICK, I_APPLE, I_IRON};
     Item list[I_END];
     const int n = bag_creative_tab(g->all_tab, list), all_rows = (n + ALL_COLS - 1) / ALL_COLS;
@@ -1032,6 +1130,8 @@ void bag_draw(Game *g, uint16_t *fb)
         trade_draw(g, fb);
     else if (g->runes)
         runes_draw(g, fb);
+    else if (g->stand >= 0)
+        stand_draw(g, fb);
     else if (g->chest >= 0 || g->oven >= 0)
         chest_draw(g, fb);
     else if (g->mode == MODE_CREATIVE && !g->bench)

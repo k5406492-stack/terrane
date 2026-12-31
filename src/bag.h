@@ -12,7 +12,8 @@
  * The bag has a grid of 2 x 2; at a workbench (g->bench) it is 3 x 3, for what is bigger.
  *
  * At a furnace (g->oven) it is its three slots over the bag, and at a rune table (g->runes)
- * three runes for what you hold.
+ * three runes for what you hold. At a brewing stand (g->stand) it is three bottles, what goes into
+ * them, and the ember powder that burns under it.
  *
  * With a chest open (g->chest) it is the chest over the bag, in both modes, and times sends a
  * stack from one to the other. */
@@ -27,10 +28,11 @@ enum {
     BAG_AT_CHEST = BAG_AT_RESULT + 1,     /* 27, while a chest is open: three rows of 9 */
     BAG_AT_WORN = BAG_AT_CHEST + CHEST_SLOTS,
     BAG_AT_OVEN = BAG_AT_WORN + WORN_SLOTS,     /* OVEN_IN .. */
-    BAG_AT_END = BAG_AT_OVEN + OVEN_SLOTS
+    BAG_AT_STAND = BAG_AT_OVEN + OVEN_SLOTS,    /* three bottles, BREW_IN, BREW_FUEL (brew.h) */
+    BAG_AT_END = BAG_AT_STAND + BREW_SLOTS
 };
 /* what is picked up (g->bag_held): a bag slot, BAG_SLOTS and on: the grid's, or
- * BAG_SLOTS + GRID_CELLS and on: the open chest's, then what you wear, then the furnace's */
+ * BAG_SLOTS + GRID_CELLS and on: the open chest's, then what you wear, the furnace's, the stand's */
 
 void bag_update(Game *g, const Input *in);
 /* Drawn on the picture under it (bag_draw covers all it drew before). */

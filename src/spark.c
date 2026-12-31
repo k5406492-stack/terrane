@@ -187,7 +187,7 @@ static int in_the_way(Block b)
         return STOPS;
     if (block_shaped(b))
         return shape_slab(b) || shape_stairs(b) || b == S_FENCE || (shape_piston(b) && !piston_out(b)) ? MOVES
-             : shape_door(b) || shape_bed(b) || shape_piston(b) || shape_head(b) || shape_portal(b) || b >= S_FRAME ? STOPS : BREAKS;
+             : shape_door(b) || shape_bed(b) || shape_piston(b) || shape_head(b) || shape_portal(b) || (b >= S_FRAME && !shape_wart(b)) ? STOPS : BREAKS;
     return b == B_OBSIDIAN || b == B_FURNACE || b == B_FURNACE_LIT || b == B_DOOR || b == B_DOOR_TOP
          ? STOPS : MOVES;
 }

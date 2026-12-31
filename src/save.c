@@ -6,7 +6,8 @@
  * others keep theirs, so old saves and older builds read them right; one saved is left out */
 #define KIND_GONE 2
 
-static const char MAGIC[17] = "STRATA WORLD 11\n";  /* (its 0 byte isn't written) */
+static const char MAGIC[17] = "STRATA WORLD 12\n";  /* (its 0 byte isn't written) */
+static const char MAGIC_11[17] = "STRATA WORLD 11\n";
 static const char MAGIC_10[17] = "STRATA WORLD 10\n";
 static const char MAGIC_9[16] = "STRATA WORLD 9\n";   /* and its 0 byte */
 static const char MAGIC_8[16] = "STRATA WORLD 8\n";
@@ -49,7 +50,7 @@ static uint32_t check_of(const uint8_t *buf, long len)
     const uint8_t *p = buf + 24;
     const long n = len - 24;
     uint32_t h = 2166136261u;
-    for (int i = 0; i < 16 && (buf[13] >= '7' || (buf[13] == '1' && (buf[14] == '0' || buf[14] == '1'))); i++)
+    for (int i = 0; i < 16 && (buf[13] >= '7' || (buf[13] == '1' && buf[14] >= '0' && buf[14] <= '2')); i++)
         h = (h ^ buf[i]) * 16777619u;
     for (long i = 0; i < n; i++)
         h = (h ^ p[i]) * 16777619u;
@@ -81,6 +82,10 @@ static int chest_was(int slot) { return slot / 8 * 9 + slot % 8; }
 #define FALL_BYTES 32
 #define WAIT_BYTES 12
 #define CART_BYTES 24
+/* and version 12 */
+#define FX_BYTES 8
+#define STAND_BYTES (16 + 6 * BREW_SLOTS)
+#define WORN_11 4                          /* (no shield before) */
 #define FAST FIX(100)                      /* nothing goes faster */
 
 static int filled(const Chest *c)
@@ -107,7 +112,8 @@ long save_size(const Game *g)
     return n + MORE + 2 * (BAG_SLOTS - HEAD_SLOTS) + 4 * BAG_SLOTS + 6 * WORN_SLOTS + 4 + (long)OVEN_BYTES * g->furnaces.n +
            4 + (long)KEPT_BYTES * animals_kept(&g->animals) + 4 + (long)DROP_BYTES * drops_count(&g->drops) +
            4 + (long)BOAT_BYTES * boats_count(&g->boats) + 4 + (long)TILE_BYTES * g->explored.n + HUNT_BYTES +
-           4 + (long)FALL_BYTES * g->falls.n + 4 + (long)WAIT_BYTES * g->falls.waits + 4 + (long)CART_BYTES * carts_count(&g->carts);
+           4 + (long)FALL_BYTES * g->falls.n + 4 + (long)WAIT_BYTES * g->falls.waits + 4 + (long)CART_BYTES * carts_count(&g->carts) +
+           FX_BYTES * EFFECTS + 4 + (long)STAND_BYTES * g->brewers.n;
 }
 
 static void put_slot(uint8_t *p, const Slot *s)
@@ -294,6 +300,17 @@ long save_write(const Game *g, uint8_t *buf)
         put16(buf + at + 20, (unsigned)(c->yaw & ANGLE_MASK)), buf[at + 22] = c->realm, buf[at + 23] = 0;
         at += CART_BYTES;
     }
+    for (int k = 0; k < EFFECTS; k++, at += FX_BYTES)
+        put32(buf + at, (uint32_t)(g->knocked_out ? 0 : g->fx.ms[k])), put32(buf + at + 4, (uint32_t)(g->knocked_out || g->fx.ms[k] <= 0 ? 0 : g->fx.level[k]));
+    put32(buf + at, (uint32_t)g->brewers.n), at += 4;
+    for (int i = 0; i < g->brewers.n; i++, at += STAND_BYTES) {
+        const Brewer *b = &g->brewers.all[i];
+        put32(buf + at, (uint32_t)b->x), put32(buf + at + 4, (uint32_t)b->z);
+        buf[at + 8] = b->y, buf[at + 9] = b->realm, buf[at + 10] = b->fuel, buf[at + 11] = 0;
+        put32(buf + at + 12, (uint32_t)b->ms);
+        for (int k = 0; k < BREW_SLOTS; k++)
+            put_slot(buf + at + 16 + 6 * k, &b->s[k]);
+    }
     put32(buf + 16, (uint32_t)at);
     put32(buf + 20, check_of(buf, at));
     return at;
@@ -309,8 +326,11 @@ static int position_ok(fix x, fix y, fix z)
  * the version */
 static long head_of(const uint8_t *buf, long len, int *version)
 {
-    *version = 11;
+    *version = 12;
     if (len >= SAVE_HEAD && !memcmp(buf, MAGIC, 16))
+        return SAVE_HEAD;
+    *version = 11;
+    if (len >= SAVE_HEAD && !memcmp(buf, MAGIC_11, 16))
         return SAVE_HEAD;
     *version = 10;
     if (len >= SAVE_HEAD && !memcmp(buf, MAGIC_10, 16))
@@ -408,8 +428,8 @@ static int place_ok(int32_t x, int32_t z, int y, int realm)
 static int the_rest(const uint8_t *buf, long len, long *at, SaveInfo *s, Game *g)
 {
     long p = *at;
-    const int old = s->version < 6, slots = old ? OLD_BAG : BAG_SLOTS;
-    if (p + MORE + (old ? 0 : 2 * (BAG_SLOTS - HEAD_SLOTS)) + (s->version < 9 ? 3 : 4) * slots + 6 * WORN_SLOTS + 4 > len)
+    const int old = s->version < 6, slots = old ? OLD_BAG : BAG_SLOTS, worn = s->version < 12 ? WORN_11 : WORN_SLOTS;
+    if (p + MORE + (old ? 0 : 2 * (BAG_SLOTS - HEAD_SLOTS)) + (s->version < 9 ? 3 : 4) * slots + 6 * worn + 4 > len)
         return -1;
     s->food = buf[p], s->sated = (int)get16(buf + p + 2), s->tired = (int)get16(buf + p + 4);
     s->has_bed = buf[p + 6], s->bed_realm = buf[p + 7];
@@ -439,7 +459,7 @@ static int the_rest(const uint8_t *buf, long len, long *at, SaveInfo *s, Game *g
             return -1;
     }
     p += s->version < 9 ? 0 : slots;
-    for (int i = 0; i < WORN_SLOTS; i++, p += 6)
+    for (int i = 0; i < worn; i++, p += 6)
         if (get_slot(buf + p, &s->worn[i]) || (s->worn[i].count && item_worn(s->worn[i].item) != i + 1))
             return -1;
     s->furnaces = (long)get32(buf + p), p += 4;
@@ -608,6 +628,43 @@ static int the_moving(const uint8_t *buf, long len, long *at, SaveInfo *s, Game 
     return 0;
 }
 
+/* What version 12 has after that: the potions at work on you, and the brewing stands. */
+static int the_brews(const uint8_t *buf, long len, long *at, SaveInfo *s, Game *g)
+{
+    long p = *at;
+    if (p + FX_BYTES * EFFECTS + 4 > len)
+        return -1;
+    for (int k = 0; k < EFFECTS; k++, p += FX_BYTES) {
+        const uint32_t ms = get32(buf + p), level = get32(buf + p + 4);
+        if (ms > FX_MOST_MS || level > 2 || !ms != !level)
+            return -1;
+        if (g)
+            g->fx.ms[k] = (int32_t)ms, g->fx.level[k] = (uint8_t)level;
+    }
+    s->stands = (long)get32(buf + p), p += 4;
+    if (s->stands < 0 || s->stands > (len - p) / STAND_BYTES)
+        return -1;
+    for (long i = 0; i < s->stands; i++, p += STAND_BYTES) {
+        const int32_t x = (int32_t)get32(buf + p), z = (int32_t)get32(buf + p + 4), ms = (int32_t)get32(buf + p + 12);
+        Slot in[BREW_SLOTS];
+        if (!place_ok(x, z, buf[p + 8], buf[p + 9]) || buf[p + 10] > BREW_FUEL_FOR || buf[p + 11] || ms < 0 || ms > BREW_MS)
+            return -1;
+        for (int k = 0; k < BREW_SLOTS; k++)
+            if (get_slot(buf + p + 16 + 6 * k, &in[k]) || (in[k].count && !brewer_takes(k, in[k].item)))
+                return -1;
+        if (g) {
+            const int to = brewers_add(&g->brewers, buf[p + 9], x, buf[p + 8], z);
+            if (to < 0)
+                return -1;
+            Brewer *b = &g->brewers.all[to];
+            memcpy(b->s, in, sizeof in);
+            b->fuel = buf[p + 10], b->ms = ms;
+        }
+    }
+    *at = p;
+    return 0;
+}
+
 /* A change's block: up to version 8 a byte, the shapes among it; since then the place's two upper
  * bits say which 256. */
 static Block change_block(const uint8_t *p, int version)
@@ -705,7 +762,7 @@ int save_check(const uint8_t *buf, long len, SaveInfo *info)
         return -1;
     if (s.version >= 8 && the_late(buf, len, &at, &s, 0))
         return -1;
-    if (s.version >= 10 && the_moving(buf, len, &at, &s, 0))
+    if ((s.version >= 10 && the_moving(buf, len, &at, &s, 0)) || (s.version >= 12 && the_brews(buf, len, &at, &s, 0)))
         return -1;
     if (at != len)
         return -1;
@@ -753,7 +810,8 @@ int save_put_late(Game *g, const uint8_t *buf, long len)
         return 0;
     long at = past_chunks(buf, &s);
     return chests_and_areas(buf, len, &at, &s, 0) || the_rest(buf, len, &at, &s, 0) || the_late(buf, len, &at, &s, g) ||
-           (s.version >= 10 && the_moving(buf, len, &at, &s, g)) ? -1 : 0;
+           (s.version >= 10 && the_moving(buf, len, &at, &s, g)) ||
+           (s.version >= 12 && the_brews(buf, len, &at, &s, g)) ? -1 : 0;
 }
 
 int save_put_changes(World *w, const uint8_t *buf, long len)

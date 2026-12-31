@@ -228,7 +228,7 @@ int fish_boxes(const Game *g, const Camera *eye, int outside, RBox *out, int max
     return n;
 }
 
-/* Of a hundred: 85 fish, 10 things nobody wants, 4 good ones, and a treasure map. */
+/* Of a hundred: 72 fish and 13 pufferfish, 10 things nobody wants, 4 good ones, and a treasure map. */
 int fish_catch(uint32_t r, int *n, int *wear)
 {
     static const Item JUNK[] = {I_STICK, I_STRING, I_LEATHER, I_BONES, I_ROD, I_LEATHER, I_STICK, I_STRING, I_BONES, I_ROD};
@@ -236,7 +236,7 @@ int fish_catch(uint32_t r, int *n, int *wear)
     const unsigned roll = r % 100u, more = r / 100u;
     *n = 1, *wear = 0;
     if (roll < 85)
-        return I_FISH;
+        return roll < 72 ? I_FISH : I_PUFFER;
     if (roll == 99)
         return I_TREASURE_MAP;
     const int item = roll < 95 ? JUNK[roll - 85] : GOOD[roll - 95];

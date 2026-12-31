@@ -9,7 +9,7 @@
 ENGINE = src/assets.c src/draw.c src/world.c src/worldgen.c src/render.c src/player.c src/game.c \
          src/gamelog.c src/ticker.c src/save.c src/savefile.c src/title.c src/title_art.c src/items.c src/bag.c src/ui.c src/icons.c \
          src/daytime.c src/water.c src/animals.c src/foes.c src/caves.c src/pause.c src/far.c src/light.c src/lamps.c src/still.c \
-         src/hand.c src/chips.c src/you.c src/chests.c src/village.c src/turn.c src/skins.c src/shapes.c src/sprites.c src/furnace.c src/drops.c src/growth.c src/weather.c src/arrows.c src/spark.c src/textures.c src/creatures.c src/boat.c src/map.c src/fish.c src/hunt.c src/falling.c src/cart.c src/gate.c src/dragon.c src/ending.c
+         src/hand.c src/chips.c src/you.c src/chests.c src/village.c src/turn.c src/skins.c src/shapes.c src/sprites.c src/furnace.c src/drops.c src/growth.c src/weather.c src/arrows.c src/spark.c src/textures.c src/creatures.c src/boat.c src/map.c src/fish.c src/hunt.c src/falling.c src/cart.c src/gate.c src/dragon.c src/ending.c src/brew.c
 HELLO  = src/assets.c src/draw.c src/hello_draw.c
 HDRS   = $(wildcard src/*.h)
 # (the checkout is shared with Windows git: match its line-ending and file-mode view)
@@ -89,6 +89,10 @@ endif
 # make build/terrane_bench.tns LAYOUT=1: only the trial of places in the data cache
 ifneq ($(strip $(LAYOUT)),)
 build/nspire/main_bench_nspire.o: NSP_CFLAGS += -DBENCH_LAYOUT
+endif
+# make build/terrane_bench.tns PLAY=1: the whole game as it is played, seven scenes
+ifneq ($(strip $(PLAY)),)
+build/nspire/main_bench_nspire.o: NSP_CFLAGS += -DBENCH_PLAY
 endif
 # make build/terrane_bench.tns CAVES=1: only the caves
 ifneq ($(strip $(CAVES)),)

@@ -35,6 +35,7 @@
 #include "dragon.h"
 #include "gate.h"
 #include "falling.h"
+#include "brew.h"
 
 #define SKIP_RATE 20u          /* ... this many times as fast: 3 s of it */
 #define SKIP_TIME_MS 60000u   /* creative: the time key moves the day on a minute */
@@ -53,6 +54,8 @@
 #define SATED_MAX 20000
 #define EAT_MS 1610
 #define DRAW_MS 1000            /* a bow, all the way */
+#define LOAD_MS 1250            /* a crossbow; a quarter of a second less for each level of SWIFT */
+#define GUARD_MS 250            /* a shield is up after this */
 #define SLEEP_MS 2400
 #define KEG_MS 4000             /* a powder keg's fuse */
 #define BURN_MS 8000            /* after lava you burn on for this long, or until you are in water */
@@ -62,7 +65,7 @@
 
 enum { MODE_SURVIVAL, MODE_CREATIVE };
 enum { FROM_NOWHERE, FROM_FRONT, FROM_RIGHT, FROM_BEHIND, FROM_LEFT };     /* (as you face) */
-enum { HURT_FALL, HURT_AIR, HURT_HUNGER, HURT_LAVA, HURT_FIRE, HURT_BLAST, HURT_BLOCK, HURT_VOID, HURT_FOE };
+enum { HURT_FALL, HURT_AIR, HURT_HUNGER, HURT_LAVA, HURT_FIRE, HURT_BLAST, HURT_BLOCK, HURT_VOID, HURT_POISON, HURT_MAGIC, HURT_FOE };
 /* the camera: your eyes, or outside you behind your shoulder or in front, looking back */
 enum { CAM_EYES, CAM_BEHIND, CAM_FRONT, CAMS };
 
@@ -188,6 +191,13 @@ typedef struct Game {
     Dragon dragon;            /* (dragon.h; how it fares is saved) */
     int ending;               /* its words are up: for so long, ms (ending.c) */
     int wings_ms;             /* gliding: until they wear */
+    /* 2.8 */
+    Effects fx;               /* the potions at work on you (brew.h; saved) */
+    Brewers brewers;          /* and the stands they are made on (saved) */
+    int stand;                /* the one that is open, -1 none */
+    Flasks flasks;            /* bottles in the air */
+    int guard_ms;             /* the shield: how long it is held up (0: down) */
+    int load_ms;              /* the crossbow: loaded for so long */
 } Game;
 
 #define RIFT_MS 2000
@@ -210,6 +220,11 @@ void game_wear_held(Game *g, int by);
 uint32_t game_rnd(Game *g);
 /* You are hurt so many points (survival); by: HURT_*. */
 void game_hurt(Game *g, int points, int by);
+/* A creature, an animal struck so hard from (px, pz), and not by your hand. */
+void game_strike_foe(Game *g, int i, int points, fix px, fix pz);
+void game_strike_animal(Game *g, int i, int points, fix px, fix pz);
+/* Is your shield up? */
+static inline int game_guards(const Game *g) { return g->guard_ms >= GUARD_MS; }
 /* You strike with what you hold (its wear, your arm): for so many points. */
 int game_strike(Game *g);
 /* Block (x, y, z) changed: what hung on it falls off, what lay on it may fall. */

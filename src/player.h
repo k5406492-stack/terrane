@@ -52,6 +52,8 @@ typedef struct {
     int hungry;              /* too hungry to run */
     int slowed;              /* (drawing a bow, eating) */
     int winged, gliding;     /* wings on your back (2.7); they carry you */
+    int pace, leap, feather; /* potions (2.8): on foot so many 256ths quicker (under 0: slower); a higher jump (1, 2);
+                              * falling softly. The game sets them (brew.h) */
     int jump_was;
 } Player;
 

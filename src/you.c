@@ -85,11 +85,13 @@ typedef struct {
     fix sn, cs;              /* the part's yaw */
     int yaw, tilt;           /* tilt: + swings what hangs from it forward */
     fix st, ct;
+    int left;                /* the arm with the shield on it */
 } Joint;
 
 typedef struct {
     RBox *out;
     int n, max, hurt;
+    int guard;               /* the shield is up */
     int wings;               /* on its back instead of the pack: 1 folded, 2 spread */
     fix wet;                 /* what is below this is seen through water */
     Rgb water;
@@ -218,6 +220,23 @@ static void held(Boxes *o, const Joint *arm, const Camera *cam, int item)
     static Rgb plain;
     if (!item)
         return;
+    if (item == I_SHIELD && arm->left) {   /* on the arm: at its side, or before you */
+        static const Rgb RIM = {92, 66, 36}, BOSS = {204, 208, 214};
+        fix e[3];
+        seen_from(arm, cam, e);
+        /* the rim, the boards and the boss, one before the other: from its back the other way round */
+        const int face = o->guard ? e[1] < -30 * Q : e[0] < -7 * Q;
+        for (int n = 0; n < 3; n++) {
+            const int k = face ? n : 2 - n;
+            if (o->guard)
+                k == 0 ? add(o, arm, 6, -29, 2, 22, 1, 26, RIM, SK_FUR, 0) : k == 1 ? add(o, arm, 6, -30, 2, 20, 1, 24, WOOD, SK_PLANK, 0)
+                       : add(o, arm, 6, -32, 2, 7, 2, 7, BOSS, SK_FUR, 0);
+            else
+                k == 0 ? add(o, arm, -6, -29, 2, 1, 26, 20, RIM, SK_FUR, 0) : k == 1 ? add(o, arm, -7, -28, 2, 1, 24, 18, WOOD, SK_PLANK, 0)
+                       : add(o, arm, -8, -20, 2, 2, 7, 7, BOSS, SK_FUR, 0);
+        }
+        return;
+    }
     const uint16_t *const icon = item_icon(item);
     if (item != was) {
         was = item;
@@ -253,6 +272,9 @@ static void held(Boxes *o, const Joint *arm, const Camera *cam, int item)
         } else if (tool == TOOL_SPADE) {
             add(o, arm, 0, -35, 46, 6, 2, 9, c, SK_FUR, 0);
         }
+    } else if (item == I_CROSSBOW || item == I_LOADED) {      /* its stock along the way it points, the bow across */
+        add(o, arm, 0, -38, 12, 3, 3, 22, WOOD, SK_FUR, 0);
+        add(o, arm, 0, -37, 22, 20, 2, 3, plain, SK_FUR, 0);
     } else if (item == I_BOW) {          /* upright once the arm is out */
         add(o, arm, 0, -38, 0, 2, 3, 14, WOOD, SK_FUR, 0);
         add(o, arm, 0, -34, 16, 2, 5, 2, WOOD, SK_FUR, 0);
@@ -280,7 +302,7 @@ static void arm(Boxes *o, const Joint *j, const Camera *cam, int item)
 {
     fix e[3];
     seen_from(j, cam, e);
-    const int below = e[1] < -10 * Q, front = e[2] > 8 * Q;
+    const int below = e[1] < -10 * Q, front = item == I_SHIELD && j->left && !o->guard ? e[0] < -4 * Q : item == I_SHIELD && j->left ? e[1] < -28 * Q : e[2] > 8 * Q;
     if (item && !front)
         held(o, j, cam, item);
     for (int k = 0; k < 2; k++)
@@ -339,6 +361,8 @@ static void head(Boxes *o, const Joint *j, const fix f[3])
 int you_boxes(const You *y, const Player *p, const Hand *h, int hurt, const World *w,
               const Camera *from, RBox *out, int max)
 {
+    if (y->unseen)
+        return 0;
     Boxes o = {.out = out, .max = max, .hurt = hurt, .wet = INT32_MIN, .wings = p->winged ? 1 + (p->gliding != 0) : 0};
     /* gliding it lies on the air: built upright, for an eye turned back round its hips, and laid down after */
     const int lean = p->gliding ? DEG(72) - p->pitch / 2 : 0;
@@ -377,6 +401,11 @@ int you_boxes(const You *y, const Player *p, const Hand *h, int hurt, const Worl
     if (h->draw)                         /* the bow held out, the other hand at the string */
         l_arm += (DEG(80) - l_arm) * h->draw / 256, r_arm += (DEG(88) - r_arm) * h->draw / 256;
 
+    const int other = h->shield && !y->sits ? I_SHIELD : 0;
+    o.guard = h->shield > 128;
+    if (other)                           /* the shield held up before you */
+        l_arm += (DEG(74) - l_arm) * (h->shield - 1) / 256;
+
     /* up and down with each step, and down on landing: the legs stay */
     const fix sink = p->dip - fmul(amp, FIX_ONE - fcos(2 * p->step_phase)) / 64;
     int nod = p->pitch / 2;
@@ -387,8 +416,9 @@ int you_boxes(const You *y, const Player *p, const Hand *h, int hurt, const Worl
     const Joint neck = joint(p, p->yaw, nod, 0, NECK * Q + sink);
     const Joint legs[2] = {joint(p, y->yaw, l_leg, -8, HIP * Q + sink / 2),
                            joint(p, y->yaw, r_leg, 8, HIP * Q + sink / 2)};
-    const Joint arms[2] = {joint(p, y->yaw, l_arm, -24, SHOULDER * Q + sink),
+    Joint arms[2] = {joint(p, y->yaw, l_arm, -24, SHOULDER * Q + sink),
                            joint(p, y->yaw, r_arm, 24, SHOULDER * Q + sink)};
+    arms[0].left = 1;
     fix e[3], f[3];
     seen_from(&trunk, cam, e);
     seen_from(&neck, cam, f);
@@ -398,9 +428,9 @@ int you_boxes(const You *y, const Player *p, const Hand *h, int hurt, const Worl
      * is out there too. The rest are one on another. */
     const int right = e[0] > 0;                      /* the eye is on that side */
     const int beside = size_of(e[0]) > 16 * Q;
-    arm(&o, &arms[!right], cam, right ? 0 : item);
+    arm(&o, &arms[!right], cam, right ? other : item);
     if (!beside)
-        arm(&o, &arms[right], cam, right ? item : 0);
+        arm(&o, &arms[right], cam, right ? item : other);
     const int under_neck = e[1] < (NECK - HIP) * Q, under_hip = e[1] < 0;
     if (under_neck)
         head(&o, &neck, f);
@@ -412,7 +442,7 @@ int you_boxes(const You *y, const Player *p, const Hand *h, int hurt, const Worl
     if (!under_neck)
         head(&o, &neck, f);
     if (beside)
-        arm(&o, &arms[right], cam, right ? item : 0);
+        arm(&o, &arms[right], cam, right ? item : other);
     for (int i = 0; i < o.n && lean; i++) {
         RBox *const b = &out[i];
         const fix dx = b->x - p->x, dz = b->z - p->z, up = b->y - hip_y, on = fmul(dx, hs) + fmul(dz, hc), ac = fmul(dx, hc) - fmul(dz, hs);

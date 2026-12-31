@@ -24,6 +24,8 @@ typedef struct {
     int roll;                /* what it holds is turned, angle steps (+ clockwise) */
     int light[3];            /* 256: full */
     int draw;                /* a bow, drawn so far: 0 .. 256 (the game sets it) */
+    int shield;              /* one on your other arm: 1 + how far it is raised, 0 .. 256 (so too) */
+    int unseen;              /* a potion hides your arm */
 } Hand;
 
 void hand_reset(Hand *h, const Player *p, int item);

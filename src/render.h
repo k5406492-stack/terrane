@@ -89,6 +89,8 @@ void render_light_at(int light, int realm, int underground, int rgb[3]);
  * Netherglow is dimmer and violet, with its glowing blocks at full colour. A change rebuilds
  * them at once (about 110 ms on the calculator; done while the loading screen is up). */
 void render_set_realm(int realm);
+/* You see in the dark (a potion of night sight): caves fade out far less. The day is render_set_day's. */
+void render_set_sight(int on);
 /* Come to another realm, the loading screen still up: build them all now rather than a piece a frame (back from the Ember
  * the first second ran at two thirds of the speed). Not at the World's End, which has no caves. */
 void render_arrived(void);

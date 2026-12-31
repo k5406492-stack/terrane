@@ -50,15 +50,20 @@ static void deep_samples(Gen *g, int base)
     deep_jmax = jmax;
 }
 
-/* The least and the most of field f at a cell's corners */
-static inline void corners(int f, int i, int j, int k, int *lo, int *hi)
+/* The least and the most of field f at the four corners of each level of a stack of cells: a cell's are
+ * its two levels' together */
+typedef struct { int lo, hi; } Span;
+static void levels(int f, int i, int k, int n, Span *out)
 {
-    *lo = 1 << 30, *hi = -(1 << 30);
-    for (int c = 0; c < 8; c++) {
-        const int v = deep_s[f][i + (c & 1)][j + (c >> 1 & 1)][k + (c >> 2)];
-        *lo = v < *lo ? v : *lo, *hi = v > *hi ? v : *hi;
+    const int (*const a)[5] = (const int (*)[5])deep_s[f][i], (*const b)[5] = (const int (*)[5])deep_s[f][i + 1];
+    for (int j = 0; j < n; j++) {
+        const int p = a[j][k], q = a[j][k + 1], r = b[j][k], s = b[j][k + 1];
+        const int l0 = p < q ? p : q, h0 = p < q ? q : p, l1 = r < s ? r : s, h1 = r < s ? s : r;
+        out[j] = (Span){l0 < l1 ? l0 : l1, h0 > h1 ? h0 : h1};
     }
 }
+static inline int least_of(const Span *s) { return s[0].lo < s[1].lo ? s[0].lo : s[1].lo; }
+static inline int most_of(const Span *s) { return s[0].hi > s[1].hi ? s[0].hi : s[1].hi; }
 
 /* Lakes, in some reaches of the Deeps: at their height the caves there are full of water, with
  * rock left under it and round it, so it stands (the field changes by less than 1600 from one
@@ -82,22 +87,34 @@ static void deep_carve(Gen *g, int base)
     if (deep)
         noise2_chunk(g->seed + 46, g->x0, g->z0, 5, lake_n);
     for (int i = 0; i < 4; i++)
-        for (int k = 0; k < 4; k++)
+        for (int k = 0; k < 4; k++) {
+            Span span[3][17];
+            for (int f = 0; f < 3; f++)
+                levels(f, i, k, deep_jmax + 1, span[f]);
             for (int j = 0; j < deep_jmax; j++) {
-                const int wy0 = base + 4 * j, t = tunnel_at(wy0), cav = cavern_at(wy0);
-                int lo, hi, tunnel = 0;
-                corners(2, i, j, k, &lo, &hi);
-                int most = hi;
-                corners(0, i, j, k, &lo, &hi);
-                const int cavern = most + (hi > 0 ? hi / 3 : 0) + 3 > cav;      /* (its walls are rough with the first field) */
-                if (lo < t && hi > -t) {
-                    corners(1, i, j, k, &lo, &hi);
-                    tunnel = lo < t && hi > -t;
-                }
+                const int wy0 = base + 4 * j, t = tunnel_at(wy0), cav = cavern_at(wy0), hi = most_of(span[0] + j);
+                const int cavern = most_of(span[2] + j) + (hi > 0 ? hi / 3 : 0) + 3 > cav;      /* (its walls are rough with the first field) */
+                const int tunnel = hi > -t && least_of(span[0] + j) < t && least_of(span[1] + j) < t && most_of(span[1] + j) > -t;
                 if (!tunnel && !cavern)
                     continue;
-                for (int wx = 0; wx < 4; wx++)
+                /* the fields along the cell's four lines of columns: A at its lower corners, B at its upper ones,
+                 * a step of DA and DB for each column (blend4, added up) */
+                const int t64 = 64 * t, c64 = cavern ? 64 * cav : 1 << 30;
+                for (int wx = 0; wx < 4; wx++) {
+                    int A[3], DA[3], B[3], DB[3];
+                    for (int f = 0; f < 2 + cavern; f++) {
+                        const int (*const s)[17][5] = (const int (*)[17][5])deep_s[f] + i;
+                        A[f] = s[0][j][k] * (4 - wx) + s[1][j][k] * wx, DA[f] = s[0][j][k + 1] * (4 - wx) + s[1][j][k + 1] * wx - A[f], A[f] *= 4;
+                        B[f] = s[0][j + 1][k] * (4 - wx) + s[1][j + 1][k] * wx, DB[f] = s[0][j + 1][k + 1] * (4 - wx) + s[1][j + 1][k + 1] * wx - B[f], B[f] *= 4;
+                    }
                     for (int wz = 0; wz < 4; wz++) {
+                        const int v0a = A[0] + DA[0] * wz, v1a = A[1] + DA[1] * wz, v2a = cavern ? A[2] + DA[2] * wz : 0;
+                        const int b0 = B[0] + DB[0] * wz - v0a, b1 = B[1] + DB[1] * wz - v1a, b2 = cavern ? B[2] + DB[2] * wz - v2a : 0;
+                        if (!cavern) {          /* its four blocks all to one side of the tunnel */
+                            const int e0 = 4 * v0a, f0 = e0 + 3 * b0, e1 = 4 * v1a, f1 = e1 + 3 * b1;
+                            if ((e0 >= t64 && f0 >= t64) || (e1 >= t64 && f1 >= t64) || (e0 <= -t64 && f0 <= -t64) || (e1 <= -t64 && f1 <= -t64))
+                                continue;
+                        }
                         const int lx = 4 * i + wx, lz = 4 * k + wz, h = g->h[lx][lz];
                         int ytop = h - g->roof[lx][lz];
                         if (h <= SEA_LEVEL + 1 && h - 4 < ytop)
@@ -105,17 +122,10 @@ static void deep_carve(Gen *g, int base)
                         if (wy0 > ytop)
                             continue;
                         const Lake lake = deep ? lake_of(lake_n[lx][lz]) : (Lake){0, 0, 0};
-                        int a[3], b[3];
-                        for (int f = 0; f < 3; f++) {
-                            const int (*const s)[17][5] = (const int (*)[17][5])deep_s[f];
-                            a[f] = blend4(s[i][j][k], s[i + 1][j][k], s[i][j][k + 1], s[i + 1][j][k + 1], wx, wz) * 4;
-                            b[f] = (blend4(s[i][j + 1][k], s[i + 1][j + 1][k], s[i][j + 1][k + 1], s[i + 1][j + 1][k + 1], wx, wz) * 4 - a[f]) / 4;
-                        }
                         uint8_t *const col = g->w->blocks + WIDX(g->x0 + lx, 0, g->z0 + lz);
-                        const int t64 = 64 * t, c64 = cavern ? 64 * cav : 1 << 30;
                         for (int q = 0; q < 4 && wy0 + q <= ytop; q++) {
-                            const int v0 = a[0] + b[0] * q, v1 = a[1] + b[1] * q, wy = wy0 + q;
-                            if (!(v0 > -t64 && v0 < t64 && v1 > -t64 && v1 < t64) && a[2] + b[2] * q + v0 / 3 <= c64)
+                            const int v0 = 4 * v0a + b0 * q, v1 = 4 * v1a + b1 * q, wy = wy0 + q;
+                            if (!(v0 > -t64 && v0 < t64 && v1 > -t64 && v1 < t64) && (!cavern || 4 * v2a + b2 * q + v0 / 3 <= c64))
                                 continue;
                             if (wy == -DEEP_UP)
                                 continue;           /* (nothing below) */
@@ -127,5 +137,7 @@ static void deep_carve(Gen *g, int base)
                             col[wy - base] = deep && wy <= DEEP_LAVA ? B_LAVA : B_AIR;
                         }
                     }
+                }
             }
+        }
 }

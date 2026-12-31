@@ -144,6 +144,7 @@ static int tex_glows(int t)
 static const int CAVE_FOG[REALMS][3] = {{CAVE_R, CAVE_G, CAVE_B}, {24, 16, 40}, {98, 34, 20}};
 #define CAVE_SKY RGB(CAVE_FOG[cave_realm][0], CAVE_FOG[cave_realm][1], CAVE_FOG[cave_realm][2])
 static int cave_realm = REALM_SURFACE;      /* what lit_cave is built for */
+static int night_sight;                     /* ... and whether you see in the dark (a potion) */
 /* how far you see there, and how wide a band of the table is: the ember world's glow carries further */
 #define EMBER_BAND 4
 static int cave_view(void) { return cave_realm == REALM_EMBER ? 44 : CAVE_BLOCKS; }
@@ -398,7 +399,7 @@ static int band_fog(int band, int cave)
         return 0;
     if (x > 1000)
         x = 1000;
-    return most * x / 1000 * x / 1000;                        /* eases in */
+    return most * x / 1000 * x / 1000 * (cave && night_sight ? 2 : 8) / 8;     /* eases in */
 }
 
 /* Detail by the real distance, so the same underground (where bands are narrower). */
@@ -438,6 +439,8 @@ static void blend_levels(uint32_t out[], const uint32_t a[], const uint32_t b[],
     }
 }
 
+typedef uint32_t __attribute__((may_alias)) Pair;        /* two texels at once */
+
 /* One distance band of a table, for the light `level` (the cave table is always the same).
  * Shading, light, highlight and fog only change per band and face, so they are worked out
  * once there for every channel value 0..255, already in its RGB565 place; a texel is then
@@ -447,7 +450,7 @@ static void build_faces(int set, int band, int level, int f0, int f1)
 {
     const int cave = set == 1;
     static const int shift[3] = {11, 5, 0}, drop[3] = {3, 2, 3};
-    static uint16_t parts2[2][3][3][256];         /* lit by the day, glowing, and windows; two faces' */
+    static uint32_t parts2[3][3][256];            /* lit by the day, glowing, and windows; two faces', one over the other */
     DayColours d;
     day_colours(cave ? RENDER_LIGHTS - 1 : level, &d);
     if (set == 3)
@@ -455,7 +458,7 @@ static void build_faces(int set, int band, int level, int f0, int f1)
             d.light[k] = d.window[k] = LAMP_LIGHT[k];
     if (cave && cave_realm != REALM_SURFACE)
         for (int k = 0; k < 3; k++)
-            d.light[k] = d.window[k] = (cave_realm == REALM_HOLLOW ? HOLLOW_LIGHT : EMBER_LIGHT)[k];
+            d.light[k] = (cave_realm == REALM_HOLLOW ? HOLLOW_LIGHT : EMBER_LIGHT)[k], d.window[k] = d.light[k] = night_sight ? (d.light[k] + 256) / 2 : d.light[k];
     const int amount = set == 3 ? 0 : band_fog(band, set);
     const int mid16 = set == 3 ? (LAMP_EDGE[band] + LAMP_EDGE[band + 1]) * 8 : band_mid16(band, set);
     const int *const fog = cave ? CAVE_FOG[cave_realm] : d.fog;
@@ -463,14 +466,15 @@ static void build_faces(int set, int band, int level, int f0, int f1)
     for (int f = f0; f < f1; f += 2) {
         for (int j = 0; j < 2; j++)
             for (int glow = 0; glow < 3; glow++)
-                for (int k = 0; k < 3; k++)
+                for (int k = 0; k < 3; k++) {
+                    const int lit = glow == 1 ? 256 : (glow ? d.window : d.light)[k];
                     for (int v = 0; v < 256; v++) {
-                        int c = v * FACE_SHADE[f + j] / 256;
-                        if (glow != 1)
-                            c = c * (glow ? d.window : d.light)[k] / 256;
+                        int c = (int)((uint32_t)(v * FACE_SHADE[f + j]) / 256u * (uint32_t)lit / 256u);
                         c += (fog[k] - c) * amount / 256;
-                        parts2[j][glow][k][v] = (uint16_t)((c >> drop[k]) << shift[k]);
+                        const uint32_t p = (uint16_t)((c >> drop[k]) << shift[k]);
+                        parts2[glow][k][v] = j ? parts2[glow][k][v] | p << 16 : p;
                     }
+                }
         int lo, hi, share;
         blur_at(mid16, f == F_TOP, set == 2 ? 16 : ray_span(mid16, f), &lo, &hi, &share);
         const int blend = blend_of(&lo, hi, share);
@@ -481,11 +485,15 @@ static void build_faces(int set, int band, int level, int f0, int f1)
                 blend_levels(mixed, (const uint32_t *)(const void *)src[t][lo], (const uint32_t *)(const void *)src[t][hi], blend);
                 a = (const uint8_t (*)[3])(const void *)mixed;
             }
-            for (int j = 0; j < 2; j++) {
-                uint16_t *out = (set == 0 ? lit_open : set == 1 ? lit_cave : set == 2 ? lit_sharp : lit_lamp)[band][f + j][t];
-                const uint16_t (*pt)[256] = parts2[j][t == TEX_GLASS ? 2 : tex_glows(t)];
-                for (int i = 0; i < 256; i++)
-                    out[i] = (uint16_t)(pt[0][a[i][0]] | pt[1][a[i][1]] | pt[2][a[i][2]]);
+            /* two texels for two faces at once, each face's as one word */
+            uint16_t (*const out)[TEX_COUNT][TEX_SIZE * TEX_SIZE] = (set == 0 ? lit_open : set == 1 ? lit_cave : set == 2 ? lit_sharp : lit_lamp)[band] + f;
+            Pair *o0 = (Pair *)(void *)out[0][t], *o1 = (Pair *)(void *)out[1][t];
+            const uint32_t (*const pt)[256] = parts2[t == TEX_GLASS ? 2 : tex_glows(t)];
+            const uint32_t *const p0 = pt[0], *const p1 = pt[1], *const p2 = pt[2];
+            for (int i = 0; i < 256; i += 2) {
+                const uint32_t p = p0[a[i][0]] | p1[a[i][1]] | p2[a[i][2]];
+                const uint32_t q = p0[a[i + 1][0]] | p1[a[i + 1][1]] | p2[a[i + 1][2]];
+                *o0++ = (p & 0xFFFFu) | q << 16, *o1++ = p >> 16 | (q & 0xFFFF0000u);
             }
         }
     }
@@ -606,6 +614,13 @@ void render_set_realm(int realm)
     cave_next = 0;                      /* built again for it, as it is needed */
 }
 
+void render_set_sight(int on)
+{
+    if (!on == !night_sight)
+        return;
+    night_sight = on != 0, cave_next = 0;
+}
+
 void render_day_now(void)
 {
     if (!ready)
@@ -675,21 +690,21 @@ void render_init(void)
             for (int k = 0; k < 3; k++)
                 sum[k] += full[i][k];
         }
-        for (int y = 0; y < 16; y++)
-            for (int x = 0; x < 16; x++)
-                for (int k = 0; k < 3; k++) {
-                    const int i = y * 16 + x;
-                    src[t][0][i][k] = (uint8_t)full[i][k];
-                    for (int l = 1; l <= 2; l++) {          /* 2x2 and 4x4 averages */
-                        const int n = 1 << l, x0 = x & ~(n - 1), y0 = y & ~(n - 1);
-                        int a = 0;
-                        for (int dy = 0; dy < n; dy++)
-                            for (int dx = 0; dx < n; dx++)
-                                a += full[(y0 + dy) * 16 + x0 + dx][k];
-                        src[t][l][i][k] = (uint8_t)(a / (n * n));
-                    }
-                    src[t][LOD_FLAT][i][k] = (uint8_t)(sum[k] / 256);
+        for (int k = 0; k < 3; k++) {
+            for (int i = 0; i < 256; i++)
+                src[t][0][i][k] = (uint8_t)full[i][k], src[t][LOD_FLAT][i][k] = (uint8_t)(sum[k] / 256);
+            for (int at = 0; at < 256; at += (at & 15) == 12 ? 52 : 4) {     /* 2x2 and 4x4 averages, 4 x 4 at a time */
+                int all = 0;
+                for (int q = 0; q < 4; q++) {
+                    const int i = at + (q >> 1) * 32 + (q & 1) * 2;
+                    const int a = full[i][k] + full[i + 1][k] + full[i + 16][k] + full[i + 17][k];
+                    src[t][1][i][k] = src[t][1][i + 1][k] = src[t][1][i + 16][k] = src[t][1][i + 17][k] = (uint8_t)(a >> 2);
+                    all += a;
                 }
+                for (int q = 0; q < 16; q++)
+                    src[t][2][at + (q >> 2) * 16 + (q & 3)][k] = (uint8_t)(all >> 4);
+            }
+        }
     }
     make_ao();
     for (int b = 0; b < B_COUNT; b++)
@@ -1058,9 +1073,11 @@ void render_set_light(const struct Light *l, int dark)
 #define MIX_KEPT 768
 #define MIX_HASH 2048
 static uint16_t mix_pix[MIX_KEPT][TEX_SIZE * TEX_SIZE] __attribute__((aligned(4)));
-static uint32_t mix_from[MIX_KEPT];        /* how often its table had been built, and sun_keep */
-static uint32_t mix_key[MIX_HASH];         /* 0: free */
-static uint16_t mix_no[MIX_HASH];
+static struct {                            /* (side by side: one line of the cache for a look) */
+    uint32_t key;                          /* 0: free */
+    uint32_t from;                         /* how often its table had been built, and sun_keep */
+    uint32_t no, spare;
+} mix_at[MIX_HASH] __attribute__((aligned(16)));
 static HOT_WORD int mix_n = MIX_KEPT;
 static HOT_WORD uint32_t mix_last;                  /* the last one asked for (without its table) */
 static HOT_WORD const uint16_t *mix_was;
@@ -1097,18 +1114,18 @@ static DRAW_CODE const uint16_t *mix_find(uint32_t key)
     const uint32_t from = built[set][band][face / 2] << 6 | (key & MIX_SHADE ? sun_keep : 0);
     uint32_t h = (full * 2654435761u) >> 21;
     mix_last = key;
-    while (mix_key[h] && mix_key[h] != full)
+    while (mix_at[h].key && mix_at[h].key != full)
         h = (h + 1) & (MIX_HASH - 1);
-    if (!mix_key[h]) {
+    if (!mix_at[h].key) {
         if (mix_n == MIX_KEPT)             /* (never seen: a picture needs far fewer) */
             return mix_was = lit_now[band][face][key & MIX_BED ? BLOCK_TEX[B_WATER][0] : tex];
-        mix_key[h] = full, mix_no[h] = (uint16_t)mix_n, mix_from[mix_n++] = ~from;
+        mix_at[h].key = full, mix_at[h].no = (uint32_t)mix_n++, mix_at[h].from = ~from;
     }
-    mix_was = mix_pix[mix_no[h]];
-    if (mix_from[mix_no[h]] == from)
+    mix_was = mix_pix[mix_at[h].no];
+    if (mix_at[h].from == from)
         return mix_was;
-    mix_from[mix_no[h]] = from;
-    mix_make(key, (uint32_t *)(void *)mix_pix[mix_no[h]]);
+    mix_at[h].from = from;
+    mix_make(key, (uint32_t *)(void *)mix_pix[mix_at[h].no]);
     return mix_was;
 }
 
@@ -1119,7 +1136,7 @@ static void mix_start(void)                /* a new picture: room for its own */
 {
     mix_last = 0, bed_for = near_far = 0xFFFFFFFFu;
     if (mix_n > MIX_KEPT * 5 / 8)
-        mix_n = 0, memset(mix_key, 0, sizeof mix_key);
+        mix_n = 0, memset(mix_at, 0, sizeof mix_at);
 }
 
 /* the texture tex of a face in this band, with done done to it */
@@ -4703,7 +4720,7 @@ static int plant_seen(const Sight *g, const fix cell[3])
 /* thin things that grow: two or four sheets, much air between them */
 static int leafy(Block b)
 {
-    return shape_plant(b) || shape_wild(b) || shape_wheat(b) || b == B_WHEAT || b == B_REEDS || b == B_BERRY_BUSH ||
+    return shape_plant(b) || shape_wild(b) || shape_wheat(b) || shape_wart(b) || b == B_WHEAT || b == B_REEDS || b == B_BERRY_BUSH ||
            shape_vine(b) || b == S_ROOTS || b == S_WEB || shape_drip(b);
 }
 
@@ -5556,9 +5573,10 @@ typedef struct {
 
 /* Walk levels l0 to l1 along (dx, dz), ilen one over its length, from s on, painting fcol
  * upwards from *low (rows from there down are all drawn, or near land) and *top, the highest
- * row painted. Returns whether land further on could show. */
+ * row painted. Returns whether land further on could show. ask: tiles hidden whole are crossed
+ * without a look (from high up hardly any are, and the asking cost 0.4 ms). */
 static inline __attribute__((always_inline)) int
-far_walk(const FarWalk *q0, uint16_t *fcol, fix dx, fix dz, fix ilen, fix s, int l0, int l1, int vs, int *low, int *top)
+far_walk(const int ask, const FarWalk *q0, uint16_t *fcol, fix dx, fix dz, fix ilen, fix s, int l0, int l1, int vs, int *low, int *top)
 {
     const fix *const slope = q0->slope;
     const fix eye = q0->eye, hmax = q0->hmax;
@@ -5608,12 +5626,48 @@ far_walk(const FarWalk *q0, uint16_t *fcol, fix dx, fix dz, fix ilen, fix s, int
              * Going down (q < 0) a surface shows highest at its far edge. */
             uint32_t cell;
             fix s_next, h;
-            for (;;) {
+            if (!ask || q < 0) {         /* (looking down little is hidden: no use asking the tiles) */
+                for (;;) {
+                    s_next = snx < snz ? snx : snz;
+                    cell = map[FAR_AT(at)];
+                    h = (fix)(cell >> 25 << 16) - eye;
+                    if (h > fmul(ask || q < 0 ? s_next : s, q))
+                        break;
+                    if (snx < snz)
+                        snx += tcx, at += stx, face = 1;
+                    else
+                        snz += tcz, at += stz, face = 2;
+                    s = s_next;
+                    if (s >= s_stop)
+                        goto level_done;
+                }
+            } else {
+                /* a tile's highest surface tells whether all of it is hidden: then it is crossed without a look */
+                const uint8_t *const highest = v->top;
+                const uint32_t tile = l ? 0x00F800F8u : 0x00F000F0u;
+                const int tl = FAR_TLOG[l];
+                uint32_t seen = 0xFFFFFFFFu; /* the tile last asked (since something was painted: it may be hidden now) */
+                for (;;) {
                 s_next = snx < snz ? snx : snz;
                 cell = map[FAR_AT(at)];
                 h = (fix)(cell >> 25 << 16) - eye;               /* its highest */
-                if (h > fmul(q >= 0 ? s : s_next, q))
+                if (h > fmul(s, q))
                     break;
+                if ((at ^ seen) & tile) {
+                    seen = at;
+                    const int t = highest[(at >> tl & (FAR_N - 1) >> tl) | (at >> (16 + tl) & (FAR_N - 1) >> tl) * FAR_TILES];
+                    if (t && FIX(t) - eye <= fmul(s, q)) {
+                        do {
+                            if (snx < snz)
+                                s = snx, snx += tcx, at += stx, face = 1;
+                            else
+                                s = snz, snz += tcz, at += stz, face = 2;
+                        } while (s < s_stop && !((at ^ seen) & tile));
+                        if (s >= s_stop)
+                            goto level_done;
+                        continue;
+                    }
+                }
                 if (snx < snz)
                     snx += tcx, at += stx, face = 1;
                 else
@@ -5621,6 +5675,7 @@ far_walk(const FarWalk *q0, uint16_t *fcol, fix dx, fix dz, fix ilen, fix s, int
                 s = s_next;
                 if (s >= s_stop)
                     goto level_done;
+                }
             }
             while (s >= band_next && lit != lit_end)
                 band_next += band_s, lit += B_FAR;
@@ -5773,7 +5828,7 @@ static __attribute__((noinline)) void kept_draw(const FarWalk *q, int i, int lev
     const fix dx = fsin(a), dz = fcos(a);
     int low = KEPT_ROWS, top = KEPT_ROWS;
     memset(fcol, 0, sizeof kept[i]);
-    far_walk(q, fcol, dx ? dx : 1, dz ? dz : 1, FIX_ONE, FIX(FAR_KEPT), 2, 3, 0, &low, &top);
+    far_walk(1, q, fcol, dx ? dx : 1, dz ? dz : 1, FIX_ONE, FIX(FAR_KEPT), 2, 3, 0, &low, &top);
     kept_at[i] = (struct Kept){q->x, q->z, q->eye, q->m->made, (int16_t)level, 1, (uint8_t)top};
 }
 
@@ -5847,8 +5902,7 @@ static int kept_dir(fix yaw, fix x)
 
 static int16_t kept_dirs[SCREEN_W];
 
-__attribute__((noinline))
-static void far_draw(uint16_t *fb, const FarMap *m, const Camera *cam, const DayColours *d, fix fx, fix fy,
+static inline __attribute__((always_inline)) void far_draw_of(const int ask, uint16_t *fb, const FarMap *m, const Camera *cam, const DayColours *d, fix fx, fix fy,
                      fix fz, fix rx, fix rz, fix ux, fix uy, fix uz, fix k, int rw, int rh,
                      int scale, int view)
 {
@@ -5961,7 +6015,7 @@ static void far_draw(uint16_t *fb, const FarMap *m, const Camera *cam, const Day
         memset(fcol + top_sky, 0, (size_t)(low_sky + 1 - top_sky) * sizeof *fcol);
         int ybuf = low_sky + 1;          /* rows from here down are all drawn (or near land) */
         int high = ybuf;                 /* the highest row painted */
-        if (far_walk(&q, fcol, dx, dz, ilen, s, 0, keep ? 1 : FAR_LEVELS - 1, vs, &ybuf, &high) && keep) {
+        if (far_walk(ask, &q, fcol, dx, dz, ilen, s, 0, keep ? 1 : FAR_LEVELS - 1, vs, &ybuf, &high) && keep) {
             /* what lies past it, as it was drawn into the ring */
             const uint16_t *const c = kept[dir[col]];
             const int c_top = kept_at[dir[col]].top;
@@ -5981,6 +6035,28 @@ static void far_draw(uint16_t *fb, const FarMap *m, const Camera *cam, const Day
         far_tops[col & 7] = (int16_t)high, far_lows[col & 7] = (int16_t)low_sky;
     }
     far_strip(fb, rw - 8, rh, scale);
+}
+
+#define FAR_HIGH 40                      /* an eye above this looks down on nearly everything */
+static __attribute__((noinline)) void far_draw_high(uint16_t *fb, const FarMap *m, const Camera *cam, const DayColours *d, fix fx, fix fy,
+                     fix fz, fix rx, fix rz, fix ux, fix uy, fix uz, fix k, int rw, int rh,
+                     int scale, int view)
+{
+    far_draw_of(0, fb, m, cam, d, fx, fy, fz, rx, rz, ux, uy, uz, k, rw, rh, scale, view);
+}
+
+static __attribute__((noinline)) void far_draw_low(uint16_t *fb, const FarMap *m, const Camera *cam, const DayColours *d, fix fx, fix fy,
+                     fix fz, fix rx, fix rz, fix ux, fix uy, fix uz, fix k, int rw, int rh,
+                     int scale, int view)
+{
+    far_draw_of(1, fb, m, cam, d, fx, fy, fz, rx, rz, ux, uy, uz, k, rw, rh, scale, view);
+}
+
+static void far_draw(uint16_t *fb, const FarMap *m, const Camera *cam, const DayColours *d, fix fx, fix fy,
+                     fix fz, fix rx, fix rz, fix ux, fix uy, fix uz, fix k, int rw, int rh,
+                     int scale, int view)
+{
+    (cam->y > FIX(FAR_HIGH) ? far_draw_high : far_draw_low)(fb, m, cam, d, fx, fy, fz, rx, rz, ux, uy, uz, k, rw, rh, scale, view);
 }
 #else
 void render_set_far(const struct FarMap *m) { (void)m; }

@@ -233,6 +233,13 @@ static void grow_caves(Gen *g, int base)
             lush += kind == UNDER_LUSH;
             for (int i = 0; i < n; i++)
                 for (int y = band[i].lo; y < band[i].hi; y++) {
+                    if (!(y & 3)) {
+                        const uint32_t four = FOUR(c + y);
+                        if (!((four - 0x01010101u) & ~four & 0x80808080u)) {      /* (no air in these four) */
+                            y += 3;
+                            continue;
+                        }
+                    }
                     if (c[y] != B_AIR)
                         continue;
                     int e = y;
@@ -267,8 +274,10 @@ static void grow_caves(Gen *g, int base)
 
 #define GEODE_LOG 6
 #define GEODE_R 7
-static void geodes(Gen *g, int base)
+/* (whether it put a cluster anywhere) */
+static int geodes(Gen *g, int base)
 {
+    int clusters = 0;
     for (int i = (g->x0 - GEODE_R) >> GEODE_LOG; i <= (g->x0 + CHUNK - 1 + GEODE_R) >> GEODE_LOG; i++)
         for (int k = (g->z0 - GEODE_R) >> GEODE_LOG; k <= (g->z0 + CHUNK - 1 + GEODE_R) >> GEODE_LOG; k++) {
             const uint32_t q = hash3(g->seed + 750, i, 0, k);
@@ -298,11 +307,13 @@ static void geodes(Gen *g, int base)
                         if (d <= 60 && d > 34 && hash3(g->seed + 752, X + dx, Y + dy, Z + dz) % 3 == 0) {
                             /* out of the side it lies nearest to */
                             const int ax = abs(dx), ay = abs(dy), az = abs(dz);
+                            clusters = 1;
                             *c = raw_of(S_CLUSTER + (ay >= ax && ay >= az ? dy > 0 ? 5 : 0 : ax >= az ? 1 + (dx > 0) : 3 + (dz > 0)));
                         }
                     }
                 }
         }
+    return clusters;
 }
 /* (a cluster whose side was a gap or another cluster is let fall when the chunk is done) */
 static void loose_clusters(Gen *g)
@@ -311,6 +322,10 @@ static void loose_clusters(Gen *g)
         for (int lz = 0; lz < CHUNK; lz++) {
             uint8_t *const col = g->w->blocks + WIDX(g->x0 + lx, 0, g->z0 + lz);
             for (int y = 1; y < WORLD_H - 1; y++) {
+                if (!(y & 3) && !(FOUR(col + y) & 0x80808080u)) {      /* (no shape in these four) */
+                    y += 3;
+                    continue;
+                }
                 if (col[y] < RAW_SHAPES)
                     continue;
                 const Block b = raw_block(col[y]);
@@ -636,8 +651,8 @@ static void under_make(Gen *g, int base)
     static Build b;
     b.g = g, b.base = base;
     grow_caves(g, base);
-    geodes(g, base);
-    loose_clusters(g);
+    if (geodes(g, base))
+        loose_clusters(g);
     noise2_chunk(g->seed + 46, g->x0, g->z0, 5, b.lake);
     city(&b);
     mines(&b);

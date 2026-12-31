@@ -652,6 +652,92 @@ static void moving(void)
 }
 
 /* The World's End (2.7): whole frames of the game, its dragon away, in flight and sitting, breathing. */
+#ifdef BENCH_PLAY
+#ifdef WATCHES                          /* (stopwatches put in a copy of the game) */
+uint32_t watch_us[WATCHES];
+extern const char *const WATCH_NAME[WATCHES];
+#endif
+/* make ... PLAY=1: the whole game as it is played, every frame gone through as the main loop does: the update, the
+ * picture and showing it, 40 ms of the game each. `sum` is of all the pictures: two builds that draw the same say the same. */
+static void playing(void)
+{
+    enum { WALK, FOREST, VILLAGE, CAVE, EMBER, RAIN, HIGH, SCENES, SHOTS = 90 };
+    static const char *const NAME[SCENES] = {"walking into new land", "a rainforest, looking about", "a village at night, monsters", "a cave",
+                                             "the Ember", "rain, dusk", "flying fast, high up"};
+    uint32_t all = 0;
+    for (int k = 0; k < SCENES && !esc(); k++) {
+        message("BENCHMARK", NAME[k]);
+        game_free(&game);
+        uint32_t t = clock_us();
+        if (game_init(&game, SEED, k == HIGH ? MODE_CREATIVE : MODE_SURVIVAL))
+            return;
+        World *const w = &game.world;
+        int x = FLOOR(game.player.x), z = FLOOR(game.player.z), y = -1;
+        if (k == FOREST)
+            x = 192, z = -304;
+        else if (k == VILLAGE) {
+            const Village *const v = village_near(SEED, 0, 0, 0);
+            x = v->x0 + 24, z = v->z0 + 24, game.day_ms = NIGHT_MS + 5000u;
+        } else if (k == CAVE)
+            x = -152, y = 12, z = 101;
+        else if (k == EMBER)
+            game_portal(&game), x = FLOOR(game.player.x), z = FLOOR(game.player.z), y = FLOOR(game.player.y);
+        else if (k == RAIN)
+            game.raining = 1, game.weather_ms = 1000000, game.weather.level = 256, game.day_ms = NIGHT_MS - 60000u;
+        if (k != EMBER)
+            world_stream(w, x, z, SLOTS * SLOTS);
+        if (w->realm == REALM_SURFACE)
+            while (far_update(&game.far, w, x, z, 500))
+                clock_us();
+        if (y < 0)
+            y = world_ground(w, x, z) + 1;
+        game.player.x = FIX(x) + FIX_ONE / 2, game.player.y = FIX(y), game.player.z = FIX(z) + FIX_ONE / 2, game.player.yaw = DEG(45);
+        game.player.pitch = -DEG(8);
+        t = clock_us() - t;
+        uint32_t up = 0, draw = 0, show = 0, worst = 0, sum = 2166136261u;
+        for (int f = -12; f < SHOTS; f++) {
+            Input in = {0};
+            game.health = HEALTH_MAX, game.food = FOOD_MAX, game.knocked_out = 0;
+            if (k == WALK || k == HIGH || k == RAIN) {             /* 5.6 blocks a second, 11 flying */
+                game.player.x += FIX(k == HIGH ? 31 : 16) / 100, game.player.z += FIX(k == HIGH ? 31 : 16) / 100;
+                const int g = world_ground(w, FLOOR(game.player.x), FLOOR(game.player.z)) + 1;
+                game.player.y = k == HIGH ? FIX(58) : FIX(g), game.player.flying = k == HIGH;
+            } else {
+                in.look_dx = 34;
+            }
+#ifdef WATCHES
+            if (!f)
+                memset(watch_us, 0, sizeof watch_us);
+#endif
+            const uint32_t a = clock_us();
+            game_update(&game, &in, 40);
+            uint32_t key[GAME_KEYS];
+            game_picture_keys(&game, 2, key);
+            const uint32_t b = clock_us();
+            game_draw(&game, fb, 2);
+            const uint32_t c = clock_us();
+            screen_show();
+            const uint32_t d = clock_us();
+            if (f < 0)
+                continue;
+            up += b - a, draw += c - b, show += d - c, worst = d - a > worst ? d - a : worst;
+            for (int i = 0; i < SCREEN_W * SCREEN_H / 2; i += 7)
+                sum = (sum ^ ((const uint32_t *)(const void *)fb)[i]) * 16777619u;
+        }
+        all += (up + draw + show) / SHOTS;
+        glog_line(&glog, clock_ms(), "playing: %s: %u.%u ms a frame (worst %u.%u): update %u.%u, picture %u.%u, showing %u.%u; made in %u ms, sum %08x",
+                  NAME[k], MS((up + draw + show) / SHOTS), MS(worst), MS(up / SHOTS), MS(draw / SHOTS), MS(show / SHOTS), (unsigned)(t / 1000), (unsigned)sum);
+#ifdef WATCHES
+        for (int i = 0; i < WATCHES; i++)
+            if (watch_us[i] / SHOTS > 40)
+                glog_line(&glog, clock_ms(), "  %6u us %s", (unsigned)(watch_us[i] / SHOTS), WATCH_NAME[i]);
+#endif
+        glog_flush(&glog);
+    }
+    glog_line(&glog, clock_ms(), "playing: average %u.%u ms a frame", MS(all / SCENES));
+}
+#endif
+
 static void worlds_end(void)
 {
     static const Input none;
@@ -856,6 +942,11 @@ int main(int argc, char **argv)
 #ifdef BENCH_MOVING                        /* make ... MOVING=1: only what moves */
     worlds_end();
     moving();
+    finish("done");
+    return 0;
+#endif
+#ifdef BENCH_PLAY
+    playing();
     finish("done");
     return 0;
 #endif

@@ -86,6 +86,7 @@ static void game_reset(Game *g, int mode)
     memset(&g->hunt, 0, sizeof g->hunt);
     g->map_open = g->map_drawn = 0;
     g->gate = (Gate){0}, dragon_reset(&g->dragon), g->ending = g->wings_ms = 0;
+    fx_clear(&g->fx), g->flasks = (Flasks){0}, g->stand = -1, g->guard_ms = g->load_ms = 0;
     g->clock_off = 0;
 }
 
@@ -113,7 +114,7 @@ int game_load(Game *g, const uint8_t *buf, long len)
     g->lamps.cell = 0;
     if (world_alloc(&g->world))
         return -2;
-    memset(&g->chests, 0, sizeof g->chests), memset(&g->furnaces, 0, sizeof g->furnaces);
+    memset(&g->chests, 0, sizeof g->chests), memset(&g->furnaces, 0, sizeof g->furnaces), memset(&g->brewers, 0, sizeof g->brewers);
     memset(&g->explored, 0, sizeof g->explored);
     worldgen_free_land();
     worldgen_set_land(s.land);          /* the land it was made with */
@@ -199,7 +200,7 @@ int game_init(Game *g, uint32_t seed, int mode)
     g->lamps.cell = 0;
     if (world_alloc(&g->world))
         return -1;
-    memset(&g->chests, 0, sizeof g->chests), memset(&g->furnaces, 0, sizeof g->furnaces);
+    memset(&g->chests, 0, sizeof g->chests), memset(&g->furnaces, 0, sizeof g->furnaces), memset(&g->brewers, 0, sizeof g->brewers);
     memset(&g->explored, 0, sizeof g->explored);
     worldgen_free_land();
     worldgen_set_land(LAND_NEW);
@@ -227,6 +228,7 @@ void game_free(Game *g)
     explored_free(&g->explored);
     chests_free(&g->chests);
     furnaces_free(&g->furnaces);
+    brewers_free(&g->brewers);
 }
 
 int game_held(const Game *g) { return g->inv[g->slot].count ? g->inv[g->slot].item : 0; }
@@ -312,6 +314,7 @@ void game_wake(Game *g)
     g->health = HEALTH_MAX, g->air_ms = AIR_MS;
     g->drown_ms = g->regen_ms = g->hurt_ms = 0;
     g->burn_ms = g->burn_rest = g->heal_ms = g->portal_ms = 0;
+    fx_clear(&g->fx), g->guard_ms = g->load_ms = 0;
     spark_reset(&g->spark);
     g->knocked_out = 0;
     g->break_at = -1;
@@ -893,13 +896,19 @@ static void meet_folk(Game *g, int i, int item, char *note, size_t size)
 static int blow_now(const Game *g, uint8_t rune)
 {
     const Player *p = &g->player;
-    const int keen = enchant_level(rune, E_KEEN), blow = item_blow(game_held(g)) + (keen + 1) / 2 + (keen == 2);
+    const int keen = enchant_level(rune, E_KEEN), blow = item_blow(game_held(g)) + (keen + 1) / 2 + (keen == 2) +
+              3 * fx_on(&g->fx, FX_STRENGTH) - 4 * fx_on(&g->fx, FX_WEAK);
+    if (blow <= 0)
+        return 0;
     return p->vy < -FIX_ONE && !p->on_ground && !p->on_ladder && !p->in_water && !p->flying && !p->running ? blow * 3 / 2 : blow;
 }
 
 /* Strike an animal (it runs off) or give it what you hold (its food: it follows you). */
 static void animal_struck(Game *g, int i, int points, int plenty, fix px, fix pz);
 static void held_becomes(Game *g, int item);
+
+/* a bow, or a crossbow, loaded or not */
+static int shoots(int item) { return item == I_BOW || item == I_CROSSBOW || item == I_LOADED; }
 
 static void act_on_animal(Game *g, const Input *in)
 {
@@ -913,7 +922,7 @@ static void act_on_animal(Game *g, const Input *in)
             wear_held(g, 1);
         hand_do(&g->hand, HAND_SWING);
     }
-    if (in->place_held && g->place_wait <= 0 && game_held(g) != I_BOW) {
+    if (in->place_held && g->place_wait <= 0 && !shoots(game_held(g)) && !item_splash(game_held(g))) {
         const int kind = g->animals.a[i].kind, item = game_held(g);
         int fed;
         static char note[60];
@@ -967,9 +976,9 @@ static void hurt(Game *g, int points, int by, int from)
 {
     if (points <= 0)
         return;
-    if (by >= HURT_LAVA) {              /* armour: each of its points takes 4% off a blow */
+    if (by >= HURT_LAVA && by != HURT_POISON && by != HURT_MAGIC) {              /* armour: each of its points takes 4% off a blow */
         int off = 0;
-        for (int i = 0; i < WORN_SLOTS; i++)
+        for (int i = 0; i < ARMOUR_SLOTS; i++)
             if (g->worn[i].count) {
                 off += 4 * item_armour(g->worn[i].item) + 4 * enchant_level(g->worn[i].enchant, E_WARDING);
                 const int item = g->worn[i].item;
@@ -1002,7 +1011,10 @@ static void hurt(Game *g, int points, int by, int from)
 static Prey prey_now(const Game *g)
 {
     const Player *p = &g->player;
-    const Prey you = {.x = p->x, .y = p->y, .z = p->z, .eye = player_eye(p), .yaw = p->yaw, .in_water = p->in_water,
+    int worn = 0;
+    for (int i = 0; i < ARMOUR_SLOTS; i++)
+        worn += g->worn[i].count > 0;
+    const Prey you = {.unseen = fx_on(&g->fx, FX_UNSEEN) ? 1 + worn : 0, .x = p->x, .y = p->y, .z = p->z, .eye = player_eye(p), .yaw = p->yaw, .in_water = p->in_water,
                       .prey = g->mode == MODE_SURVIVAL && !g->peaceful && !g->clock_off, .night = g->animals.night,
                       .quiet = (p->sneaking || (p->vx < FIX_ONE && p->vx > -FIX_ONE && p->vz < FIX_ONE && p->vz > -FIX_ONE && p->on_ground))};
     return you;
@@ -1010,6 +1022,20 @@ static Prey prey_now(const Game *g)
 
 static void blast(Game *g, int bx, int by, int bz, int most);
 static void hurt(Game *g, int points, int by, int from);
+
+/* Something from (off) turned off the way you look: does your shield stop it? Then it wears. */
+static int guarded(Game *g, int points, int off)
+{
+    Slot *const s = &g->worn[WORN_ARM];
+    if (!game_guards(g) || !s->count || off > DEG(90) || off < -DEG(90))
+        return 0;
+    g->tired += 10;
+    if (points >= 3 && g->mode == MODE_SURVIVAL && slot_wear(s, points + 1, rnd(g) >> 4))
+        game_note(g, "Your shield broke"), g->guard_ms = 0;
+    chips_puff(&g->chips, g->player.x + fsin(g->player.yaw) / 2, g->player.y + FIX_FRAC(13, 10), g->player.z + fcos(g->player.yaw) / 2, FIX_ONE / 6,
+               150, 116, 72, 4);
+    return 1;
+}
 
 /* The hostile creatures: what they do, and what they do to you. */
 static void foes(Game *g, int dt)
@@ -1028,16 +1054,32 @@ static void foes(Game *g, int dt)
     g->safe_ms = g->safe_ms > dt ? g->safe_ms - dt : 0;
     g->strike_ms = g->strike_ms > dt ? g->strike_ms - dt : 0;
     g->foe_ms = g->foe_ms > dt ? g->foe_ms - dt : 0;
-    if (!b.points || g->safe_ms)
+    if (!b.points || g->safe_ms || (b.by == F_CINDER && fx_on(&g->fx, FX_FIRE)))
         return;
-    player_push(&g->player, b.vx, b.vy, b.vz);
-    g->safe_ms = SAFE_MS;
     /* the side it came from, against the way it throws you */
     const int off = turn_to(p->yaw, heading(-b.vx, -b.vz));
-    hurt(g, b.points, HURT_FOE + b.by, FROM_FRONT + ((off + DEG(45)) & ANGLE_MASK) / DEG(90) % 4);
-    if (b.chill_ms) {
+    g->safe_ms = SAFE_MS;
+    if (b.by != F_DRAGON && guarded(g, b.points, off)) {
+        if (b.who)
+            foes_stopped(&g->foes, b.who - 1, p->x, p->z);
+        return;
+    }
+    player_push(&g->player, b.vx, b.vy, b.vz);
+    /* (a witch throws one of three: slowness, poison, or what only hurts) */
+    const int brew = b.by != F_WITCH ? 0 : 1 + (int)(rnd(g) % 3);
+    hurt(g, brew == 1 || brew == 2 ? 1 : b.points, HURT_FOE + b.by, FROM_FRONT + ((off + DEG(45)) & ANGLE_MASK) / DEG(90) % 4);
+    if (g->mode != MODE_SURVIVAL || g->knocked_out)
+        return;
+    if (brew) {
+        if (brew < 3)
+            fx_add(&g->fx, brew == 1 ? FX_SLOW : FX_POISON, 1, 10000);
+        game_note(g, brew == 1 ? "The brew slows you" : brew == 2 ? "The brew is poison" : "The brew burns");
+    } else if (b.by == F_CAVE_SPIDER) {
+        fx_add(&g->fx, FX_POISON, 1, 7000);
+        game_note(g, "Its bite is poison. Milk helps");
+    } else if (b.chill_ms) {
         g->player.chill_ms = b.chill_ms, g->chill_by = b.by;
-        game_note(g, b.by == F_WITCH ? "The brew slows you" : "Chilled to the bone");
+        game_note(g, "Chilled to the bone");
     }
 }
 
@@ -1057,6 +1099,24 @@ static void foe_leaves(Game *g, int kind, int item, int n, int plenty, int whole
         drops_item(&g->drops, I_STRING, 1 + (int)(rnd(g) % 2), x, y, z);
     else if (kind == F_GLOOMWING)
         drops_item(&g->drops, I_FEATHER, 1 + (int)(rnd(g) % 2), x, y, z);
+    /* and what potions are brewed from (2.8) */
+    static const Item BREWS_OF_HERS[] = {I_SUGAR, I_SPIDER_EYE, I_GLOW_DUST, I_POWDER, I_SPARK_DUST, I_STICK};
+    const uint32_t r = rnd(g) >> 5;
+    const int more = plenty ? (int)(rnd(g) % (uint32_t)(plenty + 1)) : 0;
+    if ((kind == F_SPIDER || kind == F_CAVE_SPIDER) && (r % 3 == 0 || more))
+        drops_item(&g->drops, I_SPIDER_EYE, 1, x, y, z);
+    else if (kind == F_DRIFTER && (r % 2 || more))
+        drops_item(&g->drops, I_TEAR, 1, x, y, z);
+    else if (kind == F_MAGMA && whole >= 10 && (r % 2 || more))
+        drops_item(&g->drops, I_MAGMA_CREAM, 1, x, y, z);
+    else if (kind == F_GLOOMWING && (r % 2 || more))
+        drops_item(&g->drops, I_MEMBRANE, 1, x, y, z);
+    else if (kind == F_WITCH)
+        drops_item(&g->drops, BREWS_OF_HERS[r % (sizeof BREWS_OF_HERS / sizeof *BREWS_OF_HERS)], 1 + (int)(r / 64 % 3) + more, x, y, z);
+    else if (kind == F_RAIDER && r % 12 == 0) {
+        const Slot bow = {.item = I_CROSSBOW, .count = 1, .wear = (uint16_t)(100 + r / 16 % 300)};
+        drops_thing(&g->drops, &bow, x, y, z);
+    }
     drops_xp(&g->drops, whole < 10 ? 1 : 5, x, y, z);
 }
 
@@ -1075,6 +1135,9 @@ static void foe_struck(Game *g, int i, int points, int force, int plenty, fix px
     if (gone)
         foe_leaves(g, kind, item, n, plenty, whole, fx, fy, fz);
 }
+
+void game_strike_foe(Game *g, int i, int points, fix px, fix pz) { foe_struck(g, i, points, 0, 0, px, pz); }
+void game_strike_animal(Game *g, int i, int points, fix px, fix pz) { animal_struck(g, i, points, 0, px, pz); }
 
 /* Your wolves and the villages' guards: each goes for the nearest monster near it, and strikes it. */
 static void defenders(Game *g)
@@ -1112,6 +1175,8 @@ static void animal_struck(Game *g, int i, int points, int plenty, fix px, fix pz
     g->changes += was.kept;
     for (int k = 0; k < 2 && g->mode == MODE_SURVIVAL; k++)
         drops_item(&g->drops, left.item[k], left.n[k], was.x, was.y + FIX_ONE / 4, was.z);
+    if (g->mode == MODE_SURVIVAL && was.kind == A_TUMBLER && !was.baby_ms && rnd(g) % 10 < 1u + (unsigned)plenty)
+        drops_item(&g->drops, I_FOOT, 1, was.x, was.y + FIX_ONE / 4, was.z);
     if (g->mode == MODE_SURVIVAL && left.xp)
         drops_xp(&g->drops, left.xp, was.x, was.y + FIX_ONE / 4, was.z);
 }
@@ -1171,7 +1236,8 @@ static void body(Game *g, int dt)
         const int each = p->in_lava ? 500 : 1000;
         g->burn_ms -= dt;
         for (g->burn_rest += dt; g->burn_rest >= each && !g->knocked_out; g->burn_rest -= each)
-            hurt(g, p->in_lava ? 4 : 1, p->in_lava ? HURT_LAVA : HURT_FIRE, FROM_NOWHERE);
+            if (!fx_on(&g->fx, FX_FIRE))
+                hurt(g, p->in_lava ? 4 : 1, p->in_lava ? HURT_LAVA : HURT_FIRE, FROM_NOWHERE);
         if (rnd(g) % 4 == 0)
             chips_puff(&g->chips, p->x, p->y + FIX_ONE, p->z, FIX_ONE / 2, 250, 150, 40, 1);
     }
@@ -1180,7 +1246,7 @@ static void body(Game *g, int dt)
             g->health++;
         g->heal_ms -= dt;
     }
-    if (p->head_in_water && !p->in_lava) {
+    if (p->head_in_water && !p->in_lava && !fx_on(&g->fx, FX_GILLS)) {
         g->air_ms -= dt;
         if (g->air_ms <= 0) {
             g->air_ms = 0;
@@ -1265,7 +1331,7 @@ static int stands(const World *w, Block b, int x, int y, int z)
         const int8_t *d = SIDE_STEP[shape_torch(b) ? b - S_TORCH - 1 : b - S_LADDER];
         return holds(world_get(w, x + d[0], y, z + d[1]));
     }
-    if (shape_wheat(b) || shape_sapling(b) || shape_plant(b))
+    if (shape_wheat(b) || shape_sapling(b) || shape_plant(b) || shape_wart(b))
         return growth_holds(b, under);
     if (b == B_REEDS)
         return under == B_REEDS || block_solid(under);
@@ -1415,6 +1481,11 @@ static void empty_out(Game *g, int block, int x, int y, int z)
         for (int k = 0; k < OVEN_SLOTS && i >= 0 && g->mode == MODE_SURVIVAL; k++)
             spill_slot(g, &g->furnaces.all[i].s[k], x, y, z);
         furnaces_drop(&g->furnaces, i);
+    } else if (shape_brewer((Block)block)) {
+        const int i = brewers_find(&g->brewers, g->world.realm, x, y, z);
+        for (int k = 0; k < BREW_SLOTS && i >= 0 && g->mode == MODE_SURVIVAL; k++)
+            spill_slot(g, &g->brewers.all[i].s[k], x, y, z);
+        brewers_drop(&g->brewers, i);
     }
 }
 
@@ -1742,6 +1813,22 @@ static void open_furnace(Game *g)
     hand_do(&g->hand, HAND_PUT);
 }
 
+/* And at a brewing stand. */
+static void open_stand(Game *g)
+{
+    const Pick *t = &g->target;
+    int i = brewers_find(&g->brewers, g->world.realm, t->x, t->y, t->z);
+    if (i < 0)
+        i = brewers_add(&g->brewers, g->world.realm, t->x, t->y, t->z);
+    if (i < 0) {
+        game_note(g, "Not enough memory");
+        return;
+    }
+    g->stand = i;
+    g->bag_open = 1, g->bag_cur = BAG_AT_SLOTS, g->bag_held = -1, g->bag_drawn = 0, g->note_ms = 0;
+    hand_do(&g->hand, HAND_PUT);
+}
+
 /* The side you look towards. */
 static int facing(const Game *g)
 {
@@ -1797,9 +1884,11 @@ static int use_block(Game *g, int press)
 {
     const Pick *t = &g->target;
     const Block b = world_get(&g->world, t->x, t->y, t->z);
-    if (b == B_CHEST || b == B_FURNACE || b == B_FURNACE_LIT || b == B_RUNE_TABLE || b == B_WORKBENCH) {
+    if (b == B_CHEST || b == B_FURNACE || b == B_FURNACE_LIT || b == B_RUNE_TABLE || b == B_WORKBENCH || shape_brewer(b)) {
         if (press && b == B_CHEST)
             open_chest(g);
+        else if (press && shape_brewer(b))
+            open_stand(g);
         else if (press && b == B_RUNE_TABLE)
             g->runes = 1, g->shelves = shelves_near(g, t->x, t->y, t->z),
             g->bag_open = 1, g->bag_cur = 0, g->bag_held = -1, g->bag_drawn = 0, g->note_ms = 0;
@@ -1873,6 +1962,8 @@ static void put_down(Game *g, Block b, int x, int y, int z)
         chests_drop(&g->chests, chests_find(&g->chests, g->world.realm, x, y, z));
     if (b == B_FURNACE)
         furnaces_drop(&g->furnaces, furnaces_find(&g->furnaces, g->world.realm, x, y, z));
+    if (shape_brewer(b))
+        brewers_drop(&g->brewers, brewers_find(&g->brewers, g->world.realm, x, y, z));
     world_edit(&g->world, x, y, z, b);
     if (shape_rail(b))
         rails_join(&g->world, x, y, z);
@@ -1967,9 +2058,9 @@ static void put_shape_down(Game *g, int item)
         world_edit(&g->world, hx, y, hz, (Block)(b + 4));
         put_down(g, (Block)b, x, y, z);
         return;
-    } else if (shape_wheat((Block)b) || shape_sapling((Block)b) || shape_plant((Block)b)) {
+    } else if (shape_wheat((Block)b) || shape_sapling((Block)b) || shape_plant((Block)b) || shape_wart((Block)b)) {
         if (!growth_holds((Block)b, world_get(w, x, y - 1, z))) {
-            game_note(g, shape_wheat((Block)b) ? "Seeds need tilled soil: use a hoe" : "It needs earth or grass");
+            game_note(g, shape_wart((Block)b) ? "It grows on ash sand, out of the Ember" : shape_wheat((Block)b) ? "Seeds need tilled soil: use a hoe" : "It needs earth or grass");
             return;
         }
     }
@@ -2016,9 +2107,37 @@ static void eat(Game *g, int item, int dt)
     g->food = g->food + points < FOOD_MAX ? g->food + points : FOOD_MAX;
     g->sated += item_sates(item);        /* never more than the food itself */
     g->sated = g->sated < g->food * TIRED_POINT ? g->sated : g->food * TIRED_POINT;
+    if (item == I_SPIDER_EYE)
+        fx_add(&g->fx, FX_POISON, 1, 5000);
+    if (item == I_PUFFER)
+        fx_add(&g->fx, FX_POISON, 2, 60000), game_note(g, "That was poison. Milk helps");
     if (item == I_GOLD_APPLE)            /* health comes back quicker for a while */
         g->heal_ms = 10000;
     use_one(g);
+}
+
+/* A potion: the same, and the bottle is left. */
+static void drink(Game *g, int item, int dt)
+{
+    if (g->eat_ms / 220 != (g->eat_ms + dt) / 220)
+        hand_do(&g->hand, HAND_PUT);
+    g->eat_ms += dt;
+    if (g->eat_ms < EAT_MS)
+        return;
+    static char note[60];
+    const int brew = item_brew(item), variant = g->inv[g->slot].enchant;
+    int level;
+    int32_t ms;
+    const int fx = brew_effect(brew, variant, &level, &ms);
+    g->eat_ms = 0;
+    brew_drink(g, brew, variant);
+    if (fx >= 0)
+        snprintf(note, sizeof note, "%s%s", FX_NAMES[fx], level > 1 ? " II" : "");
+    else
+        snprintf(note, sizeof note, "%s", brew == BREW_HEALING ? "That does you good" : brew == BREW_HARMING ? "That was no good idea" : "It tastes of nothing much");
+    game_note(g, note);
+    held_becomes(g, I_BOTTLE);
+    g->place_wait = ACT_REPEAT_MS;
 }
 
 /* The first liquid you look at, before any block: 1 and its place. */
@@ -2180,9 +2299,50 @@ static int feed_plant(Game *g)
 
 /* Enter: use what you look at, or what you hold. */
 /* The bow: Enter held draws it, let go it shoots. 1 while it is in use. */
+static int crossbow(Game *g, const Input *in, int press, int dt)
+{
+    Slot *const s = &g->inv[g->slot];
+    const int free = g->mode == MODE_CREATIVE;
+    if (s->item == I_LOADED) {          /* a press, and it is off */
+        g->load_ms = g->draw_ms = 0;
+        if (!press)
+            return 0;
+        const Camera c = game_camera(g);
+        arrows_shoot(&g->arrows, c.x + fcos(c.yaw) / 8, c.y - FIX_ONE / 10, c.z - fsin(c.yaw) / 8, c.yaw, c.pitch, 288, 9 + 2 * enchant_level(s->enchant, E_KEEN),
+                     enchant_level(s->enchant, E_FORCE));
+        s->item = I_CROSSBOW;
+        wear_held(g, 1);
+        hand_do(&g->hand, HAND_PUT);
+        return 1;
+    }
+    if (!in->place_held || (!g->load_ms && !press)) {
+        g->load_ms = g->draw_ms = 0;    /* (let go too soon: from the start again) */
+        return 0;
+    }
+    if (!free && !inv_count(g->inv, I_ARROW)) {
+        game_note(g, "You have no arrows");
+        g->load_ms = g->draw_ms = 0;
+        return 0;
+    }
+    const int needs = LOAD_MS - 250 * enchant_level(s->enchant, E_SWIFT);
+    g->load_ms += dt;
+    g->draw_ms = g->load_ms < needs ? 1 + g->load_ms * (DRAW_MS - 1) / needs : DRAW_MS;
+    if (g->load_ms >= needs) {
+        g->load_ms = g->draw_ms = 0;
+        s->item = I_LOADED;
+        if (!free)
+            inv_take(g->inv, I_ARROW, 1);
+        hand_do(&g->hand, HAND_PUT);
+    }
+    return 1;
+}
+
 static int bow(Game *g, const Input *in, int press, int dt)
 {
     const int item = game_held(g);
+    if (item == I_CROSSBOW || item == I_LOADED)
+        return crossbow(g, in, press, dt);
+    g->load_ms = 0;
     if (item != I_BOW) {
         g->draw_ms = 0;
         return 0;
@@ -2220,12 +2380,37 @@ static void blow_horn(Game *g)
     hand_do(&g->hand, HAND_PUT);
 }
 
+/* Something Enter does nothing with: it raises the shield then. (Bare hands, most tools, plain stuff.) */
+static int idle(int item)
+{
+    int level;
+    if (!item || item == I_STICK)
+        return 1;
+    const int tool = item_tool(item, &level);
+    return tool != TOOL_NONE && tool != TOOL_HOE;
+}
+
+/* A glass bottle, dipped in water. */
+static int fill_bottle(Game *g)
+{
+    int x, y, z;
+    if (!liquid_seen(g, &x, &y, &z, 0))
+        return 0;
+    const Block b = world_get(&g->world, x, y, z);
+    if (!block_wet(b))
+        return 0;
+    held_becomes(g, I_POTION + BREW_WATER);
+    hand_do(&g->hand, HAND_PUT);
+    g->place_wait = ACT_REPEAT_MS;
+    return 1;
+}
+
 static void place(Game *g, const Input *in, int dt)
 {
     g->place_wait = in->place_held ? g->place_wait : 0;
     const Pick *t = &g->target;
     const int item = game_held(g), press = in->place_held && !g->use_held;
-    int eats = 0;
+    int eats = 0, guards = 0;
     /* at a chest, a door, a bed .. Enter uses it; with Shift it puts a block against it */
     if (g->boats.at < 0 && g->carts.at < 0 && (g->draw_ms || g->animal_at >= 0 || !t->hit || in->sneak) && bow(g, in, press, dt)) {
         ;
@@ -2237,7 +2422,15 @@ static void place(Game *g, const Input *in, int dt)
         g->place_wait = ACT_REPEAT_MS;
     } else if (in->place_held && item_food(item) && g->mode == MODE_SURVIVAL && !(item == I_GLOW_BERRIES && t->hit && t->ny < 0)) {
         eat(g, item, dt), eats = 1;
-    } else if (item == I_BOW && !g->draw_ms) {
+    } else if (in->place_held && item_potion(item) && !item_splash(item)) {
+        if (g->eat_ms || g->place_wait <= 0)
+            drink(g, item, dt), eats = 1;
+    } else if (press && item_splash(item)) {
+        brew_throw(g, &g->inv[g->slot]);
+        g->place_wait = ACT_REPEAT_MS;
+    } else if (press && item == I_BOTTLE && fill_bottle(g)) {
+        ;
+    } else if (shoots(item) && !g->draw_ms) {
         bow(g, in, press, dt);
     } else if (press && in->ok && (gate_use(g, item) || map_use(g, item) || fish_use(g, item) || hunt_use(g, item))) {
         g->place_wait = ACT_REPEAT_MS;
@@ -2253,11 +2446,11 @@ static void place(Game *g, const Input *in, int dt)
         const Slot was = *b;
         *b = *a, *a = was;
         hand_do(&g->hand, HAND_PUT);
-        game_note(g, item == I_WINGS ? "Jump as you fall, and glide" : was.count ? "You change armour" : "You put it on");
+        game_note(g, item == I_WINGS ? "Jump as you fall, and glide" : item == I_SHIELD ? "Hold Enter with a sword to block" : was.count ? "You change armour" : "You put it on");
     } else if (press && (item == I_BUCKET || item == I_WATER_BUCKET || item == I_LAVA_BUCKET)) {
         bucket(g, item);
     } else if (press && item == I_MILK_BUCKET) {
-        g->player.chill_ms = 0;         /* (it cures what ails you) */
+        g->player.chill_ms = 0, fx_clear(&g->fx);         /* (it cures what ails you, and takes what helps too) */
         held_becomes(g, I_BUCKET);
         hand_do(&g->hand, HAND_PUT);
         game_note(g, "Fresh milk");
@@ -2265,6 +2458,8 @@ static void place(Game *g, const Input *in, int dt)
         strike_fire(g);
     } else if (press && item == I_BONES && t->hit && feed_plant(g)) {
         ;
+    } else if (in->place_held && g->worn[WORN_ARM].count && idle(item)) {
+        guards = 1;
     } else if (in->place_held && g->place_wait <= 0 && t->hit) {
         int level;
         if (item_tool(item, &level) == TOOL_HOE) {
@@ -2284,7 +2479,10 @@ static void place(Game *g, const Input *in, int dt)
     }
     if (!eats)
         g->eat_ms = 0;
+    g->guard_ms = !guards || g->hand.act == HAND_SWING ? 0 : g->guard_ms + dt < GUARD_MS ? g->guard_ms + dt : GUARD_MS;
     g->hand.draw = g->draw_ms * 256 / DRAW_MS;
+    g->hand.shield = g->worn[WORN_ARM].count ? 1 + g->guard_ms * 256 / GUARD_MS : 0;
+    g->hand.unseen = g->you.unseen = fx_on(&g->fx, FX_UNSEEN);
     g->use_held = in->place_held;
 }
 
@@ -2373,7 +2571,8 @@ void game_update(Game *g, const Input *in, int dt_ms)
     /* with the Tab screen open you stand still (but still fall, swim and run out of air) */
     const Input *move = g->bag_open || g->sleep_ms > 0 ? &none : in;
     g->player.can_fly = g->mode == MODE_CREATIVE;
-    g->player.slowed = g->eat_ms > 0 || g->draw_ms > 0;
+    g->player.slowed = g->eat_ms > 0 || g->draw_ms > 0 || g->guard_ms > 0;
+    brew_player(g);
     g->player.winged = g->worn[1].count && g->worn[1].item == I_WINGS;
     g->player.hungry = g->mode == MODE_SURVIVAL && g->food <= FOOD_RUNS;
     if (!boats_ride(g, move, dt_ms) && !carts_ride(g, move, dt_ms)) {
@@ -2460,6 +2659,7 @@ void game_update(Game *g, const Input *in, int dt_ms)
     }
     gate_near(g);
     gate_update(g, dt_ms);
+    brew_update(g, dt_ms);
     find_target(g);
     if (g->mode == MODE_SURVIVAL && !g->knocked_out)
         body(g, dt_ms);
@@ -2541,7 +2741,7 @@ void game_update(Game *g, const Input *in, int dt_ms)
     /* the hand, in the light where you stand */
     int light[3];
     const int ex = FLOOR(g->player.x), ey = FLOOR(g->player.y + P_EYE), ez = FLOOR(g->player.z);
-    render_light_at(g->clock_off ? RENDER_LIGHTS - 1 : day_light(g->day_ms, RENDER_LIGHTS), g->world.realm,
+    render_light_at(g->clock_off || fx_on(&g->fx, FX_NIGHT) ? RENDER_LIGHTS - 1 : day_light(g->day_ms, RENDER_LIGHTS), g->world.realm,
                     world_in_dark(&g->world, ex, ey, ez), light);
     if ((g->world.realm == REALM_SURFACE || g->world.realm == REALM_DEEPS) && !g->light.off)
         render_lamp_light(lamps_at(&g->lamps, &g->world, ex, ey, ez), world_in_dark(&g->world, ex, ey, ez), light);
@@ -2571,7 +2771,7 @@ static const char *hint(const Game *g)
 {
     const Block b = g->target.hit ? world_get(&g->world, g->target.x, g->target.y, g->target.z) : B_AIR;
     return b == B_CHEST ? "Enter: open the chest" : b == B_WORKBENCH ? "Enter: make things" : b == B_FURNACE || b == B_FURNACE_LIT ? "Enter: use the furnace"
-         : b == B_RUNE_TABLE ? "Enter: put a rune on what you hold"
+         : b == B_RUNE_TABLE ? "Enter: put a rune on what you hold" : shape_brewer(b) ? "Enter: brew potions"
          : b == S_VINE + 1 ? "Enter: pick the berries"
          : shape_bed(b) ? g->animals.night ? "Enter: sleep" : "Enter: wake here from now on" : 0;
 }
@@ -2580,7 +2780,7 @@ static const char *hint(const Game *g)
 void game_draw_wear(uint16_t *fb, const Slot *s, int x, int y)
 {
     const int life = s->count ? item_life(s->item) : 0;
-    if (s->count && s->enchant)                       /* a glint in the corner */
+    if (s->count && s->enchant && !item_potion(s->item))         /* a glint in the corner */
         draw_fill(fb, x + 15, y + 1, 1, 3, RGB(210, 150, 255)), draw_fill(fb, x + 14, y + 2, 3, 1, RGB(210, 150, 255));
     if (!life || !s->wear)
         return;
@@ -2650,6 +2850,7 @@ static void draw_hud(Game *g, uint16_t *fb)
         hand_draw(fb, &g->hand);
     }
     map_hud(g, fb);
+    brew_hud(g, fb);
     if (aim)                             /* the view turned inside out, so it shows on anything */
         for (int k = -4; k <= 4; k++)
             for (int up = 0; up < 2; up++) {
@@ -2703,13 +2904,12 @@ static void draw_hud(Game *g, uint16_t *fb)
             draw_fill(fb, x0 + k * 182 / 18, y0 - 6, 1, 3, RGB(20, 40, 10));
         ui_row(fb, x0 + 101, y0 - 17, g->food, ROW_FOOD);
         int points = 0;
-        for (int i = 0; i < WORN_SLOTS; i++)
+        for (int i = 0; i < ARMOUR_SLOTS; i++)
             points += g->worn[i].count ? item_armour(g->worn[i].item) : 0;
         if (points)
             ui_row(fb, x0, y0 - 27, points, ROW_ARMOUR);
         ui_hearts(fb, x0, y0 - 17, g->health,
-                  g->hurt_ms > 0 ? HEARTS_HURT : !g->player.chill_ms ? HEARTS
-                  : g->chill_by == F_WITCH ? HEARTS_BREWED : HEARTS_CHILLED);
+                  g->hurt_ms > 0 ? HEARTS_HURT : fx_on(&g->fx, FX_POISON) ? HEARTS_BREWED : g->player.chill_ms ? HEARTS_CHILLED : HEARTS);
         if (g->air_ms < AIR_MS)
             ui_hearts(fb, x0 + 101, y0 - 27, (g->air_ms * 20 + AIR_MS - 1) / AIR_MS, BUBBLES);
         if (level) {                                  /* its number, over the bar */
@@ -2784,7 +2984,8 @@ static void draw_knocked_out(const Game *g, uint16_t *fb)
     else
         snprintf(by, sizeof by, "%s", g->hurt_by == HURT_AIR ? "You ran out of air" : g->hurt_by == HURT_HUNGER ? "You had nothing to eat"
                  : g->hurt_by == HURT_LAVA ? "You fell in the lava" : g->hurt_by == HURT_FIRE ? "You burned up"
-                 : g->hurt_by == HURT_BLAST ? "You were too near the blast" : g->hurt_by == HURT_BLOCK ? "A block fell on you" : g->hurt_by == HURT_VOID ? "You fell into the void" : "You fell too far");
+                 : g->hurt_by == HURT_BLAST ? "You were too near the blast" : g->hurt_by == HURT_BLOCK ? "A block fell on you" : g->hurt_by == HURT_VOID ? "You fell into the void"
+                 : g->hurt_by == HURT_POISON ? "The poison got you" : g->hurt_by == HURT_MAGIC ? "A potion was your end" : "You fell too far");
     /* the view, red: a third of it, more red further down */
     for (int y = 0; y < SCREEN_H; y++) {
         const uint16_t red = (uint16_t)((7 + y * 7 / SCREEN_H) << 11);
@@ -2849,7 +3050,8 @@ static int game_sprites(const Game *g, RSprite *out)
         s->px = d->s.count ? picture_of(d->s.item) : SPRITE_PIXELS[SPR_ORB];
         s->glow = !d->s.count;
     }
-    return n + gate_sprites(g, out + n);
+    n += gate_sprites(g, out + n);
+    return n + brew_sprites(g, out + n);
 }
 
 /* How cracked the block being broken looks: 1 .. CRACK_STAGES, 0 none. */
@@ -2903,7 +3105,7 @@ void game_picture_keys(const Game *g, int scale, uint32_t key[GAME_KEYS])
     for (int i = 0; i < nf; i++)
         if (render_ball_seen(&c, falls[i].x + FIX_ONE / 2, falls[i].y + FIX_ONE / 2, falls[i].z + FIX_ONE / 2, FIX_ONE))
             MIX(falls[i].x), MIX(falls[i].y), MIX(falls[i].z), MIX(falls[i].b | falls[i].lit << 16);
-    static RSprite sprites[DROPS_MAX + GATE_SPRITES];
+    static RSprite sprites[DROPS_MAX + GATE_SPRITES + FLASKS];
     const int ns = game_sprites(g, sprites);
     for (int i = 0; i < ns; i++)
         if (render_ball_seen(&c, sprites[i].x, sprites[i].y, sprites[i].z, FIX_ONE / 2))
@@ -2931,7 +3133,7 @@ void game_picture_keys(const Game *g, int scale, uint32_t key[GAME_KEYS])
     MIX(g->show_info), MIX(g->rift_ms), MIX(g->hurt_ms > 0 ? 1 + g->hurt_from : 0);
     MIX(g->player.chill_ms ? 1 + g->chill_by : 0), MIX(g->hud_off);
     MIX(g->foe_ms > 0 ? 1 + g->foe_kind + g->foe_hp * 16 : 0), MIX(dragon_here(g) ? 1 + g->dragon.hp : 0);
-    MIX(g->draw_ms), MIX(map_hud_key(g));
+    MIX(g->draw_ms), MIX(map_hud_key(g)), MIX(brew_hud_key(g)), MIX(fx_on(&g->fx, FX_POISON));
     MIX(g->break_at), MIX(g->break_done), MIX(g->break_need), MIX(outside ? (uint32_t)g->aim : hand_key(&g->hand));
     key[KEY_HUD] = h;
     /* the daylight, once the tables are all built for it (game_light_idle) */
@@ -2951,8 +3153,11 @@ uint32_t game_picture_key(const Game *g, int scale)
 static void set_day(const Game *g)
 {
     render_set_storm(g->weather.level);
+    render_set_sight(fx_on(&g->fx, FX_NIGHT));
     if (g->clock_off)
         render_set_day(RENDER_LIGHTS - 1, 0, 0);
+    else if (fx_on(&g->fx, FX_NIGHT))
+        render_set_day(RENDER_LIGHTS - 1, day_sun(g->day_ms), g->weather.level < 128);
     else
         render_set_day(day_light(g->day_ms, RENDER_LIGHTS), day_sun(g->day_ms), g->weather.level < 128);
 }
@@ -2977,7 +3182,7 @@ static int32_t view_setup(Game *g, Camera *c)
     const int outside = game_view_camera(g, c);
     set_day(g);
     render_set_boxes(boxes, game_boxes(g, c, outside, boxes));
-    static RSprite sprites[DROPS_MAX + GATE_SPRITES];
+    static RSprite sprites[DROPS_MAX + GATE_SPRITES + FLASKS];
     render_set_sprites(sprites, game_sprites(g, sprites));
     static RFall falls[FALLS_MAX];
     render_set_falls(falls, falls_shown(&g->falls, falls));

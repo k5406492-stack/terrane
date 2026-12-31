@@ -620,6 +620,50 @@ def egg():
 SPRITES.update({"FRAME_TOP": frame_top(), "FRAME_SIDE": frame_side(), "FRAME_EYE": frame_eye(), "GATE": gate(), "EGG": egg()})
 
 
+def wart(stage):
+    """Ember wart: clumps on short stalks, higher and fuller with each stage."""
+    px = blank()
+    rng = random.Random(80 + stage)
+    red = [(120, 16, 26), (168, 28, 34), (206, 52, 48), (236, 96, 80)]
+    tall = (4, 7, 11)[stage]
+    for x0, off in ((1, 0), (5, 2), (9, 1), (13, 0)) if stage else ((3, 0), (11, 1)):
+        top = 15 - tall + off
+        for y in range(top + 1, 16):                      # its stalk
+            px[y][x0 + 1] = (86, 22, 24) if y % 2 else (112, 34, 30)
+        for cy in range(top, 15, 4):                      # and the clumps on it
+            for dy in range(3 if stage else 2):
+                for dx in range(3):
+                    x, y = x0 + dx + (cy // 4 % 2 if stage == 2 else 0), cy + dy
+                    if x < 16 and y < 16 and not (stage == 2 and dx in (0, 2) and dy == 2 and rng.random() < .5):
+                        px[y][x] = red[3 if (dx, dy) == (0, 0) else 0 if dx == 2 and dy else rng.choice((1, 2, 2))]
+    return px
+
+
+def brewer(bottles):
+    """The stand: a glowing rod in the middle, arms out to both sides, and bottles on them."""
+    px = blank()
+    rod = [(255, 236, 140), (238, 160, 44)]
+    for y in range(2, 16):
+        for x in (7, 8):
+            px[y][x] = tuple(v * (16 - (y % 5 == 3) * 3) // 16 for v in rod[x - 7])
+    px[2][7], px[2][8] = (255, 250, 206), (255, 220, 110)
+    for x in list(range(2, 7)) + list(range(9, 14)):
+        px[4][x] = (92, 92, 96) if x % 2 else (118, 118, 122)
+    for x in (2, 13):
+        px[5][x] = (92, 92, 96)
+    if bottles:
+        glass, light, red, dark = (118, 140, 152), (232, 244, 248), (222, 74, 78), (160, 40, 52)
+        for x0 in (1, 11):
+            for y, row in enumerate(("gg", "gg", "gwrg", "grrg", "grdg", "grdg", "gg")):
+                for k, c in enumerate(row.center(4)):
+                    if c != " ":
+                        px[5 + y][x0 + k] = {"g": glass, "w": light, "r": red, "d": dark}[c]
+    return px
+
+
+SPRITES.update({**{f"WART_{k}": wart(k) for k in range(3)}, "BREWER": brewer(0), "BREWER_FULL": brewer(1)})
+
+
 def rgb565(c):
     return (c[0] >> 3) << 11 | (c[1] >> 2) << 5 | (c[2] >> 3)
 

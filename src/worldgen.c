@@ -72,12 +72,15 @@ static int noise3(uint32_t seed, int x, int y, int z, int cl, int yl)
  * CHUNK): the same values, with each lattice point hashed once and each blend along x made
  * once for its column of the chunk and row of the lattice (noise2's ab and cd). Cells 4
  * or more wide: the chunk spans at most 5 lattice rows. */
-static void noise2_chunk(uint32_t seed, int x0, int z0, int cl, int out[CHUNK][CHUNK])
+typedef uint32_t __attribute__((may_alias)) Four;
+#define FOUR(p) (*(const Four *)(const void *)(p))        /* four blocks of a column at once (from a multiple of 4) */
+
+static inline __attribute__((always_inline)) void noise2_lay(uint32_t seed, int x0, int z0, int cl, int *o, int apart)
 {
     const int cx0 = x0 >> cl, cz0 = z0 >> cl, n = cl >= CHUNK_LOG ? 2 : (CHUNK >> cl) + 1;
     const int mask = (1 << cl) - 1;
     int lat[5][5], ab[5][CHUNK], sz[CHUNK];
-    uint8_t row[CHUNK];
+    const int run = cl >= CHUNK_LOG ? CHUNK : 1 << cl;          /* columns to a lattice row (x0, z0: multiples of CHUNK) */
     for (int a = 0; a < n; a++)
         for (int c = 0; c < n; c++)
             lat[a][c] = lattice(seed, cx0 + a, 0, cz0 + c);
@@ -86,16 +89,19 @@ static void noise2_chunk(uint32_t seed, int x0, int z0, int cl, int out[CHUNK][C
         for (int c = 0; c < n; c++)
             ab[c][l] = lerp(lat[a][c], lat[a + 1][c], sx);
         sz[l] = smooth(((z0 + l) & mask) << (15 - cl));
-        row[l] = (uint8_t)(((z0 + l) >> cl) - cz0);
     }
-    for (int lx = 0; lx < CHUNK; lx++) {
-        int *o = out[lx];
-        for (int lz = 0; lz < CHUNK; lz++) {
-            const int c = row[lz];
-            o[lz] = lerp(ab[c][lx], ab[c + 1][lx], sz[lz]);
+    for (int lx = 0; lx < CHUNK; lx++)
+        for (int c = 0, lz = 0; lz < CHUNK; c++) {
+            const int a = ab[c][lx], d = ab[c + 1][lx] - a;
+            for (const int to = lz + run; lz < to; lz++, o += apart)
+                *o = a + ((d * sz[lz]) >> 15);
         }
-    }
 }
+static void noise2_chunk(uint32_t seed, int x0, int z0, int cl, int out[CHUNK][CHUNK]) { noise2_lay(seed, x0, z0, cl, &out[0][0], 1); }
+/* ... the land's fields: every column's values lie side by side, as land_mix reads them (a field to a table, each
+ * 1 KB from the next, all fell on the same places of the data cache) */
+#define FIELDS 24
+static void noise2_field(uint32_t seed, int x0, int z0, int cl, int *out) { noise2_lay(seed, x0, z0, cl, out, FIELDS); }
 
 static int floordiv(int a, int b) { return a >= 0 ? a / b : -((-a + b - 1) / b); }
 
@@ -327,6 +333,7 @@ static inline int ground_of(int region)
 /* ---- the land of the world in use ---- */
 
 #define GRIDS_MOST RICH_GRIDS
+_Static_assert((int)GRIDS_MOST <= FIELDS && OLD_GRIDS <= FIELDS, "room for every field");
 static int land_kind = LAND_NEW;
 
 void worldgen_set_land(int kind)
@@ -1342,25 +1349,41 @@ static void plant_trees(Gen *g)
 
 /* noise2 at the FAR_S x FAR_S samples of a tile: the first at x0, z0, then every step. Each
  * lattice row's blends along x are made once (as noise2_chunk). */
-static void noise2_far(uint32_t seed, int x0, int z0, int step, int cl, int out[FAR_S][FAR_S], int j0, int j1)
+static void noise2_far(uint32_t seed, int x0, int z0, int step, int cl, int *o, int j0, int j1)
 {
     const int mask = (1 << cl) - 1, cz0 = (z0 + j0 * step) >> cl;
     const int n = ((z0 + (j1 - 1) * step) >> cl) - cz0 + 2;        /* 9 at the most: 56 / 8 + 2 */
-    int row[FAR_S + 2][FAR_S];
+    int row[FAR_S + 2][FAR_S], part[FAR_S];
+    uint8_t cell[FAR_S];                                          /* the lattice's column each lies past */
+    for (int i = 0; i < FAR_S; i++) {
+        const int x = x0 + i * step;
+        part[i] = smooth((x & mask) << (15 - cl)), cell[i] = (uint8_t)((x >> cl) - (x0 >> cl));
+    }
+    const int wide = cell[FAR_S - 1] + 2;                         /* (a step is no wider than a cell) */
     for (int c = 0; c < n; c++) {
-        int at = (x0 >> cl) - 1, l0 = 0, l1 = 0;
-        for (int i = 0; i < FAR_S; i++) {
-            const int x = x0 + i * step, cx = x >> cl;
-            if (cx != at)
-                l0 = i && cx == at + 1 ? l1 : lattice(seed, cx, 0, cz0 + c),
-                l1 = lattice(seed, cx + 1, 0, cz0 + c), at = cx;
-            row[c][i] = lerp(l0, l1, smooth((x & mask) << (15 - cl)));
+        int lat[FAR_S + 2], *const r = row[c];
+        for (int a = 0; a < wide; a++)
+            lat[a] = lattice(seed, (x0 >> cl) + a, 0, cz0 + c);
+        if (wide == 2) {                                          /* all in one cell */
+            const int a = lat[0], d = lat[1] - a;
+            #pragma GCC unroll 8
+            for (int i = 0; i < FAR_S; i++)
+                r[i] = a + ((d * part[i]) >> 15);
+        } else {
+            #pragma GCC unroll 8
+            for (int i = 0; i < FAR_S; i++) {
+                const int *const l = lat + cell[i];
+                r[i] = lerp(l[0], l[1], part[i]);
+            }
         }
     }
     for (int j = j0; j < j1; j++) {
         const int z = z0 + j * step, c = (z >> cl) - cz0, f = smooth((z & mask) << (15 - cl));
+        const int *const a = row[c], *const b = row[c + 1];
+        #pragma GCC unroll 8
         for (int i = 0; i < FAR_S; i++)
-            out[j][i] = lerp(row[c][i], row[c + 1][i], f);
+            o[i * FIELDS] = lerp(a[i], b[i], f);
+        o += FAR_S * FIELDS;
     }
 }
 
@@ -1463,22 +1486,20 @@ int worldgen_far_rows(uint32_t seed, int tx, int tz, int log, uint32_t *cell, in
     const int step = 1 << log, x0 = tx * FAR_S * step, z0 = tz * FAR_S * step, mid = step / 2;
     const int n = grids();
     const Grid *const gr = grid();
-    int f[GRIDS_MOST][FAR_S][FAR_S], high = 1;
+    int f[FAR_S][FAR_S][FIELDS], high = 1;
     Col col[FAR_S][FAR_S];
     for (int i = 0; i < n; i++)
-        noise2_far(seed + gr[i].add, x0 + mid, z0 + mid, step, gr[i].cl, f[i], j0, j1);
+        noise2_far(seed + gr[i].add, x0 + mid, z0 + mid, step, gr[i].cl, &f[j0][0][i], j0, j1);
     const Village *const vil = village_at(seed, x0, z0);       /* (a tile is in one area) */
     for (int j = j0; j < j1; j++)
         for (int i = 0; i < FAR_S; i++) {
-            int v[GRIDS_MOST];
-            for (int g = 0; g < n; g++)
-                v[g] = f[g][j][i];
+            const int *const v = f[j][i];
             Col c = land_mix(v);
             if (vil)
                 c.h = village_ground(vil, x0 + mid + i * step, z0 + mid + j * step, c.h);
             col[j][i] = c;
             const int sea = c.h < SEA_LEVEL, y = sea ? SEA_LEVEL : c.h;
-            int b = !sea ? land_top(c, f[G_FL4][j][i])
+            int b = !sea ? land_top(c, v[G_FL4])
                          : ground_of(c.region) == REGION_COLD ? B_ICE : B_WATER;
             int up = 0, on = 0;
             if (vil)                            /* its paths, and its houses as solid roofs */
@@ -1527,15 +1548,16 @@ int worldgen_far_rows(uint32_t seed, int tx, int tz, int log, uint32_t *cell, in
             } else if (!tree_in_cell(seed, a, b, &t)) {
                 continue;
             }
-            for (int j = j0; j < j1; j++) {
+            /* the samples within TREE_REACH of it */
+            const int from_i = (t.x - TREE_REACH - x0 - mid + step - 1) >> log, to_i = (t.x + TREE_REACH - x0 - mid) >> log;
+            const int from_j = (t.z - TREE_REACH - z0 - mid + step - 1) >> log, to_j = (t.z + TREE_REACH - z0 - mid) >> log;
+            for (int j = from_j > j0 ? from_j : j0; j < j1 && j <= to_j; j++) {
                 const int dz = z0 + mid + j * step - t.z;
-                if (dz < -TREE_REACH || dz > TREE_REACH)
-                    continue;
-                for (int i = 0; i < FAR_S; i++) {
+                for (int i = from_i > 0 ? from_i : 0; i < FAR_S && i <= to_i; i++) {
                     const int dx = x0 + mid + i * step - t.x;
                     int hi, lo;
                     uint8_t leaf;
-                    if (dx < -TREE_REACH || dx > TREE_REACH || !far_crown(seed, &t, dx, dz, &hi, &lo, &leaf))
+                    if (!far_crown(seed, &t, dx, dz, &hi, &lo, &leaf))
                         continue;
                     uint32_t *o = &cell[j * stride + i];
                     const int y = FAR_Y(*o), up = t.g + hi - y;
@@ -2694,6 +2716,8 @@ static void fort_column(uint8_t *col, int dx, int dz)
     }
     if ((hall && ax == 4 && dz == dx) || (tower && dx < 0 && along == 31 && across == 0))
         col[f + 1] = B_CHEST;
+    if (tower && dx >= 28 && dx <= 30 && across >= 1 && across <= 2)     /* two beds of wart in the eastern one (2.8) */
+        col[f + 1] = B_ASH_SAND, col[f + 2] = raw_of((Block)(S_WART + (dx * 5 + dz * 7 + 21) % WART_STAGES));
     /* what it stands on */
     if (hall ? ax >= 5 && az >= 5 : tower ? (along <= 27 || along >= 31) && across >= 2 : along % 10 >= 6 && along % 10 <= 7)
         for (int y = f - 1; y > 1 && (col[y] == B_AIR || col[y] == B_LAVA); y--)
@@ -2754,24 +2778,22 @@ static void chunk_first(World *w, int cx, int cz)
         return;
     }
     /* the land's noise for the whole chunk at once (the same as column() gives) */
-    static int n[GRIDS_MOST][CHUNK][CHUNK];
+    static int n[CHUNK][CHUNK][FIELDS] __attribute__((aligned(32)));
     const int n_grids = grids();
     const Grid *const gr = grid();
     for (int i = 0; i < n_grids; i++)
-        noise2_chunk(cg.seed + gr[i].add, cg.x0, cg.z0, gr[i].cl, n[i]);
+        noise2_field(cg.seed + gr[i].add, cg.x0, cg.z0, gr[i].cl, &n[0][0][i]);
     const Village *const vil = village_at(cg.seed, cg.x0, cg.z0);
     for (int lx = 0; lx < CHUNK; lx++)
         for (int lz = 0; lz < CHUNK; lz++) {
             const int x = cg.x0 + lx, z = cg.z0 + lz;
-            int v[GRIDS_MOST];
-            for (int i = 0; i < n_grids; i++)
-                v[i] = n[i][lx][lz];
+            const int *const v = n[lx][lz];
             Col c = land_mix(v);
             if (vil)
                 c.h = village_ground(vil, x, z, c.h);
             cg.h[lx][lz] = (uint8_t)c.h, cg.region[lx][lz] = (uint8_t)c.region;
-            cg.roof[lx][lz] = n[G_RF4][lx][lz] > 7000 && !vil ? 0 : 3;     /* as cave_roof */
-            fill_column(w->blocks + WIDX(x, 0, z), c, n[G_SL3][lx][lz], n[G_FL4][lx][lz]);
+            cg.roof[lx][lz] = v[G_RF4] > 7000 && !vil ? 0 : 3;     /* as cave_roof */
+            fill_column(w->blocks + WIDX(x, 0, z), c, v[G_SL3], v[G_FL4]);
         }
     place_ores(&cg);
     if (land_kind >= LAND_DEEP)

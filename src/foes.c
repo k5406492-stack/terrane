@@ -1,4 +1,5 @@
 #include "foes.h"
+#include "brew.h"
 #include "worldgen.h"
 #include <stdlib.h>
 #include "gait.h"
@@ -47,7 +48,7 @@ static const struct {
     [F_SLIME] = {"Slime", S_HOPS, 16, 4, 14, 15, 8, 0, 16, 1, 1, 0, 0, 0, 0, 1700,
                  PACE(14, 28), DEG(300), I_SLIMEBALL, 1, 2, I_CRYSTAL},
     [F_WITCH] = {"Witch", S_THROWS, 26, 4, 15, 34, 5, 0, 16, 1, 1, 15, 150, 0, 900, 2300,
-                 PACE(8, 22), DEG(220), B_GLASS, 1, 3, B_LANTERN},
+                 PACE(8, 22), DEG(220), I_BOTTLE, 1, 3, I_GLOW_DUST},
     [F_MUMMY] = {"Mummy", S_BITES, 20, 3, 15, 32, 5, 12, 16, 2, 1, 78, 145, 1, 700, 1300,
                  PACE(7, 19), DEG(150), I_COPPER, 1, 2, I_AMBER},
     [F_FROST] = {"Frost Skeleton", S_THROWS, 20, 3, 17, 32, 5, 12, 16, 1, 1, 40, 88, 1, 900, 1600,
@@ -82,6 +83,7 @@ static const struct {
 };
 
 const char *foe_name(int kind) { return KINDS[kind].name; }
+int foe_undead(int kind) { return KINDS[kind].undead || kind == F_WRAITH; }
 /* those that leave you be until you strike one */
 static int mild(const Foe *f, const World *w) { return f->kind == F_TUSKER || (f->kind == F_WRAITH && w->realm == REALM_END); }
 static int woken(const Foe *f) { return f->kind == F_STONEGRIM && f->cross; }
@@ -297,7 +299,10 @@ static int in_view(const World *w, fix x, fix y, fix z, const Prey *you)
 static void hit_you(Foes *z, const Foe *f, int points, fix push, fix up)
 {
     const int a = f->yaw;
-    z->blow.points += points;
+    points -= f->weak_ms ? 4 : 0;
+    if (points <= 0)
+        return;
+    z->blow.points += points, z->blow.who = (uint8_t)(1 + (f - z->f));
     z->blow.vx = fmul(fsin(a), push), z->blow.vz = fmul(fcos(a), push), z->blow.vy = up;
     z->blow.by = f->kind;
 }
@@ -385,7 +390,7 @@ static void shots_update(Foes *z, const World *w, const Prey *you, Chips *chips,
             if (hits) {
                 z->blow.points += shot_bite(s->kind);
                 z->blow.vx = s->vx / 3, z->blow.vz = s->vz / 3, z->blow.vy = FIX(2);
-                z->blow.by = s->kind;
+                z->blow.by = s->kind, z->blow.who = 0;
                 if (s->kind == F_FROST || s->kind == F_WITCH)
                     z->blow.chill_ms = 2500;
             }
@@ -737,6 +742,49 @@ void foes_throw(Foes *z, int i, fix vx, fix vy, fix vz)
     f->air = KINDS[f->kind].style != S_SWIMS && !floats(KINDS[f->kind].style);
 }
 
+void foes_stopped(Foes *z, int i, fix px, fix pz)
+{
+    Foe *f = &z->f[i];
+    if (!f->alive || f->dying_ms || KINDS[f->kind].weight > 3)
+        return;
+    const int from = heading(f->x - px, f->z - pz);
+    if (KINDS[f->kind].style == S_SWIMS || floats(KINDS[f->kind].style))
+        f->vx = fmul(fsin(from), FIX(5)), f->vz = fmul(fcos(from), FIX(5));
+    else
+        leap(f, from, FIX(5) / KINDS[f->kind].weight, FIX_FRAC(25, 10));
+}
+
+void foes_ail(Foes *z, int i, int fx, int level, int32_t ms)
+{
+    Foe *f = &z->f[i];
+    if (!f->alive || f->dying_ms || ms <= 0)
+        return;
+    if (fx == FX_SLOW)
+        f->slow_ms = ms > f->slow_ms ? ms : f->slow_ms, f->slow = (uint8_t)level;
+    else if (fx == FX_WEAK)
+        f->weak_ms = ms > f->weak_ms ? ms : f->weak_ms;
+    else if (fx == FX_POISON && !foe_undead(f->kind))
+        f->sick_ms = ms > f->sick_ms ? ms : f->sick_ms, f->sick = (uint8_t)level;
+}
+
+/* a potion of slowness on it */
+static fix paced(const Foe *f, fix fast) { return !f->slow_ms ? fast : f->slow > 1 ? fast * 2 / 5 : fast * 17 / 20; }
+
+static void ails(Foe *f, Chips *chips, int dt)
+{
+    f->slow_ms = f->slow_ms > dt ? f->slow_ms - dt : 0;
+    f->weak_ms = f->weak_ms > dt ? f->weak_ms - dt : 0;
+    if (f->sick_ms) {                                   /* poison: down to its last point */
+        const int each = f->sick > 1 ? 600 : 1250;
+        f->sick_ms = f->sick_ms > dt ? f->sick_ms - dt : 0;
+        if ((f->sick_rest += dt) >= each) {
+            f->sick_rest -= each;
+            if (f->hp > 1)
+                f->hp--, f->hit_ms = HIT_MS, chips_puff(chips, f->x, f->y + tall_of(f) / 2, f->z, half_of(f), 92, 158, 52, 2);
+        }
+    }
+}
+
 static void step(Foes *z, Foe *f, const World *w, const Prey *you, Chips *chips, int dt)
 {
     const int style = KINDS[f->kind].style;
@@ -749,7 +797,10 @@ static void step(Foes *z, Foe *f, const World *w, const Prey *you, Chips *chips,
     f->look_ms -= dt;
     if (f->look_ms <= 0) {
         f->look_ms = 280 + (int)(rnd(z) % 90u);
-        f->seen = a.d < FIX(KINDS[f->kind].sees) && size_of(a.dy) < FIX(9) &&
+        fix sees = FIX(KINDS[f->kind].sees);
+        if (you->unseen)                                /* (your armour is seen still) */
+            sees = sees * 7 / 40 * (you->unseen - 1), sees = sees > FIX(2) ? sees : FIX(2);
+        f->seen = a.d < sees && size_of(a.dy) < FIX(9) &&
                   (style != S_SWIMS || you->in_water) &&
                   in_view(w, f->x, f->y + tall_of(f) * 3 / 4, f->z, you);
         if (woken(f))
@@ -765,7 +816,7 @@ static void step(Foes *z, Foe *f, const World *w, const Prey *you, Chips *chips,
     } else if (floats(style)) {
         in_the_air(z, f, w, you, &a, after, dt);
     } else {
-        const fix fast = on_foot(z, f, w, you, &a, after, chips, dt);
+        const fix fast = paced(f, on_foot(z, f, w, you, &a, after, chips, dt));
         if (!f->alive)
             return;                                     /* (burst) */
         if (f->air)
@@ -982,6 +1033,7 @@ void foes_update(Foes *z, const World *w, const Prey *you, Chips *chips, int dt)
                 soar(f, w, FIX_FRAC(dt, 1000));
             continue;
         }
+        ails(f, chips, dt);
         f->age_ms += dt;
         if (f->age_ms > 1000) {                         /* once a second: day under the open sky, or long lost */
             f->age_ms = 0;

@@ -3,10 +3,10 @@
  * check number over the whole file means a damaged or foreign file is refused, never
  * half-read.
  *
- * Version 11 (written now, 2.7; version 10 is that without the dragon and 2.7's blocks and things; version 9 is that without its last three parts and 2.6's blocks; version 8 has a chunk's realm in its count, below, no third byte of
+ * Version 12 (written now, 2.8; version 11 is that without its last two parts, what is on your arm and 2.8's things; version 10 is that without the dragon and 2.7's blocks and things; version 9 is that without its last three parts and 2.6's blocks; version 8 has a chunk's realm in its count, below, no third byte of
  * an item's number and all shaped blocks among the first 256; version 7 is that without its last three parts, version 6 also without the
  * ember world and the later items):
- *   0   "STRATA WORLD 11\n" (up to version 9 a digit less, and a 0 byte)
+ *   0   "STRATA WORLD 12\n" (up to version 9 a digit less, and a 0 byte)
  *   16  length of the whole file          (all numbers 4 bytes, lowest byte first,
  *   20  check: FNV-1a of bytes 0 to 15 (from version 7) and 24 to the end         unless said otherwise)
  *   24  seed
@@ -31,7 +31,7 @@
  *   then the number of areas without villages (4 bytes), and per area: x, z (2 bytes each,
  *       signed; an area is 64 x 64 blocks): where you had built before there were villages
  *
- *   Versions 5 to 11 have more after that (a slot is 6 bytes: item, count, wear (2), enchantment, the item's upper byte; an
+ *   Versions 5 to 12 have more after that (a slot is 6 bytes: item, count, wear (2), enchantment, the item's upper byte; an
  *   empty one all 0), in this order:
  *       64 bytes: food, of 20; a 0 byte; how well fed (2); tiredness (2); 1 if there is a bed
  *           to wake in, its realm; its x, y, z (4 each); experience (4); weather: 1 if it
@@ -40,7 +40,7 @@
  *       the bag's slots 24 to 35: item, count (1 byte each; from version 6)
  *       the wear (2) and enchantment (1) of each of the slots of the bag
  *       (from version 9) the upper byte of the item in each slot of the bag
- *       the 4 slots of what you wear, head to feet
+ *       the 4 slots of what you wear, head to feet, and (from version 12) your shield's
  *       the number of furnaces kept (4), and per furnace: x, z (4 each), y, realm, 0, 0, what
  *           is left of its fuel, of so much, and how far it is, ms (4 each), its 3 slots
  *       the number of animals of yours (4), and per animal: x, y, z (4 each), kind, realm, 1 if
@@ -54,6 +54,9 @@
  *       (from version 10) the number of blocks that fall (4), and per block: x, y, z, its speed along them, until a keg
  *           bursts, ms (4 each), the block (2), 0, 0; the number of those about to (4), each x, z, y (4 each);
  *           the number of carts (4), and per cart: x, y, z, speed along x and z (4 each), which way (2), realm, 0
+ *       (from version 12) the 12 effects of potions (FX_* in brew.h): how long yet, ms, how strong (4 each); the number
+ *           of brewing stands (4), and per stand: x, z (4 each), y, realm, brews left in its powder, 0, what is left of
+ *           this brew, ms (4), its 5 slots
  *   and in its chests a filled slot has 6 bytes: slot (its top 3 bits: the item's upper byte), item, count, wear (2), enchantment.
  * Version 5 (between releases) is still read: its bag had 24 slots, the first 8 of them the hotbar, its chests
  * three rows of 8, and its day 600000 ms (they are moved to where they lie now, the day doubled).
@@ -106,6 +109,7 @@ typedef struct {
     long furnaces, kept, drops;
     long boats, seen;         /* version 8 */
     long falls, carts;        /* version 10 */
+    long stands;              /* version 12 */
     int dragon, broken, beaten;     /* version 11: its health, the crystals gone, 1 beaten + 2 the ending seen */
 } SaveInfo;
 
@@ -117,5 +121,5 @@ int save_put_changes(World *w, const uint8_t *buf, long len);
 int save_put_chests(Chests *c, const uint8_t *buf, long len);
 /* And its furnaces, your animals and what lies on the ground (version 5), into g. */
 int save_put_rest(Game *g, const uint8_t *buf, long len);
-/* And its boats, what is seen of the map and the treasure (version 8), what falls and the carts (10). */
+/* And its boats, what is seen of the map and the treasure (version 8), what falls and the carts (10), the potions and stands (12). */
 int save_put_late(Game *g, const uint8_t *buf, long len);
