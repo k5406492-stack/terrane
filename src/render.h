@@ -30,6 +30,8 @@ extern int render_skip_empty;
 extern int render_fill;
 extern int render_ao;      /* corner shading (render.c) */
 extern int render_sheen;   /* water mirrors the sky (render.c) */
+extern int render_mirror;  /* ... and what stands behind it */
+extern int render_glow;    /* the light round the sun */
 extern int render_clouds;  /* clouds, whenever the sun and stars are shown */
 
 /* 2^32 / |d| from the renderer's lookup table (for tests; needs render_init). */

@@ -124,7 +124,7 @@ static void test_render(World *w)
     for (int i = 0; i < 256; i++) {
         uint16_t t = TEX_PIXELS[TEX_PLANKS][i];
         int dr = (int)(t >> 11) - (int)(mid >> 11);
-        found |= dr * dr <= 16 && ((t >> 11) || (mid >> 11));
+        found |= dr * dr <= 25 && ((t >> 11) || (mid >> 11));
     }
     CHECK(found, "centre pixel looks like planks: %04x", mid);
     /* the top of the screen, looking up, is sky (no texture colour) */
@@ -419,6 +419,7 @@ static void test_day(World *w)
     render_set_day(top, 0, 1);
     render_day_now();
     int over = 0, white = 0, apart = 0;
+    render_glow = 0;                       /* (told from the land by a row's colour being all one) */
     for (int k = 0; k < 6; k++) {
         Camera at = c;
         at.pitch = DEG(k * 12), at.yaw = DEG(k * 61);
@@ -437,6 +438,7 @@ static void test_day(World *w)
                 apart += abs((fb[i] >> 5 & 63) - (full[i] >> 5 & 63)) > 3;
             }
     }
+    render_glow = 1;
     CHECK(white > 20000 && over < white / 50, "clouds only in the sky: %d pixels, %d on something else", white, over);
     CHECK(apart < white / 50, "in the same places in half detail (%d apart)", apart);
     w->realm = realm;
@@ -4420,17 +4422,18 @@ static void test_sharp_table(void)
 
 /* The largest step any pixel took between two pictures, in the screen's own steps (green has
  * twice as many), and in how many pixels it was over one. */
+static int step_far;                       /* step_between: how many pixels are more than two steps off */
 static int step_between(const uint16_t *a, const uint16_t *b, int *over)
 {
     int most = 0;
-    *over = 0;
+    *over = 0, step_far = 0;
     for (int i = 0; i < SCREEN_W * SCREEN_H; i++) {
         if (a[i] == b[i])
             continue;
         const int r = abs((a[i] >> 11) - (b[i] >> 11)), v = abs((a[i] & 31) - (b[i] & 31));
         const int g = (abs((a[i] >> 5 & 63) - (b[i] >> 5 & 63)) + 1) / 2;
         const int d = r > g ? (r > v ? r : v) : (g > v ? g : v);
-        *over += d > 1;
+        *over += d > 1, step_far += d > 2;
         most = d > most ? d : most;
     }
     return most;
@@ -4439,6 +4442,59 @@ static int step_between(const uint16_t *a, const uint16_t *b, int *over)
 /* Dusk and dawn are not to be seen happening: no picture differs from the one before by more than a step or so. */
 static void test_turn(void);
 static void test_hot(Game *g);
+
+/* water mirrors what stands behind it, and only water does; an animal's shadow lies under it */
+static void test_mirror(void)
+{
+    static World mw;
+    static uint16_t off[SCREEN_W * SCREEN_H];
+    CHECK(world_alloc(&mw) == 0, "room for a world");
+    flat_world(&mw);
+    for (int x = 0; x < WORLD_XZ; x++)
+        for (int z = 0; z < WORLD_XZ; z++)
+            if (z < 20)
+                world_set(&mw, x, 10, z, B_WATER);
+    render_set_day(RENDER_LIGHTS - 1, 0, 0);
+    render_day_now();
+    render_clouds = 0;
+    const Camera c = {FIX(100) + FIX_ONE / 2, FIX(13), FIX(8), 0, DEG(-8)};
+    for (int scale = 1; scale <= 2; scale++) {
+        int water = 0, brown = 0, land = 0, upper = 0;
+        render_mirror = 0;
+        render_world(off, &mw, &c, scale, -1);
+        render_mirror = 1;
+        render_world(fb, &mw, &c, scale, -1);
+        for (int i = 0; i < SCREEN_W * SCREEN_H; i++) {
+            const int y = i / SCREEN_W, blue = (off[i] & 31) > (off[i] >> 11);
+            if (y >= 170 || fb[i] == off[i])
+                continue;
+            if (y < 100)
+                upper++;                    /* (the wall and the sky) */
+            else if (!blue)
+                land++;
+            else
+                water++, brown += (fb[i] & 31) + 3 <= (off[i] & 31);         /* (the sky it showed was bluer than planks) */
+        }
+        CHECK(!upper && land < 200 && water > 6000 && brown > 2500,
+              "the wall in the water at detail %d: %d pixels of water changed, %d less blue, %d of land, %d over the shore", scale, water, brown, land, upper);
+    }
+    /* a box as an animal: over stone, high over it, and over water */
+    for (int k = 0; k < 3; k++) {
+        const Camera at = {FIX(100) + FIX_ONE / 2, FIX(13), FIX(k == 2 ? 12 : 24), 0, DEG(-20)};
+        const RBox b = {.x = at.x, .y = FIX(k == 1 ? 17 : 11) + FIX_FRAC(1, 2), .z = at.z + FIX(4), .hx = FIX_FRAC(3, 10), .hy = FIX_FRAC(1, 2),
+                        .hz = FIX_FRAC(3, 10), .r = 255, .group = 1};
+        render_world(off, &mw, &at, 2, -1);
+        render_set_boxes(&b, 1);
+        render_world(fb, &mw, &at, 2, -1);
+        int dark = 0;
+        for (int i = 0; i < SCREEN_W * SCREEN_H; i++)
+            dark += fb[i] != off[i] && (fb[i] >> 11) < (off[i] >> 11) && (fb[i] >> 5 & 63) > 4;
+        CHECK(k == 0 ? dark > 150 && dark < 4000 : dark == 0, "its shadow %s: %d pixels",
+              k == 0 ? "on the ground" : k == 1 ? "not from high up" : "not on water", dark);
+    }
+    render_clouds = 1;
+    world_free(&mw);
+}
 
 static void test_dusk(void)
 {
@@ -4485,7 +4541,7 @@ static void test_dusk(void)
     dg.day_ms = DUSK_MS - 5000;
     Still st;
     still_start(&st, 8);
-    int drawn = 0, shown = 0, most = 0, over = 0, up = 0, blurred = 0;
+    int drawn = 0, shown = 0, most = 0, over = 0, up = 0, blurred = 0, far = 0;
     for (int f = 0; f < 3200; f++) {
         game_update(&dg, &none, 36);
         for (int i = 0; i < ANIMALS_MAX; i++)
@@ -4505,7 +4561,7 @@ static void test_dusk(void)
                 int o;
                 const int d = up ? step_between(sharp, clean, &o) : 0;
                 if (up)
-                    most = d > most ? d : most, over = o > over ? o : over;
+                    most = d > most ? d : most, over = o > over ? o : over, far = step_far > far ? step_far : far;
                 memcpy(clean, sharp, sizeof clean);
                 shown++, up = 1;
             }
@@ -4520,10 +4576,11 @@ static void test_dusk(void)
     printf("  dusk, standing still: %d sharp pictures shown, %d blurred ones; the largest step "
            "%d of 31, over one in at most %d pixels\n", shown, drawn, most, over);
     /* (the stars and the sun moving are up to 33 pixels, as many as this view has; dark stones the colour of the sky used to let the
-     * far land through, up to 138 of them) */
-    CHECK(!blurred && shown >= 50 && over <= 40 && level == 0,
-          "standing still, night falls in sharp pictures (%d blurred, %d shown, %d pixels jump, light %d)",
-          blurred, shown, over, level);
+     * far land through, up to 138 of them; where the sun's glow thins out it and the sky darken in the same picture,
+     * two steps on a thin line) */
+    CHECK(!blurred && shown >= 50 && far <= 40 && over <= 160 && level == 0,
+          "standing still, night falls in sharp pictures (%d blurred, %d shown, %d pixels jump, %d by more than two, light %d)",
+          blurred, shown, over, far, level);
     CHECK(o <= 40, "and the last one is the night's (%d pixels off, by %d)", o, end);
     game_free(&dg);
 }
@@ -9347,7 +9404,7 @@ static void test_shield(void)
 
 static void (*const GROUPS[])(void) = {group_shared, group_places, test_stretches, test_animals, test_far,
                                        test_standing_still, test_save, test_motion, test_outside,
-                                       test_sharp_table, test_chests, test_villages, test_dusk, test_foes, test_foes_come,
+                                       test_sharp_table, test_chests, test_villages, test_mirror, test_dusk, test_foes, test_foes_come,
                                        test_foes_a, test_foes_b, test_kept_animals, test_survival_more,
                                        test_weather, test_bow_and_runes, test_steps_and_flying, test_sparks, test_texture_pack, test_pack_creatures, test_rich_land, test_lush_land, test_shaped_blocks, test_ember, test_foes_c, test_new_beasts, test_trading, test_light, test_lamps, test_exploring, test_boats, test_map, test_fishing, test_hunt, test_deeps, test_lairs, test_falling, test_water, test_bounce, test_carts, test_gate, test_dragon, test_brewing, test_potions, test_shield};
 #define NGROUPS ((int)(sizeof GROUPS / sizeof *GROUPS))

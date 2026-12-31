@@ -42,15 +42,23 @@ static const uint16_t FACE_SHADE[NFACES_PLAIN] = {256, 140, 208, 172};
 /* Day and night: light on the land (out of 256 per channel), the fog and the top of the
  * sky, at night, dusk or dawn, and full day; the levels in between are blended. Night is
  * a dim blue so the land still shows; glowing blocks keep their full colour. */
-static const uint8_t KEY_LIGHT[3][3] = {{114, 126, 174}, {226, 176, 156}, {255, 255, 255}};
-static const uint8_t KEY_FOG[3][3] = {{30, 40, 72}, {234, 160, 112}, {FOG_R, FOG_G, FOG_B}};
-static const uint8_t KEY_TOP[3][3] = {{7, 11, 34}, {72, 80, 150}, {92, 142, 226}};
-static const uint8_t KEY_SUN[3][3] = {{255, 150, 80}, {255, 186, 110}, {255, 246, 214}};
+static const uint8_t KEY_LIGHT[3][3] = {{114, 126, 176}, {238, 182, 154}, {255, 255, 255}};
+static const uint8_t KEY_FOG[3][3] = {{30, 42, 78}, {248, 164, 104}, {FOG_R, FOG_G, FOG_B}};
+static const uint8_t KEY_MID[3][3] = {{18, 25, 58}, {206, 118, 132}, {128, 172, 236}};     /* half way up the sky */
+static const uint8_t KEY_TOP[3][3] = {{7, 11, 36}, {66, 74, 152}, {74, 126, 222}};
+static const uint8_t KEY_SUN[3][3] = {{255, 140, 70}, {255, 176, 84}, {255, 244, 206}};
+/* the light round the sun: how strong (32nds), low in the sky and close about it (sky_glow) */
+static const uint8_t KEY_WIDE[3] = {0, 25, 0}, KEY_CLOSE[3] = {8, 20, 13};
+
+/* The sun's light is warm and the sky's, which is all that reaches a side turned away from it,
+ * cool: out of 256 per channel, on top of FACE_SHADE. */
+static const uint16_t FACE_TINT[NFACES_PLAIN][3] = {{258, 256, 253}, {244, 253, 274}, {259, 256, 251}, {247, 254, 270}};
 
 typedef struct {
     int light[3];       /* out of 256; full day is 256, exactly */
     int window[3];      /* the same for panes of glass: lamps are lit behind them at night */
-    int fog[3], top[3], sun[3];
+    int fog[3], mid[3], top[3], sun[3];
+    int wide, close;    /* KEY_WIDE, KEY_CLOSE */
 } DayColours;
 static const int LAMPLIGHT[3] = {256, 204, 118};
 
@@ -74,7 +82,8 @@ static void day_colours(int level, DayColours *d)
 {
     if (level >= END_LEVEL) {
         for (int c = 0; c < 3; c++)
-            d->light[c] = d->window[c] = END_LIGHT[c], d->fog[c] = END_FOG[c], d->top[c] = END_FOG[c], d->sun[c] = 0;
+            d->light[c] = d->window[c] = END_LIGHT[c], d->fog[c] = END_FOG[c], d->mid[c] = d->top[c] = END_FOG[c], d->sun[c] = 0;
+        d->wide = d->close = 0;
         return;
     }
     const int bad = STORM_OF(level);
@@ -84,16 +93,20 @@ static void day_colours(int level, DayColours *d)
 #define BLEND(T) ((T)[k][c] + ((T)[k + 1][c] - (T)[k][c]) * f / 128)
         d->light[c] = BLEND(KEY_LIGHT);
         d->fog[c] = BLEND(KEY_FOG);
+        d->mid[c] = BLEND(KEY_MID);
         d->top[c] = BLEND(KEY_TOP);
         d->sun[c] = BLEND(KEY_SUN);
 #undef BLEND
     }
+    d->wide = (KEY_WIDE[k] * 8 + (KEY_WIDE[k + 1] - KEY_WIDE[k]) * f / 16) * (STORMS - bad) / STORMS;     /* (in 256ths) */
+    d->close = (KEY_CLOSE[k] * 8 + (KEY_CLOSE[k + 1] - KEY_CLOSE[k]) * f / 16) * (STORMS - bad) / STORMS;
     if (bad) {
         static const int GREY[3] = {244, 252, 268};
         const int fog = (d->fog[0] + 2 * d->fog[1] + d->fog[2]) / 4, lit = (d->light[0] + 2 * d->light[1] + d->light[2]) / 4;
         for (int c = 0; c < 3; c++) {
             const int g = fog * GREY[c] / 256 * 3 / 4;
             d->fog[c] += (g - d->fog[c]) * bad / STORMS;
+            d->mid[c] += (g * 15 / 16 - d->mid[c]) * bad / STORMS;
             d->top[c] += (g * 7 / 8 - d->top[c]) * bad / STORMS;
             d->light[c] += (lit * GREY[c] / 256 * 25 / 32 - d->light[c]) * bad / STORMS;
         }
@@ -469,7 +482,8 @@ static void build_faces(int set, int band, int level, int f0, int f1)
                 for (int k = 0; k < 3; k++) {
                     const int lit = glow == 1 ? 256 : (glow ? d.window : d.light)[k];
                     for (int v = 0; v < 256; v++) {
-                        int c = (int)((uint32_t)(v * FACE_SHADE[f + j]) / 256u * (uint32_t)lit / 256u);
+                        int c = (int)(((uint32_t)(v * FACE_SHADE[f + j]) / 256u * (uint32_t)lit / 256u * FACE_TINT[f + j][k] + 128u) / 256u);
+                        c = c > 255 ? 255 : c;
                         c += (fog[k] - c) * amount / 256;
                         const uint32_t p = (uint16_t)((c >> drop[k]) << shift[k]);
                         parts2[glow][k][v] = j ? parts2[glow][k][v] | p << 16 : p;
@@ -812,6 +826,7 @@ typedef struct {
     uint32_t ao_t;            /* how far corner shading goes (ambient occlusion, below) */
     uint32_t far_t;           /* from here a texture is one flat colour */
     int sheen;                /* this row: how much water mirrors the sky (32nds) */
+    int mirror;               /* ... done by mirror_draw, in the end */
     uint32_t like;            /* which bits of two colours must agree to be alike (FAR_LIKE) */
     uint16_t refl;            /* ... and the sky it mirrors */
     const uint8_t *lamp, *lamp_any;  /* lamplight in each cell and slot (lamps.h), or 0 */
@@ -1020,18 +1035,37 @@ static inline uint16_t sheen_mix(uint16_t c, uint16_t s, int l)
     return (uint16_t)blend2(s, c, (uint32_t)l);
 }
 
-/* The sheen for rays climbing dy (looking down: dy < 0): 0.6 (1 - |dy| / 0.3)^2, in
- * 32nds, rounded */
+/* The sheen for rays climbing dy (looking down: dy < 0): MIRROR_MOST (1 - |dy|)^4, in 32nds, less MIRROR_LESS
+ * so that it has faded out by 25 degrees down: from there on the water needs no second look */
+#ifndef MIRROR_MOST
+#define MIRROR_MOST 28
+#define MIRROR_LESS 3
+#endif
 static int sheen_of(fix dy)
 {
     if (dy >= 0)
         return 0;
     const int a = (int)(-dy >> 8);                       /* |dy| in 256ths */
-    if (a >= 77)
+    if (a >= 256)
         return 0;
-    const int f = (77 - a) * 256 / 77;                   /* 1 - |dy| / 0.3, in 256ths */
-    return (f * f / 8 * 154 / 256 + 128) >> 8;           /* 0.6 f^2, in 32nds */
+    const int f = (256 - a) * (256 - a) >> 8;
+    const int l = (((f * f >> 8) * MIRROR_MOST + 128) >> 8) - MIRROR_LESS;
+    return l > 0 ? l : 0;
 }
+
+/* The mirror: what stands behind the water is seen in it, upside down. Once all the land and the sky
+ * of a picture are there, every ray that hit water (noted in wet, a bit a ray) takes in the colour
+ * as far above the shore as it is under it: each column of the picture is folded at the edge where
+ * its water begins, so a tree or a cliff stands on its own image. (Seen exactly, it would be folded at
+ * the horizon and show a little less of what is near; this needs no rays, and what stands at the
+ * water's edge meets its image there.) What would lie over the picture's top is the sky's colour. */
+HOT_WORD int render_mirror = 1;
+static uint32_t wet[SCREEN_H * SCREEN_W / 32];
+static HOT_WORD uint32_t *wet_row;          /* the row being drawn: its bits (0: none are noted) */
+static HOT_WORD uint32_t *wet_out;          /* ... and its pixels */
+#define WET_NOTE(i) (wet_row[(i) >> 5] |= 1u << ((i) & 31))
+#define IS_NOTED(row, i) ((row)[(i) >> 5] >> ((i) & 31) & 1)
+#define IS_WET(h) (((h) & 0x3FFu) == ((unsigned)F_TOP << 8 | B_WATER) || (h) == FAR_WET)
 
 static inline uint16_t ao_dark(uint16_t c, int l)
 {
@@ -1072,12 +1106,19 @@ void render_set_light(const struct Light *l, int dark)
 #define MIX_FAR (1u << 26)                 /* (lit_lamp's further band) */
 #define MIX_KEPT 768
 #define MIX_HASH 2048
-static uint16_t mix_pix[MIX_KEPT][TEX_SIZE * TEX_SIZE] __attribute__((aligned(4)));
-static struct {                            /* (side by side: one line of the cache for a look) */
-    uint32_t key;                          /* 0: free */
-    uint32_t from;                         /* how often its table had been built, and sun_keep */
-    uint32_t no, spare;
-} mix_at[MIX_HASH] __attribute__((aligned(16)));
+static struct {
+    /* (always in the same place in the data cache, however the program before it grows: 128 bytes short of
+     * a way, where 2.8 happened to have them) */
+    uint8_t lead[CACHE_WAY - 128];
+    struct {                               /* (side by side: one line of the cache for a look) */
+        uint32_t key;                      /* 0: free */
+        uint32_t from;                     /* how often its table had been built, and sun_keep */
+        uint32_t no, spare;
+    } at[MIX_HASH];
+    uint16_t pix[MIX_KEPT][TEX_SIZE * TEX_SIZE];
+} mix_room __attribute__((aligned(CACHE_WAY)));
+#define mix_at (mix_room.at)
+#define mix_pix (mix_room.pix)
 static HOT_WORD int mix_n = MIX_KEPT;
 static HOT_WORD uint32_t mix_last;                  /* the last one asked for (without its table) */
 static HOT_WORD const uint16_t *mix_was;
@@ -1266,7 +1307,7 @@ static SHADE_ATTR uint16_t shade_hit(const Ray *r, fix dx, fix dy, fix dz,
     uint16_t c = lit[v * 16 + u];
     if (l)
         c = ao_dark(c, l);
-    if (__builtin_expect(r->sheen, 0) && face == F_TOP && b == B_WATER)
+    if (__builtin_expect(r->sheen, 0) && face == F_TOP && b == B_WATER && !r->mirror)
         c = sheen_mix(c, r->refl, r->sheen);
     if (__builtin_expect((int32_t)idx == r->target, 0))
         return lighten(c);
@@ -1679,16 +1720,17 @@ static HOT_WORD uint32_t hit;
 #define NO_HIT 0xFFFFFFFFu         /* nothing to fill from */
 #define FAR_HIT 0xFFFFFFFEu        /* beyond far_t, where a texture is one flat colour */
 #define SKY_HIT 0xFFFFFFFDu        /* the sky (not in the cave loop: NO_HIT there) */
+#define FAR_WET 0xFFFFFFFCu        /* FAR_HIT, but water */
 #define NOTE_HIT(cell, f, blk, t) \
-    (hit = (t) > r->far_t ? FAR_HIT : (uint32_t)(cell) << 10 | (uint32_t)(f) << 8 | (blk))
+    (hit = (t) > r->far_t ? ((blk) == B_WATER ? FAR_WET : FAR_HIT) : (uint32_t)(cell) << 10 | (uint32_t)(f) << 8 | (blk))
 /* bits of a hit that say which plane its face lies in (and which face), by face */
 static const uint32_t PLANE_OF[4] = {
     0x300u | (uint32_t)(WORLD_H - 1) << 10, 0x300u | (uint32_t)(WORLD_H - 1) << 10,
     0x300u | (uint32_t)(WORLD_XZ - 1) << (10 + WORLD_XZ_LOG + WORLD_H_LOG),
     0x300u | (uint32_t)(WORLD_XZ - 1) << (10 + WORLD_H_LOG)};
 /* Hits of the same side of blocks, in one plane (near_look goes on from there) */
-#define SAME_PLANE(a, b) ((a) < SKY_HIT && (b) < SKY_HIT && !(((a) ^ (b)) & PLANE_OF[(a) >> 8 & 3]))
-#define FAR(h) ((h) == FAR_HIT || (h) == SKY_HIT)
+#define SAME_PLANE(a, b) ((a) < FAR_WET && (b) < FAR_WET && !(((a) ^ (b)) & PLANE_OF[(a) >> 8 & 3]))
+#define FAR(h) ((h) >= FAR_WET && (h) != NO_HIT)
 /* May the ray between two far ones be filled? Only when both hit land or both the sky, in
  * much the same colour: averaging any two smeared trees and hill edges from LOD_FAR on. In
  * the evening all colours are closer to each other, so much the same is half as far apart
@@ -2068,7 +2110,7 @@ near_look(const Ray *r, fix dx, fix dz, uint32_t ha, uint32_t hb, uint32_t lim, 
     }
     if (!colour)
         return 1;
-    if (__builtin_expect(r->sheen, 0) && face == F_TOP && b == B_WATER)
+    if (__builtin_expect(r->sheen, 0) && face == F_TOP && b == B_WATER && !r->mirror)
         c = sheen_mix(c, r->refl, r->sheen);
     if (__builtin_expect((int32_t)cell == r->target, 0))
         c = lighten(c);
@@ -2184,9 +2226,13 @@ split_at(const Ray *r, fix dx, fix dz, const At *o, uint32_t turn, uint32_t *out
 shade:
     if (o->l)
         p = dark2(p, o->l), q = dark2(q, o->l);
-    if (__builtin_expect(r->sheen, 0) && (hit & 0x3FFu) == ((unsigned)F_TOP << 8 | B_WATER)) {
-        const uint32_t s = r->refl | (uint32_t)r->refl << 16;
-        p = blend2(s, p, (uint32_t)r->sheen), q = blend2(s, q, (uint32_t)r->sheen);
+    if (__builtin_expect(r->sheen, 0) && IS_WET(hit)) {
+        if (r->mirror) {
+            WET_NOTE((uint32_t)(out - wet_out));
+        } else {
+            const uint32_t s = r->refl | (uint32_t)r->refl << 16;
+            p = blend2(s, p, (uint32_t)r->sheen), q = blend2(s, q, (uint32_t)r->sheen);
+        }
     }
     if (__builtin_expect((int32_t)(hit >> 10) == r->target, 0))
         p = lighten((uint16_t)p) | (uint32_t)lighten((uint16_t)(p >> 16)) << 16,
@@ -2274,12 +2320,14 @@ static __attribute__((noinline)) void fill_row(const Ray *r, uint16_t *out, cons
 /* Land in just the colour of the sky behind it is moved a step of green off it: the far land is
  * drawn wherever a row has the sky's colour (below), and showed through dark stones at dusk. */
 #define LAND(f) ((uint16_t)((uint16_t)(f) == sky ? (f) ^ 0x20 : (f)))
+#define WET_IF(i) if (__builtin_expect(r->sheen, 0) && r->mirror && IS_WET(hit)) WET_NOTE(i);
 #define CAST(i)                                                                             \
     {                                                                                       \
         const fix x = dx + (i) * stx, z = dz + (i) * stz;                                   \
         c[i] = fn[(x < 0) << 2 | (z < 0)](r, x, r->dy, z, r->tdy, sky);                     \
         if (c[i] == sky && hit != SKY_HIT && hit != NO_HIT)                                 \
             c[i] ^= 0x20;                                                                   \
+        WET_IF(i)                                                                           \
     }
 #define NEAR(i, ha, hb, lim)                                                                \
     (SAME_PLANE(ha, hb) && (f = near_fill(r, dx + (i) * stx, dz + (i) * stz, ha, hb, lim)) != 0)
@@ -2295,7 +2343,7 @@ static __attribute__((noinline)) void fill_row(const Ray *r, uint16_t *out, cons
                     CAST(i + 2)
                     h[i + 2] = hit;
                     if (NEAR(i, h[i - 2], h[i + 2], lim)) {
-                        c[i] = LAND(f), h[i] = hit;
+                        c[i] = LAND(f), h[i] = hit; WET_IF(i)
                         continue;
                     }
                 }
@@ -2305,7 +2353,7 @@ static __attribute__((noinline)) void fill_row(const Ray *r, uint16_t *out, cons
         } else {
             for (int i = 0; i < rw; i += 2) {
                 if (NEAR(i, a->hit[i], b->hit[i], lim)) {
-                    c[i] = LAND(f);
+                    c[i] = LAND(f); WET_IF(i)
                 } else
                     CAST(i)
                 h[i] = hit;
@@ -2314,12 +2362,13 @@ static __attribute__((noinline)) void fill_row(const Ray *r, uint16_t *out, cons
         for (int i = 1; i < rw; i += 2) {
             const uint32_t lh = h[i - 1], rh = i + 1 < rw ? h[i + 1] : NO_HIT;
             if (NEAR(i, lh, rh, r->tmax)) {
-                c[i] = LAND(f), h[i] = hit;
+                c[i] = LAND(f), h[i] = hit; WET_IF(i)
             } else if (FAR_LIKE(lh, rh, c[i - 1], c[i + 1])) {
                 f = AVG565(c[i - 1], c[i + 1]);
                 c[i] = lh == SKY_HIT ? (uint16_t)f : LAND(f), h[i] = lh == rh ? lh : FAR_HIT;
+                if (r->mirror && r->sheen && IS_NOTED(wet_row, i - 1)) WET_NOTE(i);
             } else if (a && NEAR(i, a->hit[i], b->hit[i], lim)) {
-                c[i] = LAND(f), h[i] = hit;
+                c[i] = LAND(f), h[i] = hit; WET_IF(i)
             } else {
                 CAST(i)
                 h[i] = hit;
@@ -2329,17 +2378,19 @@ static __attribute__((noinline)) void fill_row(const Ray *r, uint16_t *out, cons
         for (int i = 0; i < rw; i++) {
             const uint32_t ha = a->hit[i], hb = b->hit[i];
             if (NEAR(i, ha, hb, r->tmax)) {
-                c[i] = LAND(f);
+                c[i] = LAND(f); WET_IF(i)
             } else if (ha == SKY_HIT && hb == SKY_HIT) {
                 c[i] = sky;
             } else if (FAR_LIKE(ha, hb, a->c[i], b->c[i])) {
                 f = AVG565(a->c[i], b->c[i]);
                 c[i] = LAND(f);
+                if (r->mirror && r->sheen && IS_NOTED(wet_row + rw / 32, i)) WET_NOTE(i);
             } else
                 CAST(i)
         }
     }
 #undef LAND
+#undef WET_IF
 #undef CAST
 #undef NEAR
 #ifndef NO_FAR
@@ -2483,6 +2534,14 @@ static __attribute__((noinline)) void mix_each(const uint16_t *out[2][9], const 
         out[0][k] = mix_tex(done[k], face, tex, hi);
         out[1][k] = hi == lo ? out[0][k] : mix_tex(done[k], face, tex, lo);
     }
+}
+
+/* four by four rays of water */
+static __attribute__((noinline)) void wet_square(int row, int i)
+{
+    uint32_t *w = wet + row * (SCREEN_W / 64) + (i >> 5);
+    const uint32_t m = 15u << (i & 31);
+    w[0] |= m, w[SCREEN_W / 64] |= m, w[2 * (SCREEN_W / 64)] |= m, w[3 * (SCREEN_W / 64)] |= m;
 }
 
 /* Draw the square between four posts (a b above, c d below), its first ray i of row: 1, or
@@ -2649,10 +2708,12 @@ static DRAW_CODE int square(const Squares *q, const Post *a, const Post *c,
         }
 drawn:;
         const int l = q->rows[row + (y >> 1)].sheen;
-        if (water && l) {
+        if (water && l && !r->mirror) {
             sheen_four(out, q->rows[row + (y >> 1)].refl * 0x10001u, (uint32_t)l);
         }
     }
+    if (water && r->mirror)
+        wet_square(row, i);
     return 1;
 }
 
@@ -2665,6 +2726,8 @@ static DRAW_CODE void ray_pixels(const Squares *q, const RowRays *w, int row, in
         return;
     }
     out[0] = out[SCREEN_W / 2] = c * 0x10001u;
+    if (__builtin_expect(q->r->sheen, 0) && at.t && IS_WET(hit) && q->r->mirror)
+        WET_NOTE(i);
 #ifndef NO_FAR
     if (!at.t && c == w->sky)
         far_mask[(i >> 3) * far_rows + row] |= (uint8_t)(1u << (i & 7));
@@ -2709,6 +2772,7 @@ typedef struct {
     const RowRays *const w = &q->rows[row];                                                 \
     uint32_t *const out = (uint32_t *)(void *)(q->fb + (row) * 2 * SCREEN_W);               \
     const int r_ = (row);                                                                   \
+    wet_row = wet + (row) * (SCREEN_W / 64), wet_out = out;                                 \
     row_of(q, row);
 #define SQ_NEAR(i, ha, hb, lim)                                                             \
     (render_fill && SAME_PLANE(ha, hb) &&                                                    \
@@ -3098,14 +3162,55 @@ static void cast_row(const Ray *r, uint16_t *out, int rw, int scale, fix dx, fix
     }
 }
 
+/* The mirror (see render_mirror), at the end of a picture whose rays were rw by rh: k 32nds of what
+ * is above the shore over each ray's pixels, taken from one pixel a ray. */
+static __attribute__((noinline)) void mirror_draw(uint16_t *fb, int rw, int rh, int scale)
+{
+    static int16_t fold[SCREEN_W];          /* a column's rows and their images: their sum */
+    static const int8_t WAVE[16] = {0, 1, 0, -1, -1, 0, 1, 1, 0, -1, 0, 1, 1, 0, -1, -1};
+    const int words = rw / 32;
+    for (int row = 0; row < rh; row++) {
+        const uint32_t *const now = wet + row * words;
+        const int k = row_sheen[row];
+        if (!k)
+            continue;
+        const uint32_t sky = row_refl[row] * 0x10001u, rest = 32u - (uint32_t)k;
+        const int wave = WAVE[row & 15];
+        for (int w = 0; w < words; w++) {
+            uint32_t m = now[w];
+            if (!m)
+                continue;
+            for (uint32_t first = row ? m & ~now[w - words] : m; first; first &= first - 1)
+                fold[w * 32 + __builtin_ctz(first)] = (int16_t)(2 * row - 1);
+            for (int i = w * 32; m; i++, m >>= 1) {
+                if (!(m & 1))
+                    continue;
+                const int from = fold[i] - row, col = clampi(i + wave, 0, rw - 1);
+                const uint32_t c = from < 0 ? sky : fb[from * scale * SCREEN_W + col * scale] * 0x10001u;
+                const uint32_t a = (c & 0x07E0F81Fu) * (uint32_t)k, b = (c >> 5 & 0x07C0F83Fu) * (uint32_t)k;
+#define TWO(p) ((((((p) & 0x07E0F81Fu) * rest + a) >> 5) & 0x07E0F81Fu) | ((((p) >> 5 & 0x07C0F83Fu) * rest + b) & 0xF81F07E0u))
+                if (scale == 2) {
+                    uint32_t *const out = (uint32_t *)(void *)(fb + row * 2 * SCREEN_W) + i;
+                    out[0] = TWO(out[0]), out[SCREEN_W / 2] = TWO(out[SCREEN_W / 2]);
+                } else {
+                    uint16_t *const out = fb + row * SCREEN_W + i;
+                    *out = (uint16_t)TWO(*out);
+                }
+#undef TWO
+            }
+        }
+    }
+}
+
 /* Sky colour for a ray climbing dy (16.16, roughly the sine of its elevation). */
 static void sky_rgb(fix dy, const DayColours *d, int c[3])
 {
     int a = clampi((int)((dy + FIX_FRAC(5, 100)) >> 8), 0, 256);   /* 0 at horizon .. 256 */
     a = a * 256 / 230 > 256 ? 256 : a * 256 / 230;
     a = a * (512 - a) >> 8;                    /* most of the change low down */
+    const int lo = (256 - a) * (256 - a) >> 8, hi = a * a >> 8, mid = 256 - lo - hi;
     for (int q = 0; q < 3; q++)
-        c[q] = d->fog[q] + (d->top[q] - d->fog[q]) * a / 256;
+        c[q] = (d->fog[q] * lo + d->mid[q] * mid + d->top[q] * hi) >> 8;
 }
 
 static uint16_t sky_colour(fix dy, const DayColours *d)
@@ -3213,7 +3318,7 @@ static void sky_square(uint16_t *fb, int cx, int cy, int rad, int glow, const in
             const int ax = x < cx ? cx - x : x - cx, ay = y < cy ? cy - y : y - cy;
             const int d = ax > ay ? ax : ay;
             int amount = 256, pale = 0;
-            if (d > rad)
+            if (d > rad && glow > rad)
                 amount = glow_amount * (glow - d) * (glow - d) / ((glow - rad) * (glow - rad));
             else if (!moon)
                 pale = d < rad - 1 ? 40 : 0;
@@ -3227,6 +3332,92 @@ static void sky_square(uint16_t *fb, int cx, int cy, int rad, int glow, const in
 }
 
 int render_sky_shown;
+
+/* The light round the sun: the sky's colour runs into the sun's, far to its sides and low over the land
+ * as it rises or sets (d->wide), and close about it all day (d->close). Four by two dots at a time,
+ * where they are still the sky's; how near the sun one is comes from the angle between the two
+ * ways to look, whose cosine goes evenly along a row. */
+int render_glow = 1;
+static __attribute__((noinline)) void sky_glow(uint16_t *fb, const View *v, const DayColours *dc, const fix sun[3])
+{
+    const fix along = fmul(sun[0], v->f[0]) + fmul(sun[1], v->f[1]) + fmul(sun[2], v->f[2]);
+    const fix right = fmul(sun[0], v->r[0]) + fmul(sun[2], v->r[2]);
+    const fix up = fmul(sun[0], v->u[0]) + fmul(sun[1], v->u[1]) + fmul(sun[2], v->u[2]);
+    if (!dc->wide && along < FIX_FRAC(45, 100))
+        return;                          /* (by day it is only 20 degrees wide) */
+    static int16_t x2[SCREEN_W / 8];     /* how far a way to look is off the middle, squared: the same in all rows */
+    if (!x2[0])
+        for (int i = 0; i < SCREEN_W / 8; i++) {
+            const fix hx = (8 * i + 4 - SCREEN_W / 2) * PIX_K;
+            x2[i] = (int16_t)(fmul(hx, hx) >> 6);
+        }
+    for (int y = 0; y < SCREEN_H; y += 2) {
+        const fix vy = (SCREEN_H / 2 - 1 - y) * PIX_K;
+        const fix by = v->f[1] + fmul(v->u[1], vy);
+        if (by < -FIX_FRAC(4, 100))
+            break;
+        /* how low in the sky: all of the wide light at the horizon, none a third up */
+        const int wide = dc->wide * clampi(256 - (int)(by * 3 >> 8), 0, 256) >> 8, close = dc->close;
+        const uint32_t sky[2] = {row_sky[y] * 0x10001u, row_sky[y + 1] * 0x10001u};
+        int s[3];                        /* (the sky's true colour: 565's would jump as the light changes) */
+        sky_rgb(by, dc, s);
+        /* two of the four by two dots at a time are as near the sun */
+        fix c = along + fmul(up, vy) + fmul(right, (4 - SCREEN_W / 2) * PIX_K);
+        const fix step = fmul(right, 8 * PIX_K);
+        const int y2 = fmul(vy, vy) >> 6;            /* (in 1024ths, as what follows: a plain multiplication does) */
+        uint32_t *out = (uint32_t *)(void *)(fb + y * SCREEN_W);
+        uint32_t is[2] = {0, 0}, to[2] = {0, 0};     /* the colours last mixed, by turns, and for how much of the sun's */
+        uint32_t k = 0;
+        for (int x = 0; x < SCREEN_W / 4; x++, out += 2) {
+            if (!(x & 1)) {
+                const int at = c >> 6;
+                c += step;
+                if (at <= (wide ? 0 : 717)) {
+                    /* (the way to look is never shorter than 1, so the cosine is c at the most: 45 degrees off the
+                     * sun and more. Eight on is less than ten degrees nearer.) */
+                    if (!wide)
+                        x += 6, c += 3 * step, out += 12;
+                    x++, out += 2;
+                    continue;
+                }
+                /* one over the length of this way to look: 1 / sqrt(1 + x^2 + y^2) to half a percent */
+                const int l2 = x2[x >> 1] + y2;                              /* 0 .. 0.77 */
+                int q = at * (1024 - (l2 * 502 >> 10) + (l2 * l2 * 225 >> 20)) >> 12;     /* the cosine, in 256ths */
+                q = q > 256 ? 256 : q;
+                k = 0;
+                if (wide || q >= 240) {
+                    const int q2 = q * q >> 8, q4 = q2 * q2 >> 8, q8 = q4 * q4 >> 8, q16 = q8 * q8 >> 8;
+                    k = (uint32_t)(wide * q2 + close * (q16 * q16 >> 8)) >> 9;       /* in 128ths */
+                }
+                if (!k) {
+                    x++, out += 2;
+                    continue;
+                }
+            }
+            if (out[0] != sky[0] && out[1] != sky[0] && out[SCREEN_W / 2] != sky[1] && out[SCREEN_W / 2 + 1] != sky[1])
+                continue;
+            const int odd = (x ^ y >> 1) & 1;        /* (between two of the screen's colours: both, by turns) */
+            if (k != is[odd]) {
+                const int more = odd ? 4 : 0;
+                int m[3];
+                for (int i = 0; i < 3; i++)
+                    m[i] = s[i] + (dc->sun[i] - s[i]) * (int)k / 128 + (i == 1 ? more / 2 : more);
+                is[odd] = k, to[odd] = RGB(clampi(m[0], 0, 255), clampi(m[1], 0, 255), clampi(m[2], 0, 255)) * 0x10001u;
+            }
+            for (int e = 0; e < 2; e++) {
+                uint32_t *const p = out + e * (SCREEN_W / 2);
+                for (int i = 0; i < 2; i++) {
+                    if (p[i] == sky[e])
+                        p[i] = to[odd];
+                    else if ((p[i] & 0xFFFF) == (sky[e] & 0xFFFF))
+                        p[i] = (p[i] & 0xFFFF0000u) | (to[odd] & 0xFFFF);
+                    else if (p[i] >> 16 == sky[e] >> 16)
+                        p[i] = (p[i] & 0xFFFF) | (to[odd] & 0xFFFF0000u);
+                }
+            }
+        }
+    }
+}
 
 /* (a disc of radius r round (px, py) reaches the screen) */
 static int disc_on_screen(int px, int py, int r)
@@ -3265,8 +3456,10 @@ static void draw_sky_things(uint16_t *fb, const View *v, const DayColours *dc)
     sky_turn(east, day_sun_at, d);
     if (d[1] > -FIX_FRAC(1, 10) && to_screen(v, d, &px, &py)) {
         render_sky_shown |= disc_on_screen(px, py, 26);
-        sky_square(fb, px, py, 10, 26, dc->sun, 90, 0);
+        sky_square(fb, px, py, 10, 10, dc->sun, 90, 0);
     }
+    if (render_glow && (dc->wide | dc->close) && d[1] > -FIX_FRAC(3, 10))
+        sky_glow(fb, v, dc, d);
     for (int k = 0; k < 3; k++)
         d[k] = -d[k];                                 /* the moon, opposite the sun */
     if (d[1] > -FIX_FRAC(1, 10) && to_screen(v, d, &px, &py)) {
@@ -3345,18 +3538,29 @@ static inline void cloud_edges(uint32_t at, int32_t d, uint32_t *next, uint32_t 
     *next = (uint32_t)((uint64_t)left * *step >> 16);
 }
 
+/* They are CLOUD_THICK blocks thick: their undersides first, a little greyer, then the same sheet that
+ * much higher up, which shows past those edges that are turned to you: their sides, in the light. */
+#define CLOUD_THICK 5
+static void cloud_sheet(uint16_t *fb, const Camera *cam, const View *v, const DayColours *dc, int side);
 static void draw_clouds(uint16_t *fb, const Camera *cam, const View *v, const DayColours *dc)
 {
-    const fix up = FIX(CLOUD_Y) - cam->y;
+    cloud_sheet(fb, cam, v, dc, 0);
+    cloud_sheet(fb, cam, v, dc, 1);
+}
+
+static __attribute__((noinline)) void cloud_sheet(uint16_t *fb, const Camera *cam, const View *v, const DayColours *dc, int side)
+{
+    const fix up = FIX(CLOUD_Y + (side ? CLOUD_THICK : 0)) - cam->y;
     if (up < FIX(8))
         return;
     /* squares and 16.16 parts of one: where the eye is, and how far up the sheet is */
     const uint32_t eu = (uint32_t)(cam->x / CLOUD_CELL), ev = (uint32_t)(cam->z / CLOUD_CELL);
     const fix rise = up / CLOUD_CELL;
-    const int day = LIGHT_OF(day_level) * 256 / (RENDER_LIGHTS - 1), thick = 70 + day * 110 / 256;
+    const int day = LIGHT_OF(day_level) * 256 / (RENDER_LIGHTS - 1), thick = 90 + day * 120 / 256;
+    static const int UNDER[3] = {222, 230, 244};
     int col[3];
     for (int q = 0; q < 3; q++)
-        col[q] = dc->light[q] * 250 >> 8;
+        col[q] = dc->light[q] * (side ? 255 : UNDER[q]) >> 8;
     const fix across = -(SCREEN_W / 2) * PIX_K + PIX_K / 2;
     for (int y = 0; y < SCREEN_H; y++) {
         const fix vy = (SCREEN_H / 2 - y) * PIX_K - PIX_K / 2;
@@ -3368,11 +3572,15 @@ static void draw_clouds(uint16_t *fb, const Camera *cam, const View *v, const Da
         /* how far off the middle of the row is, for its fading (the sides fade with it) */
         const fix ax = bx < 0 ? -bx : bx, az = bz < 0 ? -bz : bz;
         const fix off = fmul(t, ax > az ? ax + az * 3 / 8 : az + ax * 3 / 8);
-        if (off >= FIX(CLOUD_FAR))
-            continue;
+        if (off >= FIX(CLOUD_FAR) || (side && off >= FIX(CLOUD_FAR * 5 / 8)))
+            continue;                    /* (a side that far off is less than a dot high) */
         int amount = thick;
         if (off > FIX(CLOUD_FAR / 3))
             amount = (int)((uint32_t)((uint64_t)(uint32_t)amount * (uint32_t)(FIX(CLOUD_FAR) - off) >> 16) / (uint32_t)(CLOUD_FAR - CLOUD_FAR / 3));
+        /* the last trace of one would be a dark line on the glow of a low sun: there they fade sooner */
+        amount -= (dc->wide * clampi(256 - (int)(by * 3 >> 8), 0, 256) >> 10) * (thick - amount) / thick;
+        if (amount <= 0)
+            continue;
         int s[3];                        /* (from the sky's true colour: it changes with the
                                           * light in even steps, 565's would jump) */
         sky_rgb(by, dc, s);
@@ -3587,6 +3795,7 @@ typedef struct {
     int16_t light[3], shade, f;
     int16_t shape;               /* no side: shapes[shape] in its turn (else -1) */
     uint8_t hid;                 /* nothing of it shows (boxes_cover) */
+    uint8_t shadow;              /* no side: a round shadow on the ground (group_shadow), this dark */
     uint16_t pal[8];
     fix dist;
 } Quad;
@@ -3698,7 +3907,7 @@ static Quad *quad_new(const BoxScene *s)
             quad_over = 1, quad_n = 0;
     }
     Quad *const q = &quads[quad_n++];
-    q->pf = 0, q->skin = 0, q->shape = -1, q->hid = 0;
+    q->pf = 0, q->skin = 0, q->shape = -1, q->hid = 0, q->shadow = 0;
     return q;
 }
 static Quad *quad_note(const BoxScene *s, const int *qx, const int *qy)
@@ -3969,6 +4178,41 @@ int render_spot(const Camera *cam, fix x, fix y, fix z, int *px, int *py)
 /* An animal: box_list[at], its body, and the others of its group, each after what is behind it.
  * Of two boxes side by side the one on the eye's side of the plane between them is the nearer;
  * by their distances alone a head's side could come over its face. */
+/* The shadow of an animal whose body is b and whose feet are at `feet`: on the ground straight under it, if
+ * that is near. */
+static int lies_on(Block b) { return block_firm(b) && !block_shaped(b); }
+static void group_shadow(const World *w, const BoxScene *s, const RBox *b, fix feet)
+{
+    const int x = FLOOR(b->x), z = FLOOR(b->z);
+    int y = FLOOR(feet + FIX_FRAC(3, 10)) - 1, fall = 0;
+    for (; y > 0 && fall < 3 && (unsigned)y < WORLD_H && !lies_on(w->blocks[WIDX(x, y, z)]) && !block_liquid(w->blocks[WIDX(x, y, z)]); fall++)
+        y--;
+    if ((unsigned)y >= WORLD_H - 1 || fall == 3 || !lies_on(w->blocks[WIDX(x, y, z)]))
+        return;
+    const fix wide = b->hx > b->hz ? b->hx : b->hz, thin = b->hx > b->hz ? b->hz : b->hx;
+    const fix r = clampi((wide + thin) * 5 / 8 + FIX_FRAC(15, 100), FIX_ONE / 8, FIX(2)), top = FIX(y + 1);
+    /* (it must lie on ground all round, or it would hang over an edge) */
+    for (int k = 0; k < 4; k++) {
+        const int nx = FLOOR(b->x + (k & 1 ? r : -r) * 3 / 4), nz = FLOOR(b->z + (k & 2 ? r : -r) * 3 / 4);
+        if ((nx != x || nz != z) && (!lies_on(w->blocks[WIDX(nx, y, nz)]) || lies_on(w->blocks[WIDX(nx, y + 1, nz)])))
+            return;
+    }
+    /* away from you and to the right, along the ground */
+    const fix ax = -s->v.r[2], az = s->v.r[0];
+    int px[4], py[4];
+    if (!corner_px(s, b->x + fmul(ax, r), top, b->z + fmul(az, r), &px[0], &py[0]) ||
+        !corner_px(s, b->x + fmul(s->v.r[0], r), top, b->z + fmul(s->v.r[2], r), &px[1], &py[1]) ||
+        !corner_px(s, b->x - fmul(ax, r), top, b->z - fmul(az, r), &px[2], &py[2]) ||
+        !corner_px(s, b->x - fmul(s->v.r[0], r), top, b->z - fmul(s->v.r[2], r), &px[3], &py[3]))
+        return;
+    if (py[2] <= py[0] || px[1] - px[3] < 3)
+        return;                          /* seen from under the ground, or too small to matter */
+    Quad *const q = quad_new(s);
+    for (int k = 0; k < 4; k++)
+        q->x[k] = (int16_t)clampi(px[k], -2000, 2000), q->y[k] = (int16_t)clampi(py[k], -2000, 2000);
+    q->shadow = fall > 1 ? 2 : 3;
+}
+
 static void draw_group(const World *w, const BoxScene *s, int at, int all, const fix *far)
 {
     enum { MOST = 24 };
@@ -4030,6 +4274,12 @@ static void draw_group(const World *w, const BoxScene *s, int at, int all, const
         }
     /* one look per animal, along the line to its body */
     const int blocked = box_hidden(w, s, body);
+    if (!blocked) {
+        fix feet = mid[0][1] - half[0][1];
+        for (int i = 1; i < n; i++)
+            feet = mid[i][1] - half[i][1] < feet ? mid[i][1] - half[i][1] : feet;
+        group_shadow(w, s, body, feet + s->ey);
+    }
     while (left) {
         int next = -1, free = 0;        /* how many still to come are behind it: none, unless they go in a ring */
         for (int i = 0; i < n; i++) {
@@ -5242,6 +5492,24 @@ static void boxes_note(const World *w, const BoxScene *s)
 
 static const int *shape_clip;     /* where the shaped blocks may paint (quads_paint) */
 
+/* A shadow: the ground darker in an ellipse, from its far edge (corner 0) to its near one (2), as
+ * wide as from corner 3 to corner 1; a paler rim round it. */
+static __attribute__((noinline)) void fill_shadow(uint16_t *fb, const Quad *q)
+{
+    const int y0 = q->y[0], y1 = q->y[2], high = y1 - y0 + 1, half = (q->x[1] - q->x[3] + 1) / 2;
+    const int mid = (q->x[1] + q->x[3]) / 2;
+    if (high <= 0 || half <= 0)
+        return;
+    for (int y = clampi(y0, 0, SCREEN_H); y <= y1 && y < SCREEN_H; y++) {
+        const int t = (2 * (y - y0) + 1) * 256 / high - 256;                  /* -256 .. 256 down it */
+        const int out = (int)isqrt64((uint64_t)(65536 - t * t)) * half >> 8;
+        const int in2 = 65536 * 9 / 16 - t * t, in = in2 > 0 ? (int)isqrt64((uint64_t)in2) * half >> 8 : 0;
+        uint16_t *const row = fb + y * SCREEN_W;
+        for (int x = clampi(mid - out, 0, SCREEN_W); x < mid + out && x < SCREEN_W; x++)
+            row[x] = ao_dark(row[x], x >= mid - in && x < mid + in ? q->shadow : q->shadow - 1);
+    }
+}
+
 /* What is noted down, onto the picture, in its order. s: the scene (for its fog). */
 static void quads_paint(uint16_t *fb, const World *w, const BoxScene *s)
 {
@@ -5264,7 +5532,9 @@ static void quads_paint(uint16_t *fb, const World *w, const BoxScene *s)
             continue;
         }
         const int x[4] = {q->x[0], q->x[1], q->x[2], q->x[3]}, y[4] = {q->y[0], q->y[1], q->y[2], q->y[3]};
-        if (q->pf) {
+        if (q->shadow) {
+            fill_shadow(fb, q);
+        } else if (q->pf) {
             uint16_t pal[PIC_COLOURS];
             for (int c = 0; c < 3; c++)
                 own.light[c] = q->light[c];
@@ -5401,7 +5671,7 @@ static void boxes_cover(const BoxScene *s)
     int32_t all = 0;
     for (int i = 0; i < quad_n; i++) {                  /* twice what they are big (as far as they are on the screen) */
         const Quad *const q = &quads[i];
-        if (q->shape >= 0 || (q->pf && q->pf->holes))
+        if (q->shape >= 0 || q->shadow || (q->pf && q->pf->holes))
             continue;
         int x[4], y[4];
         for (int c = 0; c < 4; c++)
@@ -5415,7 +5685,7 @@ static void boxes_cover(const BoxScene *s)
         if (quads[i].shape >= 0)
             quads[i].hid = shapes[quads[i].shape].id && shape_covered(s, &shapes[quads[i].shape]);
         else
-            quads[i].hid = !side_cover(&quads[i], quads[i].pf && quads[i].pf->holes);
+            quads[i].hid = !side_cover(&quads[i], quads[i].shadow || (quads[i].pf && quads[i].pf->holes));
     for (int g = 0; g < SCREEN_H / 8; g++)
         for (int i = 0; i < SCREEN_W / 32; i++) {
             uint32_t m = 0xFFFFFFFFu;
@@ -5468,7 +5738,7 @@ __attribute__((noinline)) static void far_colours(const DayColours *d, uint16_t 
                 int c[3];
                 for (int k = 0; k < 3; k++) {
                     const int side = src[t][LOD_FLAT][0][k], top = src[BLOCK_TEX[b][0]][LOD_FLAT][0][k];
-                    c[k] = (side + (top - side) * mix / 256) * shade[f] / 256;
+                    c[k] = clampi((side + (top - side) * mix / 256) * shade[f] / 256 * FACE_TINT[f ? f + 1 : 0][k] / 256, 0, 255);
                     if (!tex_glows(t))
                         c[k] = c[k] * (t == TEX_GLASS ? d->window : d->light)[k] / 256;
                     c[k] += (d->fog[k] - c[k]) * fog / 256;
@@ -5512,6 +5782,7 @@ static uint8_t far_under(uint32_t b)
  * up to 10 ms a frame on the calculator). */
 #define far_cols (hot->far_cols)
 static int16_t far_tops[8], far_lows[8];
+static int far_deep;                     /* from this row down nothing of the sky is drawn: no clouds, no glow */
 
 /* paint column rows upwards from y while a surface at rise h, seen at s, covers them */
 #define FAR_PAINT(y, h, s, c)                                                      \
@@ -5539,17 +5810,30 @@ static __attribute__((noinline)) void far_strip(uint16_t *fb, int x0, int rh, in
         if (!m)
             continue;
         uint16_t *p = fb + row * SCREEN_W + x0 * scale;
+        if (row >= far_deep && scale == 2) {
+            for (int i = 0; m; i++, m >>= 1) {
+                if (!(m & 1) || row < far_tops[i] || row > far_lows[i])
+                    continue;
+                const uint32_t c = far_cols[i][row];
+                if (c)
+                    ((uint32_t *)(void *)p)[i] = c | c << 16;
+            }
+            continue;
+        }
+        const uint16_t sky = row_sky[row];
         for (int i = 0; m; i++, m >>= 1) {
             /* (a column holds colours only from its top to its low: r0 to r1 is all eight's) */
             if (!(m & 1) || row < far_tops[i] || row > far_lows[i])
                 continue;
-            const uint16_t c = far_cols[i][row];
+            uint32_t c = far_cols[i][row];
             if (!c)
                 continue;
+            if (c == sky)                /* (or the clouds and the sun's glow would go over it: LAND) */
+                c ^= 0x20;
             if (scale == 1)
-                p[i] = c;
+                p[i] = (uint16_t)c;
             else                         /* two pixels as a word: fb is word-aligned */
-                ((uint32_t *)(void *)p)[i] = c | (uint32_t)c << 16;
+                ((uint32_t *)(void *)p)[i] = c | c << 16;
         }
     }
 }
@@ -5744,7 +6028,10 @@ far_walk(const int ask, const FarWalk *q0, uint16_t *fcol, fix dx, fix dz, fix i
                         yc--;
                 }
                 const int y1 = yc;
-                const uint16_t c = leaf[face], ct = tops[FAR_LEAF(cell)][0];
+                /* (every other height of tree a little darker, or a wood is all one colour) */
+                const uint32_t clump = FAR_TOP(cell) & 1 ? 0x18E3u : 0;
+                const uint32_t c0 = leaf[face], ct0 = tops[FAR_LEAF(cell)][0];
+                const uint16_t c = (uint16_t)(c0 - (c0 >> 3 & clump)), ct = (uint16_t)(ct0 - (ct0 >> 3 & clump));
                 FAR_PAINT(yc, up, s, c)
                 FAR_PAINT(yc, up, s_next, ct)
                 if (yc < y1 && yc < high)
@@ -5943,6 +6230,9 @@ static inline __attribute__((always_inline)) void far_draw_of(const int ask, uin
         const fix q = flat > FIX_FRAC(1, 16) ? (fix)inverse(flat) : FIX(16);
         slope[row] = flat > FIX_FRAC(1, 16) ? fmul(vy - vy0, q) : FIX(100);
     }
+    far_deep = 0;
+    while (far_deep < fh && fy + fmul(uy, (fh / 2 - far_deep) * fky) >= -FIX_FRAC(6, 100))
+        far_deep++;
     const fix eye = cam->y, hmax = FIX(m->max_top) - eye;
     FarWalk q = {m, {0}, cam->x, cam->z, eye, hmax, slope, 0, row_sheen, row_refl, sun_map ? sun_map->shade : 0};
     /* how far each level is drawn: as far as it is made from here, up to its reach */
@@ -6291,7 +6581,9 @@ static __attribute__((noinline)) void draw_part(uint16_t *fb, const World *w, co
     r.ao_t = (uint32_t)(!render_ao ? 0 : scale == 1 ? AO_BLOCKS1 : AO_BLOCKS) << 16;
     r.far_t = (uint32_t)LOD_FAR << 16;
     r.like = LIGHT_OF(day_level) * 2 > RENDER_LIGHTS ? 0xE71C : 0xF79E;
-    r.sheen = 0;
+    r.sheen = 0, r.mirror = render_mirror && render_sheen && render_fill && inside && !cave && !r.skip_water;
+    if (r.mirror && !part)
+        memset(wet, 0, (size_t)(rw / 8 * rh));
     ao_key = 0xFFFFFFFFu;                   /* (blocks may have changed) */
     mix_start();
     memset(ao_memo, 0xFF, sizeof ao_memo);
@@ -6419,6 +6711,7 @@ static __attribute__((noinline)) void draw_part(uint16_t *fb, const World *w, co
 #ifndef NO_FAR
         far_mark = far_mask + row;
 #endif
+        wet_row = wet + row * (rw / 32);
 #ifdef FILL_RAYS
         if (render_fill) {
             r.dy = by, r.tdy = tdy;
@@ -6456,6 +6749,8 @@ static __attribute__((noinline)) void draw_part(uint16_t *fb, const World *w, co
             draw_clouds(fb, cam, &v, &dc);
         draw_sky_things(fb, &v, &dc);
     }
+    if (r.mirror)
+        mirror_draw(fb, rw, rh, scale);
     if (!boxes_noted)
         render_boxes_drawn = 0;
     /* the boxes: now, or left for render_boxes_over (not under water: the tint below goes

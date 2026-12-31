@@ -7,6 +7,9 @@ A first-person 3D block-building game for the TI-Nspire CX II calculator, writte
 
 | | |
 |---|---|
+| ![The sun coming up over the sea](docs/sunrise.png) | ![Trees and toadstools mirrored in a pond](docs/mirror.png) |
+| ![A lake and its shore](docs/lake.png) | ![Hills over the water at dusk](docs/dusk.png) |
+| ![Clouds from below](docs/clouds.png) | ![Creatures and their shadows at sunset](docs/shadows.png) |
 | ![A brewing stand at work](docs/brewing.png) | ![Brewing stands and a bed of ember wart](docs/brewing_stands.png) |
 | ![Holding up a shield](docs/shield.png) | ![A loaded crossbow, and the potions at work](docs/crossbow.png) |
 | ![The dragon over the World's End](docs/dragon.png) | ![The dragon on its fountain, breathing](docs/dragon_breath.png) |
@@ -35,7 +38,7 @@ A first-person 3D block-building game for the TI-Nspire CX II calculator, writte
 ![The items](docs/items.png)
 
 (Drawn by the PC build, which runs the same game code, with the creatures put in place for the
-picture; shown at twice the calculator's 320 x 240.)
+picture; shown at twice the calculator's 320 x 240. Some of the pictures further down were made with earlier versions.)
 
 ## What's in it
 
@@ -43,8 +46,9 @@ picture; shown at twice the calculator's 320 x 240.)
   land and villages.
 - Buildings to find: desert pyramids, rainforest temples, snow huts, raiders' outposts, wrecks and
   broken gates. Tall grass, ferns, flowers, canes and big trees grow thick (in worlds made with 2.3 or later).
-- Land drawn out to 960 blocks, the shadows of trees, houses and hills moving with the sun, water you
-  can see the bottom of near the shore, and torches and lanterns that light what is round them.
+- Land drawn out to 960 blocks, the shadows of trees, houses and hills moving with the sun, and torches and lanterns that light what is round them.
+- Water you can see the bottom of near the shore, and that mirrors the land and the sky further out; a sky that
+  glows where the sun rises and sets, clouds with a thickness, and a shadow under every creature on the ground.
 - Survival (gather, craft, eat, mind the drops) or creative (any block, any time, and flying).
 - Hunger, food and cooking; a furnace that smelts ore; beds, torches and four sets of armour.
 - Farming: till, sow and reap wheat, plant saplings, breed animals and shear sheep.

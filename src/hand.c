@@ -133,7 +133,11 @@ static void lay(uint16_t *fb, const uint16_t *t, V2 o, V2 u, V2 v, int keyed)
 
 typedef struct { fix x, y, z; } V3;      /* x right, y down, z away */
 
-static V3 along(V3 o, V3 u, int n, int of)
+/* One over d (at least 1/8), 16.16: a single 32-bit division, where fdiv takes a 64-bit one, five times as slow.
+ * An arm has 300 of them: half of all its time. */
+static fix one_over(fix d) { return (fix)(0xFFFFFFFFu / (uint32_t)d); }
+
+static inline __attribute__((always_inline)) V3 along(V3 o, V3 u, int n, int of)
 {
     const V3 r = {o.x + u.x * n / of, o.y + u.y * n / of, o.z + u.z * n / of};
     return r;
@@ -164,7 +168,7 @@ static void patch(uint16_t *fb, const V2 c[4], uint16_t col)
         if (e0 >= e1)
             continue;
         /* (one lower than a pixel is on one row at most: halfway along it will do) */
-        const fix slope = b.y - a.y >= FIX_ONE ? fdiv(b.x - a.x, b.y - a.y) : 0;
+        const fix slope = b.y - a.y >= FIX_ONE ? fmul(b.x - a.x, one_over(b.y - a.y)) : 0;
         const fix start = b.y - a.y >= FIX_ONE ? a.x : a.x / 2 + b.x / 2;
         for (int y = e0; y < e1; y++) {
             const fix x = start + fmul(slope, FIX(y) + FIX_ONE / 2 - a.y);
@@ -203,7 +207,7 @@ static void side(uint16_t *fb, const Hand *h, V3 o, V3 u, V3 v, int rows, int wh
         int seen = 0;
         for (int x = 0; x <= 4; x++) {
             const V3 c = along(edge, u, x, 4);
-            const fix by = fdiv(FIX(EYE_F), c.z < FIX_ONE / 8 ? FIX_ONE / 8 : c.z);
+            const fix by = EYE_F * one_over(c.z < FIX_ONE / 8 ? FIX_ONE / 8 : c.z);
             now[x].x = FIX(SCREEN_W / 2) + fmul(c.x, by) + dx * (FIX_ONE / 16);
             now[x].y = FIX(SCREEN_H / 2) + fmul(c.y, by) + dy * (FIX_ONE / 16);
             seen |= y && (now[x].y < FIX(SCREEN_H) || last[x].y < FIX(SCREEN_H));
