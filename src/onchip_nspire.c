@@ -6,6 +6,31 @@
 static char info[120] = "on-chip memory: not asked for";
 const char *onchip_info(void) { return info; }
 
+#if defined __arm__ && defined _TINSPIRE
+#define IN_TURN (1u << 14)              /* (the RR bit of the ARM926's control register) */
+static uint32_t os_turn = IN_TURN + 1;  /* the OS's; IN_TURN + 1: not looked at yet */
+
+static void turn_bit(uint32_t to)
+{
+    uint32_t v;
+    __asm__ volatile("mrc p15, 0, %0, c1, c0, 0" : "=r"(v));
+    if (os_turn == IN_TURN + 1)
+        os_turn = v & IN_TURN;
+    v = (v & ~IN_TURN) | to;
+    __asm__ volatile("mcr p15, 0, %0, c1, c0, 0\n"
+                     "nop\n nop\n nop" :: "r"(v) : "memory");
+}
+void cache_in_turn(void) { turn_bit(IN_TURN); }
+void cache_as_it_was(void)
+{
+    if (os_turn != IN_TURN + 1)
+        turn_bit(os_turn);
+}
+#else
+void cache_in_turn(void) {}
+void cache_as_it_was(void) {}
+#endif
+
 #if defined __arm__ && defined _TINSPIRE && !defined NO_ONCHIP
 #define BASE 0xA4008000u
 static uint32_t kept[ONCHIP_BYTES / 4] __attribute__((aligned(32)));

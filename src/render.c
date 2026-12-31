@@ -188,7 +188,7 @@ static HOT_WORD uint32_t hot_words[8] __attribute__((used, aligned(CACHE_WAY)));
 #define TEX_PLACES 128
 #endif
 typedef uint16_t Lit[NBANDS][NFACES][TEX_PLACES][TEX_SIZE * TEX_SIZE];
-static uint8_t place_of[TEX_COUNT], block_place[B_COUNT][3];
+static uint8_t place_of[TEX_COUNT];
 static uint8_t tex_live[TEX_COUNT];          /* the textures in the window that have a place of their own, */
 static int live_n;
 static uint8_t own_place[TEX_COUNT];         /* theirs, and of those not in it now but still there; NO_PLACE */
@@ -227,7 +227,6 @@ static uint8_t lamp_gain[16], lamp_far[VIEW_BLOCKS + 1], lamp_band[VIEW_BLOCKS +
 static HOT_WORD int lamps_on;                       /* seen in this picture */
 static HOT_WORD const struct Lamps *lamp_map;
 void render_set_lamps(const struct Lamps *l) { lamp_map = l && l->cell ? l : 0; }
-static uint8_t self_lit[256];              /* the blocks that glow */
 #define MIX_FRONT 128
 typedef struct {
     uint32_t recip[256];
@@ -238,16 +237,20 @@ typedef struct {
     uint8_t row_sheen[SCREEN_H];
     uint16_t row_refl[SCREEN_H];
     uint16_t row_sky[SCREEN_H];         /* the sky colour of each screen row this frame */
-    uint16_t far_lit[FAR_BANDS][B_FAR][4];
     uint16_t far_cols[8][SCREEN_H];
     int16_t far_pl[SCREEN_W];
     fix slope[SCREEN_H + 1], ilens[SCREEN_W];
     uint8_t far_mask[SCREEN_W / 8 * SCREEN_H];
     uint32_t lamp_memo[LAMP_MEMO];      /* lamp_done: what lamplight the picture's last cells had */
+    uint32_t parts_day[3][256];         /* build_some: a texel by daylight */
+    uint8_t block_place[B_COUNT][3];    /* BLOCK_TEX's places (place_of) */
+    uint8_t self_lit[256];              /* the blocks that glow */
 } Hot;
 static Hot hot_own;
 static HOT_WORD Hot *hot = &hot_own;
 #define recip (hot->recip)
+#define block_place (hot->block_place)
+#define self_lit (hot->self_lit)
 #ifdef OLD_RECIP
 static uint16_t recip_old[2048];
 #endif
@@ -635,7 +638,8 @@ static void build_some(int set, int band, int level, int f0, int f1, const uint8
 {
     const int cave = set == 1;
     static const int shift[3] = {11, 5, 0}, drop[3] = {3, 2, 3};
-    static uint32_t parts2[3][3][256];            /* lit by the day, glowing, and windows; two faces', one over the other */
+    static uint32_t parts_other[2][3][256];
+    uint32_t (*const parts2[3])[256] = {hot->parts_day, parts_other[0], parts_other[1]};      /* lit by the day, glowing, and windows; two faces', one over the other */
     DayColours d;
     day_colours(cave ? RENDER_LIGHTS - 1 : level, &d);
     if (set == 3)
@@ -1278,10 +1282,16 @@ uint32_t fly_hitc[SCREEN_W * SCREEN_H + 1], fly_hitt[SCREEN_W * SCREEN_H + 1];  
  * next to no fog, even underground (measured: no difference). */
 static __attribute__((noinline)) uint16_t lighten(uint16_t c)
 {
-    int r = c >> 11, g = (c >> 5) & 63, b = c & 31;
-    r += ((31 - r) * 80 + 128) >> 8, g += ((63 - g) * 80 + 128) >> 8;
-    b += ((31 - b) * 80 + 128) >> 8;
-    return (uint16_t)(r << 11 | g << 5 | b);
+    /* (5/16 of the way: all three at once, far enough apart in a word) */
+    const uint32_t m = 0x07E0F81Fu, p = (c | (uint32_t)c << 16) & m, q = p + ((((m - p) * 5 + 0x01004008u) >> 4) & m);
+    return (uint16_t)(q | q >> 16);
+}
+
+/* two dots in a word */
+static inline uint32_t lighten2(uint32_t c)
+{
+    const uint32_t m = 0x07E0F81Fu, n = 0x07C0F83Fu, p = c & m, q = c >> 5 & n;
+    return (p + ((((m - p) * 5 + 0x01004008u) >> 4) & m)) | (q + ((((n - q) * 5 + 0x02004008u) >> 4) & n)) << 5;
 }
 
 /* Corner shading (ambient occlusion): a face is darkened towards its edges where the
@@ -1356,12 +1366,12 @@ ao_at(const uint8_t *blocks, const uint8_t *cols, uint32_t i)
 /* The functions that draw the moving picture lie side by side in memory: together they just
  * about fill the calculator's 16 KB instruction cache, and spread out they pushed each other
  * out of it. */
-#ifdef NO_LAYOUT
+#if defined NO_LAYOUT || defined CHIP_CODE       /* (CHIP_CODE: tools/chip_code.py puts them together, for the on-chip memory) */
 #define DRAW_CODE __attribute__((noinline))
 #else
 #define DRAW_CODE __attribute__((noinline, section(".text.draw")))
 #endif
-#ifdef RAYS_IN
+#if defined RAYS_IN || defined CHIP_CODE
 #define RAY_CODE DRAW_CODE
 #else
 #define RAY_CODE __attribute__((noinline, section(".text.rays")))
@@ -1501,13 +1511,15 @@ static struct {
     struct {                               /* (side by side: one line of the cache for a look) */
         uint32_t key;                      /* 0: free */
         uint32_t from;                     /* how often its table had been built, and sun_keep */
-        uint32_t no, spare;
+        uint32_t no, quick;                /* its pixels; its quick copy and 1, and the picture it was last asked for in */
     } at[MIX_HASH];
     uint16_t pix[MIX_KEPT][TEX_SIZE * TEX_SIZE];
 } mix_room __attribute__((aligned(CACHE_WAY)));
+#define MIX_PLAIN MIX_FAR                  /* (alone: a texture as it is, looked up here for its quick copy) */
 #define mix_at (mix_room.at)
 #define mix_pix (mix_room.pix)
 static HOT_WORD int mix_n = MIX_KEPT;
+static int mix_plain;                      /* entries without pixels of their own */
 static HOT_WORD uint32_t mix_last;                  /* the last one asked for (without its table) */
 static HOT_WORD const uint16_t *mix_was;
 
@@ -1567,6 +1579,96 @@ static __attribute__((noinline)) void mix_make(uint32_t key, uint32_t *out)
     }
 }
 
+/* Quick copies: the textures the pictures ask for again and again, in memory that answers as fast as the chip's
+ * (the calculator: the screen's own, which nothing shows while the game turns its pictures itself; screen_nspire.h).
+ * Thirty of them are most of all a picture reads from the light tables. That memory gives a line's pixels back in
+ * another order than they were written in, but always two alike side by side, so each is written twice. */
+#define QUICK_STEP (2 * SCREEN_W * 2)       /* two rows of the screen's */
+static HOT_WORD uint8_t *quick_mem;         /* this picture's: quick_room, or 0 */
+static uint8_t *quick_room;
+int render_quick_off;                       /* (for tests) */
+static struct { uint32_t from, used; int at; } quick[RENDER_QUICK];
+static uint32_t quick_now, quick_hand;
+static int quick_left, quick_made;
+
+static void quick_write(uint8_t *to, const uint32_t *px)
+{
+#ifdef _TINSPIRE
+    uint32_t *a = (uint32_t *)(void *)to, *b = (uint32_t *)(void *)(to + SCREEN_W * 2);
+    for (int i = 0; i < TEX_SIZE * TEX_SIZE / 2; i++) {
+        const uint32_t p = px[i], lo = p & 0xFFFFu, hi = p >> 16;
+        *b++ = lo | lo << 16, *a++ = hi | hi << 16;
+    }
+    /* all of it written, and the lines of what was there before out of the cache */
+    __asm__ volatile("mcr p15, 0, %0, c7, c10, 4" :: "r"(0) : "memory");
+    for (int i = 0; i < TEX_SIZE * TEX_SIZE * 2; i += 32)
+        __asm__ volatile("mcr p15, 0, %0, c7, c6, 1" :: "r"(to + i) : "memory");
+#else
+    memcpy(to, px, TEX_SIZE * TEX_SIZE * 2);
+#endif
+}
+
+static void quick_forget(void)
+{
+    for (int i = 0; i < RENDER_QUICK; i++)
+        quick[i].at = -1, quick[i].used = 0;
+}
+
+int render_quick(void *mem)
+{
+    quick_forget();
+    mix_last = 0;
+    memset(hot->mix_front, 0, sizeof hot->mix_front);
+    quick_mem = quick_room = 0;
+    if (!mem)
+        return 0;
+    static uint32_t px[TEX_SIZE * TEX_SIZE / 2];
+    for (int turn = 0; turn < 2; turn++) {          /* does it keep what is written, all of it? */
+        for (int i = 0; i < RENDER_QUICK; i++) {
+            for (int k = 0; k < TEX_SIZE * TEX_SIZE / 2; k++)
+                px[k] = (uint32_t)(i * 128 + k + turn) * 2654435761u;
+            quick_write((uint8_t *)mem + i * QUICK_STEP, px);
+        }
+        for (int i = 0; i < RENDER_QUICK; i++)
+            for (int k = 0; k < TEX_SIZE * TEX_SIZE / 2; k++)
+                if (((const volatile uint32_t *)(void *)((uint8_t *)mem + i * QUICK_STEP))[k] != (uint32_t)(i * 128 + k + turn) * 2654435761u)
+                    return 0;
+    }
+    quick_mem = quick_room = mem;
+    return 1;
+}
+
+int render_quick_made(void) { return quick_made; }
+
+/* The copy of entry h's texture, whose pixels are px as made `from`; px itself if it hasn't got one. The same
+ * answer all through a picture: whether to make one is settled the first time it is asked for in it. */
+static const uint16_t *quick_of(uint32_t h, uint32_t from, const uint16_t *px)
+{
+    const uint32_t was = mix_at[h].quick >> 8, first = was != quick_now;
+    int s = (int)(mix_at[h].quick & 255) - 1;
+    if (s >= 0 && quick[s].at != (int)h)
+        s = -1;                             /* (another's by now) */
+    if (s >= 0 && quick[s].from == from) {
+        mix_at[h].quick = quick_now << 8 | (uint32_t)(s + 1), quick[s].used = quick_now;
+        return (const uint16_t *)(const void *)(quick_mem + s * QUICK_STEP);
+    }
+    mix_at[h].quick = quick_now << 8 | (uint32_t)(s + 1);
+    if (!first || quick_left <= 0 || was != ((quick_now - 1) & 0xFFFFFFu))
+        return px;                          /* (only what the last picture wanted too) */
+    for (int k = 0; s < 0 && k < 16; k++) {
+        const uint32_t i = quick_hand++ % RENDER_QUICK;
+        if (quick[i].at < 0 || quick_now - quick[i].used > 1)
+            s = (int)i;
+    }
+    if (s < 0)
+        return px;
+    quick_left--, quick_made++;
+    quick_write(quick_mem + s * QUICK_STEP, (const uint32_t *)(const void *)px);
+    quick[s].at = (int)h, quick[s].from = from, quick[s].used = quick_now;
+    mix_at[h].quick = quick_now << 8 | (uint32_t)(s + 1);
+    return (const uint16_t *)(const void *)(quick_mem + s * QUICK_STEP);
+}
+
 static __attribute__((noinline)) const uint16_t *mix_seek(uint32_t key)
 {
     const uint32_t set = lit_now == lit_open ? 0 : lit_now == lit_sharp ? 2 : 1, full = key | set << 16;
@@ -1578,17 +1680,28 @@ static __attribute__((noinline)) const uint16_t *mix_seek(uint32_t key)
     uint32_t h = (full * 2654435761u) >> 20;
     while (mix_at[h].key && mix_at[h].key != full)
         h = (h + 1) & (MIX_HASH - 1);
+    if ((key & ~0xFFFFu) == MIX_PLAIN) {
+        const uint16_t *const px = lit_now[band][face][tex];
+        if (!mix_at[h].key) {
+            if (mix_plain == MIX_KEPT)
+                return px;
+            mix_at[h].key = full, mix_at[h].quick = 0, mix_plain++;
+        }
+        return quick_of(h, from, px);
+    }
     if (!mix_at[h].key) {
         if (mix_n == MIX_KEPT)             /* (never seen: a picture needs far fewer) */
             return lit_now[band][face][key & MIX_BED ? block_place[B_WATER][0] : tex];
-        mix_at[h].key = full, mix_at[h].no = (uint32_t)mix_n++, mix_at[h].from = ~from;
+        mix_at[h].key = full, mix_at[h].no = (uint32_t)mix_n++, mix_at[h].from = ~from, mix_at[h].quick = 0;
     }
     uint16_t *const pix = mix_pix[mix_at[h].no];
     if (mix_at[h].from != from) {
         mix_at[h].from = from;
         mix_make(key, (uint32_t *)(void *)pix);
+        if (mix_at[h].quick & 255 && quick[(mix_at[h].quick & 255) - 1].at == (int)h)
+            quick[(mix_at[h].quick & 255) - 1].from = ~from;
     }
-    return pix;
+    return quick_mem ? quick_of(h, from, pix) : pix;
 }
 
 /* A picture comes back to the same few again and again: those it has asked for are looked up here first */
@@ -1608,6 +1721,9 @@ static void mix_forget(const uint32_t places[TEX_WORDS])
     for (int i = 0; i < MIX_HASH; i++)
         if (mix_at[i].key && places[(mix_at[i].key & 0xFF) >> 5] >> (mix_at[i].key & 31) & 1)
             mix_at[i].from = ~0u;
+    for (int i = 0; i < RENDER_QUICK; i++)
+        if (quick[i].at >= 0 && places[(mix_at[quick[i].at].key & 0xFF) >> 5] >> (mix_at[quick[i].at].key & 31) & 1)
+            quick[i].at = -1;
 }
 
 static HOT_WORD uint32_t near_far;
@@ -1615,19 +1731,25 @@ static HOT_WORD uint32_t bed_for, bed_was;          /* the last block of water a
 
 static void mix_start(void)                /* a new picture: room for its own */
 {
-    mix_last = 0, bed_for = near_far = 0xFFFFFFFFu;
+    mix_last = 0, bed_for = near_far = 0xFFFFFFFFu, render_pieces = 0;
     for (int i = 0; i < MIX_FRONT; i++)
         hot->mix_front[i].key = 0;
     memset(hot->lamp_memo, 0, sizeof hot->lamp_memo);
-    if (mix_n > MIX_KEPT * 5 / 8)
-        mix_n = 0, memset(mix_at, 0, sizeof mix_at);
+    quick_mem = render_quick_off ? 0 : quick_room;
+    if (quick_mem)
+        quick_now = (quick_now + 1) & 0xFFFFFFu, quick_left = 10;
+    if (mix_n > MIX_KEPT * 5 / 8 || mix_plain > MIX_KEPT * 5 / 8)
+        mix_n = mix_plain = 0, memset(mix_at, 0, sizeof mix_at), quick_forget();
 }
 
 /* the texture tex of a face in this band, with done done to it */
 static inline const uint16_t *mix_tex(uint32_t done, int face, int tex, int band)
 {
-    if (!done)
-        return lit_now[band][face][tex];
+    if (!done) {
+        if (!quick_mem)
+            return lit_now[band][face][tex];
+        done = MIX_PLAIN;
+    }
     const uint32_t key = done | (uint32_t)band << MIX_BAND | (done & MIX_BED ? 0 : (uint32_t)(face << 8 | tex));
     return key == mix_last ? mix_was : mix_find(key);
 }
@@ -2755,8 +2877,8 @@ shade:
         }
     }
     if (__builtin_expect((int32_t)(hit >> 10) == r->target, 0))
-        p = lighten((uint16_t)p) | (uint32_t)lighten((uint16_t)(p >> 16)) << 16,
-        q = lighten((uint16_t)q) | (uint32_t)lighten((uint16_t)(q >> 16)) << 16;
+        p = lighten2(p),
+        q = lighten2(q);
     out[0] = p, out[SCREEN_W / 2] = q;
 }
 
@@ -3390,8 +3512,9 @@ typedef struct {
     uint8_t done[AT_ONCE + 1][POSTS];
     uint8_t far[AT_ONCE + 1][4][SCREEN_W / 2 + 4] __attribute__((aligned(4)));   /* FAR_OF every ray of a row of squares, and of the one above */
     RowNote notes[2], mid;
+    RowRays rays[SCREEN_H / 2 + 1];
 } HotRows;
-static RowRays row_rays[SCREEN_H / 2 + 1], row_half[SCREEN_H + 8];   /* (not on the chip: a few reads a row) */
+static RowRays row_half[SCREEN_H + 8];  /* (not on the chip: a few reads a row) */
 static HotRows hot_rows_own;
 static HOT_WORD HotRows *hot_rows = &hot_rows_own;
 
@@ -3544,6 +3667,11 @@ static DRAW_CODE void square_far(const Squares *q, const Post *a, const Post *c,
 static uint8_t land_hid[SCREEN_H / 8][SCREEN_W / 8], post_need[SCREEN_H / 8 + 1][POSTS];
 static int land_hidden;
 int render_squares_hidden;
+/* ... and the squares that a roof close by covers all of (roofs_cover): how far off that is, in quarters of a block, and its
+ * colour, about. 0: none does */
+static uint8_t roof_deep[SCREEN_H / 8][SCREEN_W / 8];
+static uint16_t roof_hue[SCREEN_H / 8][SCREEN_W / 8];
+static int roof_squares;
 
 /* land_hid from the squares that are covered: which are left out, and which posts are needed */
 static __attribute__((noinline)) void land_leave(void)
@@ -3569,6 +3697,39 @@ static __attribute__((noinline)) void land_leave(void)
     for (int g = 0; g <= H; g += 2)
         for (int i = 1; i < POSTS - 1; i += 2)
             post_need[g][i - 1] |= post_need[g][i], post_need[g][i + 1] |= post_need[g][i];
+}
+
+/* is any water in the picture? (its first n words) */
+static int wet_any(int n)
+{
+    uint32_t any = 0;
+    for (int i = 0; i < n; i++)
+        any |= wet[i];
+    return any != 0;
+}
+
+/* After the land: the squares a roof covers have a distance of their own, so that what stands there knows whether it shows
+ * as anywhere. wet: water mirrors what is over it */
+static __attribute__((noinline)) void roofs_far(uint16_t *fb, int mirror)
+{
+    int left = 0;
+    for (int g = 0; g < SCREEN_H / 8; g++)
+        for (int i = 0; i < SCREEN_W / 8; i++) {
+            if (!land_hid[g][i])
+                continue;
+            if (!roof_deep[g][i]) {
+                left++;
+                continue;
+            }
+            const uint32_t far = roof_deep[g][i] * 0x01010101u;
+            for (int y = 0; y < 4; y++)
+                *(uint32_t *)(void *)&ray_far[g * 4 + y][i * 4] = far;
+            ray_tile[g][i].least = ray_tile[g][i].most = roof_deep[g][i], land_hid[g][i] = 0;
+            for (int y = 0; y < 8 && mirror; y++)
+                for (int x = 0; x < 8; x++)
+                    fb[(g * 8 + y) * SCREEN_W + i * 8 + x] = roof_hue[g][i];
+        }
+    land_hidden = left, roof_squares = 0;
 }
 
 /* cast_posts, only those needed */
@@ -5129,10 +5290,14 @@ typedef struct {
 } Side;
 
 /* more: so many of the same follow along x (along: 0) or z (2), drawn as one. clear: draw_roof
- * draws it. look: of slabs and stairs, world_joins and << 8 the sides of it that needn't be drawn (as world_buried) */
-typedef struct { int x, y, z; fix far; Block id; uint8_t more, along, clear; uint32_t look; } ShapeAt;
+ * draws it. look: of slabs and stairs, world_joins and << 8 the sides of it that needn't be drawn (as world_buried).
+ * dist: how far off its middle is; seen (shapes_look): 1 all of it, 0 nothing, -1 perhaps. A line of the data cache each */
+typedef struct { int x, y, z; fix far; Block id; uint8_t more, along, clear; int8_t seen; uint32_t look; fix dist; } ShapeAt;
 #define SHAPES_SEEN 320
-static ShapeAt shapes[SHAPES_SEEN];
+static ShapeAt shapes_in[2][SHAPES_SEEN] __attribute__((aligned(32)));
+static ShapeAt *shapes = shapes_in[0];
+static const int *shape_clip;     /* where they may paint (quads_paint) */
+_Static_assert(sizeof(ShapeAt) == 32, "a line of the data cache");
 static int shapes_n;
 static int32_t shape_target = -1;
 int render_shapes_drawn;
@@ -6237,11 +6402,16 @@ static __attribute__((noinline)) int draw_roof(uint16_t *fb, const Sight *g, con
     int16_t from[SCREEN_H], to[SCREEN_H];
     int y0, y1;
     const int n = side_corners(g->s, o, p);
-    if (n < 3 || !polygon_rows(p, n, g->clip, from, to, &y0, &y1))
+    if (n < 3)
         return 0;
-    fix least_x = p[0].x, most_x = p[0].x;
-    for (int i = 1; i < n; i++)
+    fix least_x = p[0].x, most_x = p[0].x, least_y = p[0].y, most_y = p[0].y;
+    for (int i = 1; i < n; i++) {
         least_x = p[i].x < least_x ? p[i].x : least_x, most_x = p[i].x > most_x ? p[i].x : most_x;
+        least_y = p[i].y < least_y ? p[i].y : least_y, most_y = p[i].y > most_y ? p[i].y : most_y;
+    }
+    y0 = clampi(FLOOR(least_y + FIX_ONE / 2 - 1), g->clip[1], g->clip[3] + 1), y1 = clampi(FLOOR(most_y + FIX_ONE / 2 - 1), g->clip[1], g->clip[3] + 1);
+    if (y0 >= y1)                                       /* (as polygon_rows has them; its rows only once it is known that it shows) */
+        return 0;
     const int xl = clampi(FLOOR(least_x + FIX_ONE / 2 - 1), g->clip[0], g->clip[2]), xr = clampi(FLOOR(most_x + FIX_ONE / 2 - 1), g->clip[0], g->clip[2]);
     const View *const v = &g->s->v;
     const int la = o->a, lb = o->b, axis = o->axis;
@@ -6263,11 +6433,12 @@ static __attribute__((noinline)) int draw_roof(uint16_t *fb, const Sight *g, con
     }
     const int32_t ex = nx < 0 ? -nx : nx, ey = ny < 0 ? -ny : ny;
     if (least < 1 << 16 || ex * 16 > least >> 1 || (c >> 8) > (least >> 12) * 2)          /* (or more than 500 blocks at a corner of it) */
-        return roof_edge_on(fb, g, o, along, more, from, to, y0, y1);
+        return tiles_see(xl, y0, xr, y1 - 1, g->near, g->past) && polygon_rows(p, n, g->clip, from, to, &y0, &y1) ?
+                   roof_edge_on(fb, g, o, along, more, from, to, y0, y1) : 0;
     const uint32_t t_far = (uint32_t)((uint64_t)(uint32_t)c * inverse(least >> 12) >> 16), t_near = (uint32_t)((uint64_t)(uint32_t)c * inverse((most >> 12) + 1) >> 16);
     const int past = (int)(t_far >> 14) + 1, near = (int)(t_near >> 14);
     int see = tiles_see(xl, y0, xr, y1 - 1, near, past);
-    if (!see)
+    if (!see || !polygon_rows(p, n, g->clip, from, to, &y0, &y1))
         return 0;
     const int whole = see > 0;                               /* 1: all of it is seen */
     int wl = 4, hl = 0;                                  /* the net's cells: so many dots, in powers of two */
@@ -6365,6 +6536,7 @@ enum { LATER = 32 };
 static struct { Side o; const Sight *g; int next; uint8_t roof, along, more; } later[LATER];
 static Sight later_sight[LATER];
 static int later_n, later_sights, later_shapes;
+int render_later = LATER;        /* (1: each side at once, for tests) */
 
 static __attribute__((noinline)) void sides_paint(uint16_t *fb)
 {
@@ -6381,13 +6553,13 @@ static __attribute__((noinline)) void sides_paint(uint16_t *fb)
         if (drawn && g != of)
             of = g, render_shapes_drawn++;
     }
-    later_n = later_sights = later_shapes = 0;
+    later_n = later_sights = 0;
 }
 
 /* first: of another block than the last one */
 static void side_later(uint16_t *fb, const Sight *g, const Side *o, int first, int roof, int along, int more)
 {
-    if (later_n == LATER)
+    if (later_n >= render_later)
         sides_paint(fb), first = 1;
     if (first || !later_sights)
         later_sight[later_sights++] = *g;
@@ -6627,6 +6799,31 @@ static void sight_far(Sight *g, fix mx, fix my, fix mz)
 }
 
 #ifdef SPLIT
+/* where slabs and stairs have their sides, in no order (roof_shape has them from far to near) */
+static int roof_sides(const BoxScene *s, const ShapeAt *a, const fix cell[3], const fix more[3], Side out[6])
+{
+    ShapePart part[SHAPE_PARTS];
+    const int stairs = shape_stairs(a->id), joins = (int)(a->look & 255), hide = (int)(a->look >> 8), half = stairs && !joins ? stairs_side(a->id) : -1;
+    const int parts = shape_parts(a->id, joins, part);
+    int n = 0;
+    for (int i = 0; i < parts && n <= 3; i++) {
+        for (int k = 0; k < 3; k++)
+            part[i].hide |= (uint8_t)((part[i].lo[k] == 0 ? hide >> (i ? 8 : 0) & 1 << (2 * k) : 0) | (part[i].hi[k] == 16 ? hide >> (i ? 8 : 0) & 2 << (2 * k) : 0));
+        Side *const side = &out[n];
+        const int m = part_sides(s, &part[i], cell, 4, 0, more, side);
+        for (int k = 0; k < m && !i; k++)
+            if (half >= 0 && side[k].axis == 1 && (side[k].c < 0) == !stairs_down(a->id)) {
+                const int q = half >= SIDE_N;
+                if (half & 1)
+                    side[k].hi[q] -= FIX_ONE / 2;
+                else
+                    side[k].lo[q] += FIX_ONE / 2;
+            }
+        n += m;
+    }
+    return n;
+}
+
 /* slabs and stairs, one or a row of them (shapes_join) */
 static void roof_shape(uint16_t *fb, const BoxScene *s, const Sight *g, const ShapeAt *a, const fix cell[3], const fix more[3], fix dist, int f)
 {
@@ -6666,6 +6863,66 @@ static void roof_shape(uint16_t *fb, const BoxScene *s, const Sight *g, const Sh
 }
 #endif
 
+/* What of the shaped blocks shows, all of them at one go: little code for the many that don't. (Once the land is drawn.) */
+static __attribute__((noinline)) void shapes_look(const World *w, const BoxScene *s)
+{
+    Sight g = {.w = w, .s = s, .clip = shape_clip, .e = {FLOOR(s->ex), FLOOR(s->ey), FLOOR(s->ez)}};
+#ifdef SPLIT
+    /* half a cell's reach ahead, across and up the picture */
+    const View *const v = &s->v;
+    const fix in = (abs(v->f[0]) + abs(v->f[1]) + abs(v->f[2])) / 2, wide = (abs(v->r[0]) + abs(v->r[2])) / 2, high = (abs(v->u[0]) + abs(v->u[1]) + abs(v->u[2])) / 2;
+#endif
+    for (int i = 0; i < shapes_n; i++) {
+        ShapeAt *const a = &shapes[i];
+        if (!a->id)
+            continue;
+        const fix cell[3] = {FIX(a->x) - s->ex, FIX(a->y) - s->ey, FIX(a->z) - s->ez};
+        const fix more[3] = {a->along ? 0 : FIX(a->more), 0, a->along ? FIX(a->more) : 0};
+        const fix mx = cell[0] + (FIX_ONE + more[0]) / 2, my = cell[1] + FIX_ONE / 2, mz = cell[2] + (FIX_ONE + more[2]) / 2;
+        a->dist = (fix)isqrt64((uint64_t)((int64_t)mx * mx + (int64_t)my * my + (int64_t)mz * mz));
+        a->seen = 0;
+        if (a->dist >= FIX(s->view))
+            continue;
+        g.to[0] = a->x, g.to[1] = a->y, g.to[2] = a->z;
+        sight_far(&g, mx, my, mz);
+        a->seen = -1;
+#ifdef SPLIT
+        if (g.past && !a->more && render_plant_looks) {
+            /* first by a rectangle somewhat too large: it takes one division, not eight */
+            const fix near = fmul(mx, v->f[0]) + fmul(my, v->f[1]) + fmul(mz, v->f[2]) - in;
+            if (near > FIX_ONE) {
+                const uint32_t inv = inverse(near);
+                const fix h = fmul(mx, v->r[0]) + fmul(mz, v->r[2]), u = fmul(mx, v->u[0]) + fmul(my, v->u[1]) + fmul(mz, v->u[2]);
+                /* (to a dot or two; between where it would be at its near end and at its far one) */
+#define DOTS(V, INV) (int)(((int64_t)(V) * (INV) >> 16) * (65536ll * 65536 / PIX_K) >> 32)
+                const uint32_t far_inv = inverse(near + 2 * in);
+                const int px = SCREEN_W / 2 + DOTS(h, inv), py = SCREEN_H / 2 - DOTS(u, inv), qx = SCREEN_W / 2 + DOTS(h, far_inv), qy = SCREEN_H / 2 - DOTS(u, far_inv);
+                const int ow = DOTS(wide, inv) + 2, oh = DOTS(high, inv) + 2;
+#undef DOTS
+                const int x0 = (px < qx ? px : qx) - ow, x1 = (px > qx ? px : qx) + ow, y0 = (py < qy ? py : qy) - oh, y1 = (py > qy ? py : qy) + oh;
+                if (x1 < 0 || y1 < 0 || x0 >= SCREEN_W || y0 >= SCREEN_H) {
+                    a->seen = 0;
+                    continue;
+                }
+                const int see = tiles_see(x0 > 0 ? x0 : 0, y0 > 0 ? y0 : 0, x1 < SCREEN_W ? x1 : SCREEN_W - 1, y1 < SCREEN_H ? y1 : SCREEN_H - 1, g.near, g.past);
+                if (!see || (see > 0 && x0 >= 0 && y0 >= 0 && x1 < SCREEN_W && y1 < SCREEN_H)) {
+                    a->seen = (int8_t)see;
+                    continue;
+                }
+                if (a->clear || a->dist <= FIX(8))       /* (some of it: then its sides look for themselves) */
+                    continue;
+            }
+        }
+#endif
+        if (!a->clear && a->dist > FIX(8) && render_plant_looks)
+            a->seen = (int8_t)plant_seen(&g, cell);
+#ifdef SPLIT
+        else if (g.past)                                /* (in a street most roofs lie behind the houses' walls) */
+            a->seen = (int8_t)near_seen(&g, cell, more);
+#endif
+    }
+}
+
 static void draw_shape(uint16_t *fb, const World *w, const BoxScene *s, const ShapeAt *a, const int clip[4])
 {
     Sight g = {.w = w, .s = s, .clip = clip, .e = {FLOOR(s->ex), FLOOR(s->ey), FLOOR(s->ez)}, .to = {a->x, a->y, a->z}};
@@ -6673,9 +6930,7 @@ static void draw_shape(uint16_t *fb, const World *w, const BoxScene *s, const Sh
     /* the light and fog, by how far off its middle is */
     const fix more[3] = {a->along ? 0 : FIX(a->more), 0, a->along ? FIX(a->more) : 0};
     const fix mx = cell[0] + (FIX_ONE + more[0]) / 2, my = cell[1] + FIX_ONE / 2, mz = cell[2] + (FIX_ONE + more[2]) / 2;
-    const fix dist = (fix)isqrt64((uint64_t)((int64_t)mx * mx + (int64_t)my * my + (int64_t)mz * mz));
-    if (dist >= FIX(s->view))
-        return;
+    const fix dist = a->dist;
     int f = ((int)((dist >> 6) * 1000 / (FIX(s->view) >> 6)) - 200) * 1000 / 800;
     f = f <= 0 ? 0 : 240 * f / 1000 * f / 1000;
 #ifndef NO_FAR
@@ -6689,14 +6944,7 @@ static void draw_shape(uint16_t *fb, const World *w, const BoxScene *s, const Sh
         return;
     }
 #endif
-    const int far_off = dist > FIX(8) && render_plant_looks, far_plant = far_off && leafy(a->id);
-    int look = far_off ? plant_seen(&g, cell) : -1;
-#ifdef SPLIT
-    if (!far_off && g.past)
-        look = near_seen(&g, cell, more);
-#endif
-    if (!look)
-        return;
+    const int far_plant = dist > FIX(8) && render_plant_looks && leafy(a->id), look = a->seen;
     g.loose = !render_plant_looks ? 0 : dist > FIX(16) ? 3 : dist > (leafy(a->id) ? FIX(4) : FIX(8));
     g.clear = look == 1;
     if (shape_flow(a->id)) {
@@ -6709,9 +6957,11 @@ static void draw_shape(uint16_t *fb, const World *w, const BoxScene *s, const Sh
     g.twice = s->far_known && g.clear && !g.lit && dist < FIX(3);
     bend(&g, a, dist);
     /* (the sprites of all that waits are kept: four a block at most, and there is room for 128) */
-    if (later_shapes++ == 24)
-        sides_paint(fb), later_shapes = 1;
-    shape_now += later_shapes == 1;
+    if (later_shapes == 24)
+        sides_paint(fb);
+    if (!later_n)                                       /* (not while a side of the last one waits: its picture could go) */
+        shape_now++, later_shapes = 0;
+    later_shapes++;
     live.next = -1;
     ShapePart part[SHAPE_PARTS];
     fix at[SHAPE_PARTS][2][3];
@@ -6980,16 +7230,26 @@ static void shapes_find(const World *w, const BoxScene *s, int view)
             const fix ahead = fmul(hx, v->f[0]) + fmul(hy, v->f[1]) + fmul(hz, v->f[2]);
             const fix across = fmul(hx, v->r[0]) + fmul(hz, v->r[2]);
             const fix up = fmul(hx, v->u[0]) + fmul(hy, v->u[1]) + fmul(hz, v->u[2]);
-            for (int m = 0; m < q->n; m++) {
-                const int in_x = q->at[m] >> 10, in_z = q->at[m] >> 6 & 15, y = q->at[m] & 63;
-                const fix a = ahead + in_x * v->f[0] + y * v->f[1] + in_z * v->f[2];
-                if (a < -ball || a > FIX(view))
+            fix a0 = 0, h = 0, u0 = 0;
+            const fix rise = v->f[1] > 0 ? (WORLD_H - 1) * v->f[1] : 0;
+            for (int m = 0, column = -1, in_x = 0, in_z = 0; m < q->n; m++) {
+                const int at = q->at[m], y = at & 63;
+                if (at >> 6 != column) {                    /* (they lie in columns: much of it is the same all the way up) */
+                    column = at >> 6, in_x = at >> 10, in_z = at >> 6 & 15;
+                    a0 = ahead + in_x * v->f[0] + in_z * v->f[2];
+                    h = across + in_x * v->r[0] + in_z * v->r[2];
+                    h = h < 0 ? -h : h;
+                    if (a0 + rise < -ball || h - fmul(tw, a0 + rise) > rw) {     /* (none of it, however high) */
+                        while (m + 1 < q->n && q->at[m + 1] >> 6 == column)
+                            m++;
+                        continue;
+                    }
+                    u0 = up + in_x * v->u[0] + in_z * v->u[2];
+                }
+                const fix a = a0 + y * v->f[1];
+                if (a < -ball || a > FIX(view) || h - fmul(tw, a) > rw)
                     continue;
-                fix h = across + in_x * v->r[0] + in_z * v->r[2];
-                h = h < 0 ? -h : h;
-                if (h - fmul(tw, a) > rw)
-                    continue;
-                fix u = up + in_x * v->u[0] + y * v->u[1] + in_z * v->u[2];
+                fix u = u0 + y * v->u[1];
                 u = u < 0 ? -u : u;
                 if (u - fmul(th, a) > rh || (a > plants && leafy(q->id[m])) || (!wet && shape_sea(q->id[m])))   /* (from above the water hides those) */
                     continue;
@@ -7015,14 +7275,22 @@ static void shapes_find(const World *w, const BoxScene *s, int view)
 
 static void shapes_sort(void)
 {
+    /* by keys of a word (how far, which): the things themselves are eight each, and are moved once */
+    uint32_t key[SHAPES_SEEN];
+    for (int i = 0; i < shapes_n; i++)
+        key[i] = (0x7FFFFFu - (uint32_t)clampi(shapes[i].far >> 1, 0, 0x7FFFFF)) << 9 | (uint32_t)i;
     for (int gap = shapes_n > 40 ? 40 : shapes_n / 2; gap > 0; gap = gap == 40 ? 13 : gap > 4 ? 4 : gap > 1 ? 1 : 0)
         for (int i = gap; i < shapes_n; i++) {
-            const ShapeAt q = shapes[i];
+            const uint32_t q = key[i];
             int j = i;
-            for (; j >= gap && shapes[j - gap].far < q.far; j -= gap)
-                shapes[j] = shapes[j - gap];
-            shapes[j] = q;
+            for (; j >= gap && key[j - gap] > q; j -= gap)
+                key[j] = key[j - gap];
+            key[j] = q;
         }
+    ShapeAt *const to = shapes == shapes_in[0] ? shapes_in[1] : shapes_in[0];
+    for (int i = 0; i < shapes_n; i++)
+        to[i] = shapes[key[i] & 511];
+    shapes = to;
 }
 
 /* ---- slabs and stairs in rows (3.0) ----
@@ -7034,7 +7302,7 @@ int render_rows = 1, render_rows_joined;
  * through its chunk's list */
 static uint32_t roof_look(const World *w, int x, int y, int z, Block b)
 {
-    enum { KEPT = 512 };
+    enum { KEPT = 1024 };
     static struct { uint32_t cell, look; uint16_t made; } kept[KEPT];
     static const World *of;
     if (of != w)
@@ -7117,10 +7385,10 @@ static int row_turn(const BoxScene *s, ShapeAt *a)
             most = far < most ? far : most;
         else if (may_hide(at, room, 0))
             least = far > least ? far : least;
-        if (least + 2 > most)
+        if (least + 6 > most)
             return 0;
     }
-    a->far = own <= least ? least + 1 : own >= most ? most - 1 : own;
+    a->far = own <= least + 1 ? least + 2 : own >= most - 1 ? most - 2 : own;           /* (shapes_sort goes by halves of it) */
     return 1;
 }
 
@@ -7240,8 +7508,8 @@ static const BoxScene *scene_at(const BoxScene *s, int x, int y, int z)
 static void boxes_note(const World *w, const BoxScene *s)
 {
     enum { MAXB = 432 };
-    int order[MAXB], first[256];            /* (a group is a byte) */
-    fix far[MAXB];
+    static int order[MAXB], first[256];     /* (a group is a byte; off the stack, which is short on the chip) */
+    static fix far[MAXB];
     const int all = box_n < MAXB ? box_n : MAXB;
     int n = 0;
     memset(first, -1, sizeof first);
@@ -7287,7 +7555,6 @@ static void boxes_note(const World *w, const BoxScene *s)
     }
 }
 
-static const int *shape_clip;     /* where the shaped blocks may paint (quads_paint) */
 
 /* A shadow: the ground darker in an ellipse, from its far edge (corner 0) to its near one (2), as
  * wide as from corner 3 to corner 1; a paler rim round it. */
@@ -7307,14 +7574,16 @@ static __attribute__((noinline)) void fill_shadow(uint16_t *fb, const Quad *q)
     }
 }
 
+int render_pieces;
 /* What is noted down, onto the picture, in its order. s: the scene (for its fog). */
 static void quads_paint(uint16_t *fb, const World *w, const BoxScene *s)
 {
     BoxScene own = *s;
     for (int i = 0; i < quad_n; i++) {
         const Quad *const q = &quads[i];
-        if (q->hid)
+        if (q->hid || (q->shape >= 0 && shapes[q->shape].id && !shapes[q->shape].seen))
             continue;
+        render_pieces++;
         if (q->shape < 0 || !shapes[q->shape].id)
             sides_paint(fb);
         if (q->shape >= 0) {
@@ -7474,8 +7743,92 @@ static void boxes_cover(const BoxScene *s)
     for (int i = 0; i < quad_n; i++)
         if (quads[i].shape >= 0 && !quads[i].hid && (shapes[quads[i].shape].id || shapes[quads[i].shape].y))
             land_keep(s, &shapes[quads[i].shape]);
-    land_leave();
+    land_hidden = 1;
 }
+
+/* Roofs close by: the squares of the picture they fill, with no block before them, whose land is left out (half the picture,
+ * among the houses of a village). A side counts if nothing at all stands between the eye and its cell. */
+int render_roofs = 1, render_roof_squares;
+#ifdef SPLIT
+#define ROOF_NEAR FIX(9)
+static __attribute__((noinline)) void roof_cover(const BoxScene *s, const Side *o, int past)
+{
+    Spot p[6];
+    int16_t from[SCREEN_H], to[SCREEN_H];
+    int y0, y1;
+    const int n = side_corners(s, o, p);
+    if (n < 3 || !polygon_rows(p, n, shape_clip, from, to, &y0, &y1))
+        return;
+    for (int g = y0 >> 3; g <= (y1 - 1) >> 3; g++) {
+        int least = SCREEN_W, most = 0;
+        for (int y = g * 8 > y0 ? g * 8 : y0; y < g * 8 + 8 && y < y1; y++) {
+            const int a = from[y], b = to[y] - 1;
+            if (a > b)
+                continue;
+            least = a < least ? a : least, most = b > most ? b : most;
+            uint32_t *bit = &cover[y][a >> 5], *const e = &cover[y][b >> 5], m = 0xFFFFFFFFu >> (a & 31);
+            for (; bit < e; bit++, m = 0xFFFFFFFFu)
+                *bit |= m;
+            *bit |= m & 0xFFFFFFFFu << (31 - (b & 31));
+        }
+        for (int i = least >> 3; i <= most >> 3; i++)
+            if (roof_deep[g][i] < past)
+                roof_deep[g][i] = (uint8_t)past, roof_hue[g][i] = o->px[0x88];
+    }
+}
+
+static __attribute__((noinline)) void roofs_cover(const World *w, const BoxScene *s)
+{
+    int any = 0;
+    const int e[3] = {FLOOR(s->ex), FLOOR(s->ey), FLOOR(s->ez)};
+    roof_squares = 0;
+    for (int i = shapes_n - 1; i >= 0; i--) {
+        const ShapeAt *const a = &shapes[i];
+        if (a->far > ROOF_NEAR + FIX(a->more) / 2)
+            break;
+        if (!a->id || !(shape_stairs(a->id) || shape_slab(a->id)) || (int32_t)WIDX(a->x, a->y, a->z) == shape_target)
+            continue;
+        Sight g = {.w = w, .s = s, .e = {e[0], e[1], e[2]}};
+        const fix cell[3] = {FIX(a->x) - s->ex, FIX(a->y) - s->ey, FIX(a->z) - s->ez};
+        const fix more[3] = {a->along ? 0 : FIX(a->more), 0, a->along ? FIX(a->more) : 0};
+        sight_far(&g, cell[0] + (FIX_ONE + more[0]) / 2, cell[1] + FIX_ONE / 2, cell[2] + (FIX_ONE + more[2]) / 2);
+        int clear = 1;
+        for (int k = 0; k <= a->more && clear; k++) {
+            const int to[3] = {a->x + (a->along ? 0 : k), a->y, a->z + (a->along ? k : 0)};
+            clear = all_clear(w, s, g.e, to, g.water);
+        }
+        if (!clear)
+            continue;
+        if (!any++)
+            memset(cover, 0, sizeof cover), memset(roof_deep, 0, sizeof roof_deep);
+        Side side[6];
+        const int n = roof_sides(scene_at(s, a->x, a->y, a->z), a, cell, more, side);
+        for (int k = 0; k < n; k++)
+            if (!side[k].keyed)
+                roof_cover(s, &side[k], clampi(g.past + 8, 1, 255));
+    }
+    if (!any)
+        return;
+    int all = 0;
+    for (int g = 0; g < SCREEN_H / 8; g++)
+        for (int i = 0; i < SCREEN_W / 32; i++) {
+            uint32_t m = 0xFFFFFFFFu;
+            for (int r = 0; r < 8 && m; r++)
+                m &= cover[g * 8 + r][i];
+            for (int k = 0; k < 4; k++) {
+                const int full = (m >> (24 - k * 8) & 255) == 255;
+                if (!full)
+                    roof_deep[g][i * 4 + k] = 0;
+                all += full;
+                if (!land_hidden)
+                    land_hid[g][i * 4 + k] = (uint8_t)full;
+                else
+                    land_hid[g][i * 4 + k] |= (uint8_t)full;
+            }
+        }
+    render_roof_squares = roof_squares = all, land_hidden |= all;
+}
+#endif
 
 /* --- the far land (far.h) -------------------------------------------------------------- */
 
@@ -7488,7 +7841,7 @@ void render_set_far(const struct FarMap *m) { far_map = m; }
  * faces 0 top, 1 a side along x, 2 a side along z; its bands go from VIEW_MOVE to FAR_KEPT.
  * far_wide: the same from there to the far land's edge. Never 0, which far_draw keeps for a
  * pixel not painted. */
-#define far_lit (hot->far_lit)
+static uint16_t far_lit[FAR_BANDS][B_FAR][4];     /* (not on the chip: 16 KB, and only what flies high reads much of it) */
 #define FAR_WIDE 24
 static uint16_t far_wide[FAR_WIDE][B_FAR][4];
 static int far_lit_level = -1, far_wide_level = -1;
@@ -8306,6 +8659,8 @@ void render_set_far(const struct FarMap *m) { (void)m; }
 
 int render_boxes_later, render_boxes_left;
 
+static int shapes_ready;         /* found, joined and sorted already, before the land */
+static BoxScene early;
 static int boxes_noted;          /* (called with fb 0: only noted down, with what they hide, before the land is drawn; the next call paints them) */
 static void boxes_now(uint16_t *fb, const World *w, const Camera *cam, int cave, int shut,
                       const DayColours *dc, fix fx, fix fy, fix fz, fix rx, fix rz, fix ux,
@@ -8319,20 +8674,23 @@ static void boxes_now(uint16_t *fb, const World *w, const Camera *cam, int cave,
         bs.fog[c] = cave ? CAVE_FOG[cave_realm][c] : dc->fog[c];
     }
 #ifdef SPLIT
-    bs.far_known = far_known && !memcmp(&far_from, cam, sizeof far_from);
+    bs.far_known = (far_known && !memcmp(&far_from, cam, sizeof far_from)) || over < 0 || !fb;       /* (it will be, by the time they are painted) */
 #endif
-    int clip[4] = {0, 0, SCREEN_W - 1, SCREEN_H - 1};
+    static int clip[4];
+    clip[0] = clip[1] = 0, clip[2] = SCREEN_W - 1, clip[3] = SCREEN_H - 1;
     render_shapes_drawn = 0;
     shape_clip = clip;
     if (boxes_noted) {
         boxes_noted = 0;
         if (crack.stage > 0)
             draw_crack(fb, w, &bs);
+        shapes_look(w, &bs);
         quads_paint(fb, w, &bs);
         return;
     }
-    shapes_find(w, &bs, bs.view);
-    if (shapes_n && over) {
+    if (!shapes_ready)
+        shapes_find(w, &bs, bs.view);
+    if (shapes_n && over > 0) {
         /* over a picture that has the shaped blocks already: only those round the boxes again,
          * for the ones in front of them */
         clip[0] = SCREEN_W, clip[1] = SCREEN_H, clip[2] = clip[3] = -1;
@@ -8355,12 +8713,23 @@ static void boxes_now(uint16_t *fb, const World *w, const Camera *cam, int cave,
         if (clip[0] > clip[2] || clip[1] > clip[3])
             shapes_n = 0;
     }
-    sprites_find(&bs);
-    if (shapes_n)
-        shapes_join(w, &bs), shapes_sort();
+    if (!shapes_ready) {
+        sprites_find(&bs);
+        if (shapes_n)
+            shapes_join(w, &bs), shapes_sort();
+    }
+#ifdef SPLIT
+    if (over < 0) {
+        shapes_ready = 1, early = bs;
+        return;
+    }
+#endif
+    shapes_ready = 0;
     quad_fb = fb, quad_world = w, quad_over = 0;
     if (fb && crack.stage > 0)
         draw_crack(fb, w, &bs);
+    if (fb)
+        shapes_look(w, &bs);
     boxes_note(w, &bs);
     if (fb) {
         quads_paint(fb, w, &bs);
@@ -8431,6 +8800,31 @@ void render_world(uint16_t *fb, const World *w, const Camera *cam, int scale, in
 
 static void draw_part(uint16_t *fb, const World *w, const Camera *cam, int scale, int32_t target, int part, int parts);
 
+int render_stack_full;
+/* The stack a picture is drawn with is on the chip as well, when the hot tables are: its top KB or two is
+ * missed as often as they are. The deepest there is takes 9.0 KB (gcc -fcallgraph-info=su), and a word at the
+ * far end tells if it was ever more. */
+#if defined __arm__ && defined _TINSPIRE && defined SPLIT
+#define CHIP_STACK 10240
+#define STACK_END 0x57ACCE5Du
+#define UNUSED __attribute__((unused))
+static uint32_t *chip_stack;
+typedef struct { uint16_t *fb; const World *w; const Camera *cam; int scale; int32_t target; int part, parts; } PartArgs;
+
+static __attribute__((noinline)) void part_on_chip(const PartArgs *a) { draw_part(a->fb, a->w, a->cam, a->scale, a->target, a->part, a->parts); }
+
+static __attribute__((naked, noinline)) void on_stack(UNUSED uint32_t *top, UNUSED void (*f)(const PartArgs *), UNUSED const PartArgs *a)
+{
+    __asm__ volatile("push {r4, lr}\n"
+                     "mov r4, sp\n"
+                     "mov sp, r0\n"
+                     "mov r0, r2\n"
+                     "blx r1\n"
+                     "mov sp, r4\n"
+                     "pop {r4, pc}");
+}
+#endif
+
 void render_world_part(uint16_t *fb, const World *w, const Camera *cam, int scale,
                        int32_t target, int part, int parts)
 {
@@ -8440,6 +8834,16 @@ void render_world_part(uint16_t *fb, const World *w, const Camera *cam, int scal
     const uintptr_t here = (uintptr_t)__builtin_frame_address(0);
     char *const room = __builtin_alloca(((here - render_place() - (uintptr_t)render_lay_stack) & (CACHE_WAY - 32)) + 8);
     __asm__ volatile("" : : "r"(room) : "memory");
+#endif
+#ifdef CHIP_STACK
+    if (chip_stack) {
+        const PartArgs a = {fb, w, cam, scale, target, part, parts};
+        chip_stack[0] = STACK_END;
+        on_stack(chip_stack + (CHIP_STACK - render_lay_chip_stack) / 4, part_on_chip, &a);
+        if (chip_stack[0] != STACK_END)
+            render_stack_full = 1, chip_stack = 0;
+        return;
+    }
 #endif
     draw_part(fb, w, cam, scale, target, part, parts);
 #ifdef _TINSPIRE
@@ -8614,7 +9018,7 @@ static __attribute__((noinline)) void draw_part(uint16_t *fb, const World *w, co
     if (scale == 2 && inside) {
         if (s1 < rh)
             return;                        /* (parts: all of it in the last) */
-        RowRays *const rays = row_rays, *const half = row_half;
+        RowRays *const rays = hot_rows->rays, *const half = row_half;
         const fix hx = -(rw / 2) * k + k / 2;
         for (int y = 0; y <= rh; y++) {
             RowRays *const w = &rays[y];
@@ -8648,10 +9052,21 @@ static __attribute__((noinline)) void draw_part(uint16_t *fb, const World *w, co
         const Squares q = {&r, fb, fmul(rx, k), fmul(rz, k), rays, half, r.y >= WORLD_H};
         r.far_t = 0xFFFFFFFFu, r.split = 1;
         boxes_noted = land_hidden = render_squares_hidden = 0, render_boxes_drawn = 0;
-        if (box_n > 0 && render_fill && !(render_boxes_later && !r.skip_water) && boxes_big(cam, fx, fy, fz))
+        const int now = render_fill && !(render_boxes_later && !r.skip_water);
+        shape_target = target, render_roof_squares = 0;
+        const int roofs = now && render_roofs && !r.skip_water && shapes_near(w, cam);
+        if (roofs)
+            boxes_now(0, w, cam, cave, shut, &dc, fx, fy, fz, rx, rz, ux, uy, uz, -1);
+        if (box_n > 0 && now && boxes_big(cam, fx, fy, fz))
             boxes_now(0, w, cam, cave, shut, &dc, fx, fy, fz, rx, rz, ux, uy, uz, 0);
+        if (roofs)
+            roofs_cover(w, &early);
+        if (land_hidden)
+            land_leave();
         draw_squares(&q);
         far_from = *cam, far_known = render_fill, memset(ray_tile, 0, sizeof ray_tile);
+        if (roof_squares)
+            roofs_far(fb, r.mirror && wet_any(rw * rh / 32));
     } else
 #endif
     for (int step = s0; step < s1; step++) {
@@ -8760,7 +9175,13 @@ static __attribute__((noinline)) void draw_part(uint16_t *fb, const World *w, co
 /* The hot tables' home: memory for render_hot_size() bytes (8-byte aligned), or 0 for their
  * own again. What is in them moves along, so it can be done at any time between frames. */
 #ifdef SPLIT
-typedef struct { Hot h; HotRows r; } HotBoth;
+typedef struct {
+    Hot h;
+    HotRows r;
+#ifdef CHIP_STACK
+    uint32_t stack[CHIP_STACK / 4] __attribute__((aligned(8)));
+#endif
+} HotBoth;
 #if defined __arm__
 _Static_assert(SCREEN_W * SCREEN_H * 2 + sizeof(HotBoth) + CACHE_WAY <= 0x34000, "the picture and these fit on the chip (ONCHIP_BYTES)");
 #endif
@@ -8780,10 +9201,13 @@ void render_hot(void *to)
     HotRows *const r = to ? &((HotBoth *)to)->r : &hot_rows_own;
     memcpy(r, hot_rows, sizeof *r);
     hot_rows = r;
+#ifdef CHIP_STACK
+    chip_stack = to ? ((HotBoth *)to)->stack : 0;
+#endif
 #endif
 }
 
 uintptr_t render_place(void) { return (uintptr_t)lit_open; }
-int render_lay_stack = 1792, render_lay_hot = 1280;       /* (measured: make ... LAYOUT=1) */
+int render_lay_stack = 1792, render_lay_hot = 1280, render_lay_chip_stack = 256;       /* (measured: make ... LAYOUT=1) */
 
 void render_hot_in(void *room) { render_hot(cache_place(room, render_place(), render_lay_hot)); }

@@ -188,7 +188,15 @@ void render_hot_in(void *room);
 /* The renderer's own tables, for world_lay_from; and how far past it (world.h, CACHE_WAY) the
  * stack and the hot tables are put. */
 uintptr_t render_place(void);
-extern int render_lay_stack, render_lay_hot;
+extern int render_pieces;               /* how many shaped blocks, creatures' sides and the like the last picture had */
+/* RENDER_QUICK * 1280 bytes that answer quicker than ordinary memory, for copies of the textures asked for most, or 0
+ * for none; 1 if it is used (it is tried out first). render_quick_made: copies made so far. */
+#define RENDER_QUICK 120
+int render_quick(void *mem);
+int render_quick_made(void);
+extern int render_quick_off;            /* pictures without them for now (tests) */
+extern int render_stack_full;           /* a picture needed more stack than there is on the chip: never seen */
+extern int render_lay_stack, render_lay_hot, render_lay_chip_stack;       /* (the last: 0 to 1024 lower than it could be) */
 /* For the benchmark: 0 draws the far land whole, 1 only looks for the sky it would fill,
  * 2 walks it too but puts nothing on the screen. */
 extern int render_far_part;

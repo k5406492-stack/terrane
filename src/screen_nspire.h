@@ -24,6 +24,8 @@ uint16_t *screen_buffer(void);
 void screen_draw_in(uint16_t *to);
 /* show what is drawn there now */
 void screen_show(void);
+/* the screen's own memory (0x25800 bytes), if nothing shows it now, or 0; screen_stop writes it all again */
+void *screen_idle(void);
 /* put the screen's own memory back, with the last picture in it */
 void screen_stop(void);
 /* a line for the log: how pictures are shown */

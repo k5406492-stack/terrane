@@ -21,6 +21,8 @@ int main(int argc, char **argv)
 {
     r = (uint32_t)atoi(argv[1]) * 7919u + 1; const double secs = atof(argv[2]);
     render_init();
+    static unsigned char quick[RENDER_QUICK * 1280 + 64];      /* (the calculator has it; render.h) */
+    render_quick(quick);
     if (game_init(&g, 777u + (uint32_t)atoi(argv[1]) * 13u, rnd(3) ? MODE_SURVIVAL : MODE_CREATIVE)) return 1;
     static const Item THINGS[] = {B_SAND, B_GRAVEL, I_WATER_BUCKET, I_BUCKET, I_LAVA_BUCKET, I_RAIL, I_POWER_RAIL, I_CART, B_SLIME, B_ICE, B_KEG, I_LIGHTER, B_STONE, I_BOAT, B_SPARK_BLOCK, B_HAY, I_LEVER, I_TORCH, I_PISTON, B_COBBLE, I_BED, I_PEARL, I_EYE, I_WINGS, I_EGG, I_FRAME, I_BOW, I_CROSSBOW, I_SHIELD, I_BREWER, I_BOTTLE, I_WART, B_ASH_SAND, I_MILK_BUCKET, I_IRON_SWORD, I_SPIDER_EYE,
         I_POTION + BREW_SWIFT, I_POTION + BREW_LEAP, I_POTION + BREW_NIGHT, I_POTION + BREW_UNSEEN, I_POTION + BREW_FEATHER, I_POTION + BREW_POISON, I_SPLASH + BREW_HARMING, I_SPLASH + BREW_HEALING, I_SPLASH + BREW_SLOW,

@@ -34,6 +34,7 @@
 #include "pause.h"
 #include "screen_nspire.h"
 #include "onchip_nspire.h"
+#include "chipcode_nspire.h"
 #include <stdlib.h>
 
 /* parts a still picture is sharpened in (0: never; NO_SHARPEN) */
@@ -292,10 +293,11 @@ static void leave_screen(void)
     free(sharp_room), sharp_room = 0;
     free(game_at), game_at = 0;
     render_room_free();
+    render_quick(0);
     screen_stop();
-    screen_draw_in(0);
-    render_hot(0);
+    chip_lay(0);
     onchip_stop();
+    cache_as_it_was();
 }
 
 static int no_room(void)
@@ -333,14 +335,11 @@ int main(int argc, char **argv)
         return 1;
     }
     world_lay_from = render_place();
-    {   /* the picture and the renderer's small tables in the fast on-chip memory */
-        uint8_t *const chip = onchip_start();
-        if (chip && SCREEN_W * SCREEN_H * 2 + render_hot_size() + CACHE_WAY <= ONCHIP_BYTES) {
-            screen_draw_in((uint16_t *)(void *)chip);
-            render_hot_in(chip + SCREEN_W * SCREEN_H * 2);
-        }
-        glog_line(&glog, 0, "%s", onchip_info());
-    }
+    cache_in_turn();
+    /* the drawing code or the picture, and the renderer's small tables, in the fast on-chip memory */
+    chip_lay(onchip_start());
+    glog_line(&glog, 0, "%s", onchip_info());
+    glog_line(&glog, 0, "%s", chip_lay_info());
     const int pictures = have_paths ? savefile_textures(&paths) : 0;      /* (before the first of them is drawn) */
     if (pictures)
         glog_line(&glog, 0, pictures > 0 ? "texture pack: %d pictures" : "the texture pack ISN'T WHOLE: not used (%d)", pictures);
@@ -350,6 +349,7 @@ int main(int argc, char **argv)
     clock_setup(&glog);
     screen_start();                     /* after the clock: it times the screen's refresh */
     glog_line(&glog, clock_ms(), "%s", screen_info());
+    glog_line(&glog, clock_ms(), "quick copies of textures: %s", render_quick(screen_idle()) ? "in the screen's own memory" : "none");
     if (take_room())
         return no_room();
 
@@ -515,6 +515,8 @@ int main(int argc, char **argv)
             game_light_idle(&game);     /* dusk and dawn go on behind a still picture */
         switch (bag_still ? STILL_NAP : next) {
         case STILL_DRAW:
+            if (chip_lay_for(render_pieces))
+                fb = screen_buffer();
             game_draw(&game, fb, scale);
             t_blit = clock_us();
             /* the Tab screen and the knocked-out screen are drawn over the last picture */

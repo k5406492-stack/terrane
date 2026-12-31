@@ -162,6 +162,13 @@ void screen_show(void)
         }
 }
 
+void *screen_idle(void)
+{
+    uint32_t desc;
+    return flipping && os_base == 0xA8000000u && physical((const void *)0xA8000000u, &desc) == 0xA8000000u &&
+           (desc & 0xC1Fu) == 0xC1Au ? (void *)0xA8000000u : 0;        /* (cached, written through) */
+}
+
 void screen_stop(void)
 {
     if (!flipping)
@@ -180,6 +187,7 @@ int screen_start(void)
 
 void screen_show(void) { lcd_blit(mem, SCR_320x240_565); }
 void screen_stop(void) {}
+void *screen_idle(void) { return 0; }
 #endif
 
 uint16_t *screen_buffer(void) { return mem; }

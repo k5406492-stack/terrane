@@ -13036,7 +13036,128 @@ static void test_deeps_city(void)
 }
 
 
-static void (*const GROUPS[])(void) = {test_pets, group_shared, group_places, test_stretches, test_animals, test_far,
+/* The chunks' lists of shaped blocks stay in order, whatever is put and taken, and say what stands where */
+static void test_shape_lists(void)
+{
+    static World w;
+    static Block want[CHUNK][CHUNK][8];
+    CHECK(world_alloc(&w) == 0, "a world for the lists");
+    static const Block SOME[6] = {S_TORCH, S_FENCE, S_STAIRS + 1, S_STAIRS, S_LADDER, B_AIR};
+    uint32_t r = 77;
+    int wrong = 0, order = 0;
+    for (int i = 0; i < 6000; i++) {
+        r = r * 1103515245u + 12345u;
+        const int x = (int)(r >> 8 & 15), z = (int)(r >> 12 & 15), y = (int)(r >> 16 & 7);
+        const Block b = SOME[(r >> 20) % (i / 1000 % 2 ? 6 : 5)];
+        world_edit(&w, x, 50 + y, z, b), want[x][z][y] = b;
+        wrong += world_shape(&w, x, 50 + y, z) != b;
+        if (i % 500)
+            continue;
+        const ShapeSlot *const s = &w.shapes[0][0];
+        for (int k = 1; k < s->n; k++)
+            order += s->at[k - 1] >= s->at[k];
+        for (int q = 0; q < CHUNK * CHUNK * 8; q++)
+            wrong += world_shape(&w, q >> 7, 50 + (q & 7), q >> 3 & 15) != want[q >> 7][q >> 3 & 15][q & 7];
+    }
+    CHECK(!wrong && !order, "%d cells wrong, %d out of order", wrong, order);
+    world_free(&w);
+}
+
+/* A village drawn as the game draws it, against each side painted at once and all of the land drawn: the pictures of small
+ * things must not be mixed up while they wait, and what a roof hides is not missed */
+static void test_village_pictures(void)
+{
+    extern int render_later, render_roofs, render_roof_squares;
+    static uint16_t a[SCREEN_W * SCREEN_H], b[SCREEN_W * SCREEN_H], c[SCREEN_W * SCREEN_H];
+    Game g;
+    CHECK(!game_init(&g, 20261218u, MODE_SURVIVAL), "a game");
+    World *const w = &g.world;
+    const Village *const v = village_near(w->seed, 0, 0, 0);
+    const int x0 = v->x0, z0 = v->z0, wind = render_wind;
+    render_wind = 0;
+    world_stream(w, x0 + 24, z0 + 24, SLOTS * SLOTS);
+    int mixed = 0, off = 0, most = 0, hid = 0, settled = 0;
+    uint32_t r = 3;
+    for (int f = 0; f < 60; f++) {
+        r = r * 1103515245u + 12345u;
+        const int x = x0 + 8 + (int)(r >> 16) % 40, z = z0 + 8 + (int)(r >> 8 & 0xFFFF) % 40;
+        g.day_ms = f & 1 ? NIGHT_MS + 5000u : 300000u;
+        g.player.x = FIX(x) + FIX_ONE / 2, g.player.z = FIX(z) + FIX_ONE / 2, g.player.y = FIX((f % 3 ? world_ground(w, x, z) : v->y) + 1);
+        g.player.yaw = (int)(r >> 5) & ANGLE_MASK, g.player.pitch = -DEG(f % 5 * 7);
+        /* (the light and the far land take some pictures to follow a jump like that) */
+        render_later = 32, render_roofs = 0, game_draw(&g, a, 2);
+        int still = 0;
+        for (int k = 0; k < 40 && still < 2; k++) {
+            game_draw(&g, b, 2);
+            still = memcmp(a, b, sizeof a) ? 0 : still + 1;
+            memcpy(a, b, sizeof a);
+        }
+        settled += still == 2;
+        if (still < 2)
+            continue;
+        render_later = 1, game_draw(&g, a, 2);
+        render_later = 32, game_draw(&g, b, 2);
+        render_roofs = 1, memset(c, 0x55, sizeof c), game_draw(&g, c, 2), hid += render_roof_squares;
+        int n = 0;
+        for (int i = 0; i < SCREEN_W * SCREEN_H; i++)
+            mixed += a[i] != b[i], n += b[i] != c[i];
+        off += n, most = n > most ? n : most;
+    }
+    printf("   %d pictures, %d squares left out in each; %d dots differ in all, %d at most\n", settled, hid / 60, off, most);
+    CHECK(settled >= 50, "only %d of 60 pictures came to rest", settled);
+    CHECK(!mixed, "%d dots by waiting", mixed);
+    CHECK(hid > 60 * 20 && most < 60 && off < 60 * 5, "%d squares, %d dots, %d at most", hid, off, most);
+    render_wind = wind;
+    game_free(&g);
+}
+
+/* Quick copies of the textures asked for most (render_quick): the same pictures with them as without, while you
+ * walk, the light changes, the water moves and textures come and go. */
+static void test_quick_copies(void)
+{
+    static uint16_t a[SCREEN_W * SCREEN_H], b[SCREEN_W * SCREEN_H], c[SCREEN_W * SCREEN_H];
+    uint8_t *const room = malloc(RENDER_QUICK * 1280 + 64);
+    Game g;
+    CHECK(room && !game_init(&g, 20261218u, MODE_SURVIVAL), "a game");
+    World *const w = &g.world;
+    const Village *const v = village_near(w->seed, 0, 0, 0);
+    memset(room, 0xA5, RENDER_QUICK * 1280 + 64);
+    CHECK(render_quick(room), "it is tried out and used");
+    const int made0 = render_quick_made();
+    int same = 0, wrong = 0, dots = 0;
+    for (int f = 0; f < 150; f++) {
+        const int leg = f / 50, on = f % 50;            /* by day through the village, by night, then along a shore far from it */
+        const int x = v->x0 + 8 + on * 2 / 3 + (leg == 2 ? 300 : 0), z = v->z0 + 20 + (leg == 2 ? 200 : 0);
+        world_stream(w, x, z, SLOTS * SLOTS);
+        g.day_ms = (leg == 1 ? NIGHT_MS + 5000u : 300000u) + (uint32_t)on * 1500u;
+        g.player.x = FIX(x) + FIX_ONE / 2, g.player.z = FIX(z) + FIX_ONE / 2, g.player.y = FIX(world_ground(w, x, z) + 1);
+        g.player.yaw = (f * 24) & ANGLE_MASK, g.player.pitch = -DEG(f % 7 * 8);
+        for (int k = 0; k < 3; k++) {                   /* (the light may take some pictures to follow) */
+            render_quick_off = 1, game_draw(&g, a, 2);
+            render_quick_off = 0, game_draw(&g, b, 2);
+            render_quick_off = 1, game_draw(&g, c, 2);
+            if (memcmp(a, c, sizeof a))
+                continue;
+            same++, wrong += memcmp(a, b, sizeof a) != 0;
+            for (int i = 0; i < SCREEN_W * SCREEN_H; i++)
+                dots += a[i] != b[i];
+        }
+    }
+    render_quick_off = 0;
+    int past = 0;
+    for (int i = 0; i < 64; i++)
+        past += room[RENDER_QUICK * 1280 + i] != 0xA5;
+    printf("   %d pictures compared, %d copies made\n", same, render_quick_made() - made0);
+    CHECK(same > 200 && render_quick_made() - made0 > 100, "%d compared, %d copies", same, render_quick_made() - made0);
+    CHECK(!wrong, "%d pictures, %d dots", wrong, dots);
+    CHECK(!past, "within their room");
+    CHECK(!render_quick(0), "and none again");
+    game_draw(&g, a, 2);
+    game_free(&g);
+    free(room);
+}
+
+static void (*const GROUPS[])(void) = {test_pets, test_quick_copies, test_shape_lists, test_village_pictures, group_shared, group_places, test_stretches, test_animals, test_far,
                                        test_standing_still, test_save, test_motion, test_outside,
                                        test_sharp_table, test_chests, test_villages, test_mirror, test_dusk, test_foes, test_foes_come,
                                        test_foes_a, test_foes_b, test_kept_animals, test_survival_more,

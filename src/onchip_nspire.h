@@ -5,6 +5,11 @@
 #ifndef ONCHIP_NSPIRE_H
 #define ONCHIP_NSPIRE_H
 
+/* The caches throw their lines out in turn from now on, instead of at random as the OS has it: 1 to 2 ms a picture
+ * less. cache_as_it_was: before every way out. */
+void cache_in_turn(void);
+void cache_as_it_was(void);
+
 #define ONCHIP_BYTES 0x34000u           /* 208 KB */
 
 /* The memory (ONCHIP_BYTES, on a 32-byte boundary), its contents kept aside; 0 if it isn't

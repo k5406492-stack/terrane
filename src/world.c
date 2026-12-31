@@ -500,6 +500,20 @@ static uint32_t lists_made;                  /* (one count for all lists of all 
 
 /* A village's chunk has some 240 of them, and the same cells are asked for in every picture (who walks there, the stairs'
  * neighbours): the last answers are kept, "none" too. */
+/* where `at` is in a chunk's list, or would go: they lie in order */
+static int shape_no(const ShapeSlot *s, uint16_t at)
+{
+    int from = 0, n = s->n;
+    while (n > 0) {
+        const int half = n >> 1;
+        if (s->at[from + half] < at)
+            from += half + 1, n -= half + 1;
+        else
+            n = half;
+    }
+    return from;
+}
+
 Block world_shape(const World *w, int x, int y, int z)
 {
     enum { KEPT = 256 };
@@ -510,10 +524,8 @@ Block world_shape(const World *w, int x, int y, int z)
         return B_AIR;
     const uint32_t k = (at ^ at >> 5 ^ s->made * 37u) & (KEPT - 1);
     if (kept[k].made != s->made || kept[k].at != at) {
-        int i = 0;
-        while (i < s->n && s->at[i] != at)
-            i++;
-        kept[k].made = s->made, kept[k].at = at, kept[k].id = i < s->n ? s->id[i] : B_AIR;
+        const int i = shape_no(s, at);
+        kept[k].made = s->made, kept[k].at = at, kept[k].id = i < s->n && s->at[i] == at ? s->id[i] : B_AIR;
     }
     return kept[k].id;
 }
@@ -523,8 +535,8 @@ int world_shape_over(const World *w, int x, int y, int z)
     const ShapeSlot *s = &w->shapes[chunk_of(x) & (SLOTS - 1)][chunk_of(z) & (SLOTS - 1)];
     const int col = in_chunk(x, 0, z) >> 6;
     if (s->cols[col >> 5] >> (col & 31) & 1)
-        for (int i = 0; i < s->n; i++)
-            if (s->at[i] >> 6 == col && (s->at[i] & 63) >= y && shape_solid(s->id[i]))
+        for (int i = shape_no(s, (uint16_t)(col << 6 | (y < 0 ? 0 : y > 63 ? 63 : y))); i < s->n && s->at[i] >> 6 == col; i++)
+            if ((s->at[i] & 63) >= y && shape_solid(s->id[i]))
                 return 1;
     return 0;
 }
@@ -558,13 +570,11 @@ static void put_shape(World *w, int x, int y, int z, Block b)
     const uint32_t bit = 1u << (at >> 6 & 31);
     if (!b && !(s->cols[at >> 11] & bit))
         return;
-    int i = s->cols[at >> 11] & bit ? 0 : s->n;
-    while (i < s->n && s->at[i] != at)
-        i++;
+    const int i = shape_no(s, at), there = i < s->n && s->at[i] == at;
     if (b) {
-        if (i < s->n && s->id[i] == b)
+        if (there && s->id[i] == b)
             return;
-        if (i == s->n) {
+        if (!there) {
             if (s->n == s->cap) {
                 const int cap = s->cap ? 2 * s->cap : 16;
                 uint16_t *a = realloc(s->at, (size_t)cap * sizeof *a);
@@ -576,20 +586,20 @@ static void put_shape(World *w, int x, int y, int z, Block b)
                     return;
                 s->id = k, s->cap = (uint16_t)cap;
             }
-            s->at[s->n++] = at;
+            memmove(s->at + i + 1, s->at + i, (size_t)(s->n - i) * sizeof *s->at);
+            memmove(s->id + i + 1, s->id + i, (size_t)(s->n - i) * sizeof *s->id);
+            s->at[i] = at, s->n++;
             s->cols[at >> 11] |= bit;
         }
         s->id[i] = b;
         tex_note(w, tex_slot(w, x, z), b);
     } else {
-        if (i == s->n)
+        if (!there)
             return;
-        s->n--;                              /* the last takes its place */
-        s->at[i] = s->at[s->n], s->id[i] = s->id[s->n];
-        int more = 0;
-        for (int k = 0; k < s->n; k++)
-            more |= s->at[k] >> 6 == at >> 6;
-        if (!more)
+        s->n--;
+        memmove(s->at + i, s->at + i + 1, (size_t)(s->n - i) * sizeof *s->at);
+        memmove(s->id + i, s->id + i + 1, (size_t)(s->n - i) * sizeof *s->id);
+        if (!((i < s->n && s->at[i] >> 6 == at >> 6) || (i && s->at[i - 1] >> 6 == at >> 6)))
             s->cols[at >> 11] &= ~bit;
     }
     s->made = ++lists_made;
@@ -1412,7 +1422,7 @@ uint32_t world_chunk_checksum(const World *w, int cx, int cz)
             for (int y = 0; y < WORLD_H; y++)
                 h = (h ^ w->blocks[WIDX(x, y, z)]) * 16777619u;
     const ShapeSlot *s = &w->shapes[cx & (SLOTS - 1)][cz & (SLOTS - 1)];
-    for (int i = 0; i < s->n; i++)             /* (in whatever order they were put) */
+    for (int i = 0; i < s->n; i++)
         h += ((uint32_t)s->at[i] << 8 | s->id[i]) * 2654435761u;
     return h;
 }

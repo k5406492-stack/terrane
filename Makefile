@@ -38,15 +38,18 @@ GCC15 = arm-linux-gnueabi-gcc
 GCC15_FLAGS = $(WARN) -O2 -marm -mcpu=arm926ej-s -D_TINSPIRE -fno-pie -fno-pic -fshort-enums \
               -fno-stack-protector -fno-stack-clash-protection -U_FORTIFY_SOURCE \
               -D_FORTIFY_SOURCE=0 -fno-asynchronous-unwind-tables -fno-unwind-tables
-build/nspire/render.o: src/render.c $(HDRS)
+# ... and its busiest functions are put together in one piece that can run from the on-chip memory (tools/chip_code.py)
+build/nspire/render.o: src/render.c $(HDRS) tools/chip_code.py tools/chip_code.txt
 	@mkdir -p $(@D)
-	$(GCC15) $(GCC15_FLAGS) -c $< -o $@
+	$(GCC15) $(GCC15_FLAGS) -DCHIP_CODE -ffunction-sections -falign-functions=32 -S $< -o build/nspire/render_c.s
+	python3 tools/chip_code.py tools/chip_code.txt build/nspire/render_c.s build/nspire/render.s
+	$(GCC15) -c -mcpu=arm926ej-s build/nspire/render.s -o $@
 
 build/nspire/main_game_nspire.o build/nspire/main_bench_nspire.o \
 build/nspire_fly2/main_bench_nspire.o: build/build_id.txt
 
 build/terrane.elf: $(ENGINE:src/%.c=build/nspire/%.o) build/nspire/clock_nspire.o \
-                  build/nspire/screen_nspire.o build/nspire/onchip_nspire.o build/nspire/main_game_nspire.o
+                  build/nspire/screen_nspire.o build/nspire/onchip_nspire.o build/nspire/chipcode_nspire.o build/nspire/main_game_nspire.o
 	nspire-ld $^ -o $@ -Wl,--gc-sections
 
 # other renderers for the benchmark to compare: render.c built again and renamed (each
@@ -110,7 +113,7 @@ build/nspire/render_up8.o: src/render.c $(HDRS)
 	nspire-gcc $(NSP_CFLAGS) -DFLY_UP_LEVEL=1 $(call rename,up8) -c $< -o $@
 
 build/terrane_bench.elf: $(ENGINE:src/%.c=build/nspire/%.o) build/nspire/clock_nspire.o \
-                        build/nspire/screen_nspire.o build/nspire/onchip_nspire.o build/nspire/main_bench_nspire.o $(BENCH_VAR_O)
+                        build/nspire/screen_nspire.o build/nspire/onchip_nspire.o build/nspire/chipcode_nspire.o build/nspire/main_bench_nspire.o $(BENCH_VAR_O)
 	nspire-ld $^ -o $@ -Wl,--gc-sections
 
 # the benchmark again with a fourth, 2 x 2 height map that rays fly over (world.h, render.c);
@@ -121,7 +124,7 @@ build/nspire_fly2/%.o: src/%.c $(HDRS)
 	nspire-gcc $(NSP_CFLAGS) $(FLY2) -c $< -o $@
 
 build/terrane_bench2.elf: $(ENGINE:src/%.c=build/nspire_fly2/%.o) build/nspire_fly2/clock_nspire.o \
-                         build/nspire_fly2/screen_nspire.o build/nspire_fly2/onchip_nspire.o build/nspire_fly2/main_bench_nspire.o
+                         build/nspire_fly2/screen_nspire.o build/nspire_fly2/onchip_nspire.o build/nspire_fly2/chipcode_nspire.o build/nspire_fly2/main_bench_nspire.o
 	nspire-ld $^ -o $@ -Wl,--gc-sections
 
 bench2: build/terrane_bench2.tns

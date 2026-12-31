@@ -108,7 +108,7 @@ extern const char *const BLOCK_NAMES[B_COUNT];
 extern const uint8_t BLOCK_HARDNESS[B_COUNT];
 
 /* The shaped blocks (shapes.h) of the chunk in one slot: where (as in ChunkEdits) and which.
- * cols: a bit for each column with any. In w->blocks their cells hold air. made: another number after each change, and no
+ * In order of `at`, so that one is found in a few looks. cols: a bit for each column with any. In w->blocks their cells hold air. made: another number after each change, and no
  * two lists' alike (what world_shape remembers goes by it). */
 typedef struct {
     uint32_t cols[8], made;

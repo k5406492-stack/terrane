@@ -166,7 +166,7 @@ On Linux, or Ubuntu under WSL:
 - **PC version and tests:** `gcc`, `make` and `libsdl2-dev`. `make pc` builds `build/terrane_pc`
   (keys at the top of [pc/main_sdl.c](pc/main_sdl.c)); `make test` runs the engine's tests.
 - **Calculator version:** the [Ndless SDK](https://github.com/ndless-nspire/Ndless) with its `bin`
-  and toolchain on your `PATH`, and `gcc-arm-linux-gnueabi`, which compiles the renderer. `make`
+  and toolchain on your `PATH`, `gcc-arm-linux-gnueabi`, which compiles the renderer, and `python3`. `make`
   builds `build/terrane.tns`.
 - `tools/build.sh` builds everything and runs the groups of tests side by side.
 

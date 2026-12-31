@@ -41,6 +41,7 @@
 #include "weather.h"
 #include "screen_nspire.h"
 #include "onchip_nspire.h"
+#include "chipcode_nspire.h"
 #include <stdio.h>
 
 
@@ -96,6 +97,7 @@ static Game *game_at;
 #define game (*game_at)
 static GameLog glog;
 
+static int as_in_game;                  /* pictures are shown as the game does (as_game) */
 static void message(const char *line1, const char *line2)
 {
     draw_fill(fb, 0, 0, SCREEN_W, SCREEN_H, RGB(110, 160, 235));
@@ -103,7 +105,10 @@ static void message(const char *line1, const char *line2)
     draw_label(fb, line1, 120, 2, RGB(255, 250, 220));
     if (line2)
         draw_label(fb, line2, 145, 1, RGB(255, 250, 220));
-    lcd_blit(fb, SCR_320x240_565);
+    if (as_in_game)
+        screen_show();
+    else
+        lcd_blit(fb, SCR_320x240_565);
 }
 
 static void wait_release(void)
@@ -151,6 +156,7 @@ static uint32_t picture_sum(void)
  * game); onchip_end puts everything back. */
 static void onchip_trial(const Camera *c)
 {
+    cache_in_turn();
     uint8_t *const chip = onchip_start();
     glog_line(&glog, clock_ms(), "%s", onchip_info());
     if (!chip)
@@ -191,6 +197,29 @@ static void onchip_end(void)
     render_hot(0);
     fb = fb_own;
     onchip_stop();
+    cache_as_it_was();
+}
+
+/* The chip, the screen and the textures' quick copies as the game has them, for whole scenes; or as before again */
+__attribute__((unused)) static void as_game(int on)
+{
+    uint8_t *const chip = onchip_start();
+    if (on) {
+        screen_start();
+        chip_lay(chip);
+        const int quick = render_quick(screen_idle());
+        glog_line(&glog, clock_ms(), "as in the game: %s; %s; quick copies %d", screen_info(), chip_lay_info(), quick);
+        fb = screen_buffer();
+    } else {
+        glog_line(&glog, clock_ms(), "as in the game: %d quick copies made%s", render_quick_made(), render_stack_full ? " (THE STACK WAS TOO SMALL)" : "");
+        render_quick(0);
+        screen_stop();
+        chip_lay(0);
+        fb = fb_own;
+        if (chip)
+            render_hot_in(chip + sizeof fb_own), fb = (uint16_t *)(void *)chip;
+    }
+    as_in_game = on;
 }
 
 /* Frames shown by copying (lcd_blit, as the game did) against
@@ -493,7 +522,7 @@ static void layout_put(int what, int lay)
 {
     World *const w = &game.world;
     if (what == 0) {
-        render_lay_stack = lay;
+        render_lay_chip_stack = lay;
     } else if (what == 1) {
         render_lay_hot = lay;
         render_hot(0);                     /* (they would overlap themselves) */
@@ -513,7 +542,7 @@ static void layout_trial(void)
 {
     static const struct { int what; const char *name; } DO[] = {{0, "stack"}, {1, "hot tables"}, {2 + MAP_TOPS, "tops 16"}, {3 + MAP_TOPS, "tops 8"},
         {4 + MAP_TOPS, "tops 4"}, {2 + MAP_COLS, "columns"}, {2 + MAP_BLOCKS, "blocks"}, {0, "stack again"}, {1, "hot tables again"}};
-    int at[2 + WORLD_MAPS] = {render_lay_stack, render_lay_hot};
+    int at[2 + WORLD_MAPS] = {render_lay_chip_stack, render_lay_hot};
     memcpy(at + 2, world_lay, sizeof world_lay);
     glog_line(&glog, clock_ms(), "layout: from %08x, code %08x, game %08x; as it is %u us a frame", (unsigned)world_lay_from,
               (unsigned)(uintptr_t)render_world, (unsigned)(uintptr_t)&game, (unsigned)layout_time());
@@ -521,7 +550,7 @@ static void layout_trial(void)
         char line[160];
         int n = 0, best = 0;
         uint32_t least = ~0u, us;
-        for (int k = 0; k < CACHE_WAY / 128; k++) {
+        for (int k = 0; k < (DO[d].what ? CACHE_WAY / 128 : 9); k++) {
             layout_put(DO[d].what, k * 128);
             n += snprintf(line + n, sizeof line - (size_t)n, " %u", (unsigned)(us = layout_time()));
             if (us < least)
@@ -745,6 +774,8 @@ __attribute__((unused)) static void playing(int alive)             /* with what 
             uint32_t key[GAME_KEYS];
             game_picture_keys(&game, 2, key);
             const uint32_t b = clock_us();
+            if (chip_lay_for(render_pieces))
+                fb = screen_buffer();
             game_draw(&game, fb, 2);
             const uint32_t c = clock_us();
             screen_show();
@@ -771,13 +802,15 @@ __attribute__((unused)) static void playing(int alive)             /* with what 
 /* make ... PLAY=2: what 3.0 brought, each by itself, gone through in the same way */
 __attribute__((unused)) static void playing_new(void)
 {
-    enum { PLAIN, COWS, BARE, HORSES, GALLOP, THUNDER, NORTH, BOW, HAMLET, RAIDERS, HOLD, QUARTERS, GATE, HALL, OLDER, FAR_ISLE, FAR_TOWER, FAR_SHIP, BURIED, BURIED_DARK, SCENES, SHOTS = 90 };
-    const int first = BENCH_PLAY == 6 ? FAR_ISLE : BENCH_PLAY == 5 ? HAMLET : BENCH_PLAY == 4 ? OLDER : BENCH_PLAY == 3 ? HAMLET : 0, last = BENCH_PLAY == 5 ? HOLD : BENCH_PLAY == 6 ? SCENES : BENCH_PLAY == 4 ? FAR_ISLE : BENCH_PLAY == 3 ? OLDER : HAMLET;       /* (a minute each) */
+    enum { PLAIN, COWS, BARE, HORSES, GALLOP, THUNDER, NORTH, BOW, HAMLET, RAIDERS, HOLD, QUARTERS, GATE, HALL, OLDER, FAR_ISLE, FAR_TOWER, FAR_SHIP, BURIED, BURIED_DARK, STREET, DOORWAY, SQUARE, INSIDE, SCENES, SHOTS = 90 };
+    const int first = BENCH_PLAY == 7 ? STREET : BENCH_PLAY == 6 ? FAR_ISLE : BENCH_PLAY == 5 ? HAMLET : BENCH_PLAY == 4 ? OLDER : BENCH_PLAY == 3 ? HAMLET : 0, last = BENCH_PLAY == 7 ? SCENES : BENCH_PLAY == 5 ? HOLD : BENCH_PLAY == 6 ? STREET : BENCH_PLAY == 4 ? FAR_ISLE : BENCH_PLAY == 3 ? OLDER : HAMLET;       /* (a minute each) */
     static const char *const NAME[SCENES] = {"a meadow, looking about", "the same with three cows", "the same with three horses", "the same, saddled and in armour", "a gallop into new land", "a thunderstorm by night",
                                              "northern lights", "a rainbow", "a village by day", "the same, eight raiders in view", "the hold's court, six in it", "the hold's quarters",
                                              "the sea temple's gate", "the elder's hall", "the village as it was before 3.0",
-                                             "an End city from its gateway", "among its towers", "on the ship's deck", "the buried city", "the same, dark, the hunter near"};
-    for (int k = first; k < last && !esc(); k++) {
+                                             "an End city from its gateway", "among its towers", "on the ship's deck", "the buried city", "the same, dark, the hunter near",
+                                             "down a village's street", "before a door there", "on its square", "inside a house"};
+    for (int at = first - (BENCH_PLAY == 7); at < last && !esc(); at++) {      /* (7: the villages, the usual spot in one first) */
+        const int k = at < first ? HAMLET : at;
         message("BENCHMARK", NAME[k]);
         game_free(&game);
         if (game_init(&game, SEED, MODE_SURVIVAL))
@@ -820,6 +853,15 @@ __attribute__((unused)) static void playing_new(void)
             world_to_realm(w, REALM_END), render_set_realm(REALM_END), game.dragon.beaten = 1, game.dragon.hp = 0;
             city_spot(&c, k == FAR_SHIP ? -17 : 0, k == FAR_ISLE ? -17 : k == FAR_TOWER ? 14 : 20, &x, &z), y = c.y + (k == FAR_SHIP ? 12 : k == FAR_TOWER ? 6 : 0);
             worldgen_at(w, SEED, x, z);
+        } else if (k >= STREET) {
+            const Village *const v = village_near(SEED, 0, 0, 0);
+            int lx, lz;
+            if (k == STREET || k == SQUARE)
+                village_spot(v, VILLAGE_PLOTS + (k == SQUARE ? 0 : 5), &x, &z, &lx, &lz);
+            else
+                for (int i = 0; i < VILLAGE_PLOTS && !(k == INSIDE ? village_indoors(v, i, &x, &z) : village_door(v, i, &x, &z)); i++)
+                    ;
+            y = v->y + 1;
         } else if (k >= BURIED) {
             for (int i = 0, found = 0; i < 10000 && !found; i++) {
                 const int cx = (i % 100 - 50) * 20, cz = (i / 100 - 50) * 20;
@@ -869,6 +911,7 @@ __attribute__((unused)) static void playing_new(void)
                     a->y = FIX(g), game.horse.vy = 0;
                 game.horse.speed = game.horse.speed < FIX(12) && f > -8 ? FIX(12) : game.horse.speed;
             } else {
+                in.move_z = k == STREET && f > 40;
                 in.look_dx = k == NORTH || k == BOW ? f & 8 ? 12 : -12 : k <= HORSES ? f & 32 ? 6 : -6 : 34;
             }
             if (k == GATE || k == HALL || k == FAR_SHIP || k == FAR_TOWER)
@@ -888,6 +931,8 @@ __attribute__((unused)) static void playing_new(void)
             uint32_t key[GAME_KEYS];
             game_picture_keys(&game, 2, key);
             const uint32_t b = clock_us();
+            if (chip_lay_for(render_pieces))
+                fb = screen_buffer();
             game_draw(&game, fb, 2);
             const uint32_t c = clock_us();
             screen_show();
@@ -947,6 +992,8 @@ static void worlds_end(void)
             const uint32_t b = clock_us();
             game_update(&game, &none, 33);
             thinks += clock_us() - b;
+            if (chip_lay_for(render_pieces))
+                fb = screen_buffer();
             game_draw(&game, fb, 2);
         }
         a = (clock_us() - a) / (2 * FRAMES);
@@ -1095,7 +1142,9 @@ int main(int argc, char **argv)
         screen_trial(&c1);
         onchip_trial(&c1);
 #ifdef BENCH_LAYOUT
+        as_game(1);
         layout_trial();
+        as_game(0);
         finish("done");
         return 0;
 #endif
@@ -1118,10 +1167,14 @@ int main(int argc, char **argv)
 #endif
 #ifdef BENCH_PLAY
 #if BENCH_PLAY >= 2
+    as_game(1);
     playing_new();
+    as_game(0);
 #else
+    as_game(1);
     playing(0);
     playing(1);
+    as_game(0);
 #endif
     finish("done");
     return 0;
@@ -1636,7 +1689,9 @@ int main(int argc, char **argv)
             if (have && key == shown) {
                 clock_nap((uint32_t)draw_ms * 1000u);
             } else {
-                game_draw(&game, fb, 2);
+                if (chip_lay_for(render_pieces))
+                fb = screen_buffer();
+            game_draw(&game, fb, 2);
                 lcd_blit(fb, SCR_320x240_565);
                 shown = key, have = 1, drawn++;
                 draw_ms = clampi((int)((clock_us() - a) / 1000u), 1, 100);
@@ -1688,7 +1743,9 @@ int main(int argc, char **argv)
                         const Camera e = game_camera(&game);
                         render_boxes_over(fb, w, &e);
                     } else {
-                        game_draw(&game, fb, 2);
+                        if (chip_lay_for(render_pieces))
+                fb = screen_buffer();
+            game_draw(&game, fb, 2);
                     }
                 }
                 us[k] = (clock_us() - a) / 10;
