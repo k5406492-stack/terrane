@@ -26,7 +26,7 @@ enum { PIC_BLOCK, PIC_SPRITE, PIC_ITEM };
 #define PART_BYTES 28
 #define PIC_COLOURS 32
 #define PIC_BOXES 15             /* boxes in one creature at most */
-#define PIC_LOOKS 40             /* how many looks a creature may have */
+#define PIC_LOOKS 80             /* how many looks a creature may have */
 typedef struct {
     uint8_t w, h, su, sv, n, holes;
     uint16_t mean;
@@ -46,6 +46,7 @@ extern const PicFace *pic_faces;          /* the game's own, then the pack's */
 /* A creature's shape and skin: the pack's if it has it, else the game's own (creatures.h). A look
  * there is none of is look 0. */
 const PicModel *pic_animal(int kind, int look), *pic_foe(int kind, int look);
+const PicModel *pic_animal_only(int kind, int look);     /* that look, or 0 (not look 0 in its place) */
 /* (the game's own, if the pack's has fewer boxes than that) */
 const PicModel *pic_foe_of(int kind, int look, int boxes);
 /* Forget the pack's (for tests). */

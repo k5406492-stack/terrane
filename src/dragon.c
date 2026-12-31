@@ -1,5 +1,6 @@
 #include "dragon.h"
 #include "game.h"
+#include "city.h"
 #include "gait.h"
 #include "textures.h"
 #include "worldgen.h"
@@ -58,7 +59,12 @@ void dragon_arrive(Game *g)
 
 /* ---- flying ---- */
 
-static fix flat(fix dx, fix dz) { return fsqrt(fmul(dx, dx) + fmul(dz, dz)); }
+static fix flat(fix dx, fix dz)
+{
+    if (abs(dx) > FIX(120) || abs(dz) > FIX(120))       /* (you are out at a city: the squares wouldn't fit) */
+        return flat(dx / 256, dz / 256) * 256;
+    return fsqrt(fmul(dx, dx) + fmul(dz, dz));
+}
 
 /* On towards (tx, ty, tz), so fast, turning no quicker than it can. */
 static void fly_to(Game *g, fix tx, fix ty, fix tz, fix fast, int quick, int dt)
@@ -284,13 +290,14 @@ static void gone(Game *g)
                 world_edit(w, dx, END_FLOOR, dz, S_GATE);
     world_edit(w, 0, END_FLOOR + 4, 0, S_EGG);
     if (g->mode == MODE_SURVIVAL) {
-        drops_item(&g->drops, I_WINGS, 1, FIX(4) + FIX_ONE / 2, FIX(END_FLOOR + 1), FIX_ONE / 2);
+        if (!city_opens(g))                              /* (else they hang in a ship, far out) */
+            drops_item(&g->drops, I_WINGS, 1, FIX(4) + FIX_ONE / 2, FIX(END_FLOOR + 1), FIX_ONE / 2);
         g->xp = g->xp + 4000 > XP_MAX ? XP_MAX : g->xp + 4000;
         drops_xp(&g->drops, 100, FIX(4), FIX(END_FLOOR + 2), FIX(1));
     }
     chips_puff(&g->chips, d->x, d->y, d->z, FIX(3), 255, 230, 255, 20);
     g->changes++;
-    game_note(g, "It is over. The way home is open");
+    game_note(g, worldgen_land_kind() >= LAND_HOMES ? "It is over. The way home is open, and one further out" : "It is over. The way home is open");
     g->note_ms = 6000;
 }
 
@@ -341,7 +348,7 @@ void dragon_update(Game *g, int dt)
     if (!dragon_here(g))
         return;
     dt = dt > 100 ? 100 : dt;
-    const int prey = g->mode == MODE_SURVIVAL && !g->peaceful && !g->clock_off && size_of(p->x) < FIX(70) && size_of(p->z) < FIX(70);
+    const int prey = g->mode == MODE_SURVIVAL && g->difficulty && !g->clock_off && size_of(p->x) < FIX(70) && size_of(p->z) < FIX(70);
     d->hit_ms = d->hit_ms > dt ? d->hit_ms - dt : 0;
     d->beat = (d->beat + dt * (d->mode == D_PERCH ? DEG(40) : d->mode == D_SWOOP ? DEG(130) : DEG(230)) / 1000) & ANGLE_MASK;
     switch (d->mode) {
@@ -555,7 +562,7 @@ int dragon_boxes(const Game *g, const Camera *eye, RBox *out, int max)
     }
     if (d->heals >= 0) {                                    /* the beam from the crystal that heals it */
         crystal_at(g, d->heals, c);
-        const fix v[3] = {d->x - c[0], d->y - c[1], d->z - c[2]}, along = flat(v[0], v[2]), far = fsqrt(fmul(along, along) + fmul(v[1], v[1]));
+        const fix v[3] = {d->x - c[0], d->y - c[1], d->z - c[2]}, along = flat(v[0], v[2]), far = flat(along, v[1]);
         enum { BITS = 9 };
         for (int k = 0; k < BITS && o.n < max && far > FIX(2); k++) {
             const int light = (k + d->beat / 300) & 1;

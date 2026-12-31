@@ -122,7 +122,7 @@ SKINS = [
     ("FUR", (fur(300), (16, 16)), [], 7),
     ("CLOTH", (shares(noise(305, 1, 5), [(1, .3), (0, .5), (2, .2)]), (16, 16)), [], 7),
     # the monsters (src/foes.c)
-    # 2.0
+    # 3.0
     # you, seen from outside (src/you.c): these fit their side whatever its size (WHOLE)
     ("YOU_FACE", art("33733337 33333333 30000003 00000000 04500540 00011000 00600600 00066000"),
      [(74, 48, 34), WHITE, (40, 86, 98), (168, 108, 86), (98, 66, 46)], 12),

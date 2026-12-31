@@ -1,6 +1,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include "world.h"
+#include "fixtures.h"
+#include "worldgen.h"
 #include "assets.h"
 
 const uint8_t BLOCK_TEX[B_COUNT][3] = {
@@ -67,6 +69,16 @@ const uint8_t BLOCK_TEX[B_COUNT][3] = {
     [B_STONE_BRICKS] = {TEX_STONE_BRICKS, TEX_STONE_BRICKS, TEX_STONE_BRICKS},
     [B_PALE_STONE] = {TEX_PALE_STONE, TEX_PALE_STONE, TEX_PALE_STONE},
     [B_VIOLET] = {TEX_VIOLET, TEX_VIOLET, TEX_VIOLET},
+    [B_CORAL + 0] = {TEX_CORAL_0, TEX_CORAL_0, TEX_CORAL_0},
+    [B_CORAL + 1] = {TEX_CORAL_1, TEX_CORAL_1, TEX_CORAL_1},
+    [B_CORAL + 2] = {TEX_CORAL_2, TEX_CORAL_2, TEX_CORAL_2},
+    [B_CORAL + 3] = {TEX_CORAL_3, TEX_CORAL_3, TEX_CORAL_3},
+    [B_CORAL + 4] = {TEX_CORAL_4, TEX_CORAL_4, TEX_CORAL_4},
+    [B_EMBERITE_ORE] = {TEX_EMBERITE_ORE, TEX_EMBERITE_ORE, TEX_EMBERITE_ORE},
+    [B_SEA_STONE] = {TEX_SEA_STONE, TEX_SEA_STONE, TEX_SEA_STONE},
+    [B_SEA_BRICKS] = {TEX_SEA_BRICKS, TEX_SEA_BRICKS, TEX_SEA_BRICKS},
+    [B_SEA_DARK] = {TEX_SEA_DARK, TEX_SEA_DARK, TEX_SEA_DARK},
+    [B_SEA_LAMP] = {TEX_SEA_LAMP, TEX_SEA_LAMP, TEX_SEA_LAMP},
     [B_VOID] = {TEX_VOID, TEX_VOID, TEX_VOID},
     [B_BONE] = {TEX_BONE_TOP, TEX_BONE_SIDE, TEX_BONE_TOP},
     [B_RIFT_STONE] = {TEX_RIFT_STONE, TEX_RIFT_STONE, TEX_RIFT_STONE},
@@ -190,6 +202,16 @@ const char *const BLOCK_NAMES[B_COUNT] = {
     [B_STONE_BRICKS] = "Stone Bricks",
     [B_PALE_STONE] = "Pale Stone",
     [B_VIOLET] = "Violet Bricks",
+    [B_CORAL + 0] = "Blue Coral Block",
+    [B_CORAL + 1] = "Pink Coral Block",
+    [B_CORAL + 2] = "Purple Coral Block",
+    [B_CORAL + 3] = "Red Coral Block",
+    [B_CORAL + 4] = "Yellow Coral Block",
+    [B_EMBERITE_ORE] = "Emberite Ore",
+    [B_SEA_STONE] = "Sea Stone",
+    [B_SEA_BRICKS] = "Sea Bricks",
+    [B_SEA_DARK] = "Dark Sea Stone",
+    [B_SEA_LAMP] = "Sea Lamp",
     [B_VOID] = "The Void",
     [B_BONE] = "Bone Pillar",
     [B_RIFT_STONE] = "Rift Stone",
@@ -358,6 +380,16 @@ const uint8_t BLOCK_HARDNESS[B_COUNT] = {
     [B_STONE_BRICKS] = 30,
     [B_PALE_STONE] = 60,
     [B_VIOLET] = 30,
+    [B_CORAL + 0] = 30,
+    [B_CORAL + 1] = 30,
+    [B_CORAL + 2] = 30,
+    [B_CORAL + 3] = 30,
+    [B_CORAL + 4] = 30,
+    [B_EMBERITE_ORE] = 250,
+    [B_SEA_STONE] = 30,
+    [B_SEA_BRICKS] = 30,
+    [B_SEA_DARK] = 30,
+    [B_SEA_LAMP] = 6,
     [B_GOLD_ORE] = 60,
     [B_PALE_PLANKS] = 40,
     [B_RAIN_PLANKS] = 40,
@@ -464,15 +496,26 @@ static uint16_t in_chunk(int x, int y, int z)
     return (uint16_t)((x & (CHUNK - 1)) << 10 | (z & (CHUNK - 1)) << 6 | y);
 }
 
+static uint32_t lists_made;                  /* (one count for all lists of all worlds) */
+
+/* A village's chunk has some 240 of them, and the same cells are asked for in every picture (who walks there, the stairs'
+ * neighbours): the last answers are kept, "none" too. */
 Block world_shape(const World *w, int x, int y, int z)
 {
+    enum { KEPT = 256 };
+    static struct { uint32_t made; uint16_t at; Block id; } kept[KEPT];
     const ShapeSlot *s = &w->shapes[chunk_of(x) & (SLOTS - 1)][chunk_of(z) & (SLOTS - 1)];
     const uint16_t at = in_chunk(x, y, z);
-    if (s->cols[at >> 11] >> (at >> 6 & 31) & 1)
-        for (int i = 0; i < s->n; i++)
-            if (s->at[i] == at)
-                return s->id[i];
-    return B_AIR;
+    if (!(s->cols[at >> 11] >> (at >> 6 & 31) & 1))
+        return B_AIR;
+    const uint32_t k = (at ^ at >> 5 ^ s->made * 37u) & (KEPT - 1);
+    if (kept[k].made != s->made || kept[k].at != at) {
+        int i = 0;
+        while (i < s->n && s->at[i] != at)
+            i++;
+        kept[k].made = s->made, kept[k].at = at, kept[k].id = i < s->n ? s->id[i] : B_AIR;
+    }
+    return kept[k].id;
 }
 
 int world_shape_over(const World *w, int x, int y, int z)
@@ -486,6 +529,27 @@ int world_shape_over(const World *w, int x, int y, int z)
     return 0;
 }
 
+/* b stands in the slot now: its textures are needed */
+static int tex_note(World *w, uint32_t in[TEX_WORDS], Block b)
+{
+    const uint32_t *const has = block_tex_bits(b);
+    uint32_t more = 0;
+    for (int i = 0; i < TEX_WORDS; i++)
+        more |= has[i] & ~in[i], in[i] |= has[i];
+    if (more)
+        w->tex_made++;
+    return more != 0;
+}
+static uint32_t *tex_slot(World *w, int x, int z) { return w->tex_in[chunk_of(x) & (SLOTS - 1)][chunk_of(z) & (SLOTS - 1)]; }
+
+/* what is known of what stands beside what, in this chunk and those round it: no longer (roof_look, render.c) */
+static void stir(World *w, int x, int z)
+{
+    for (int i = -1; i <= 1; i++)
+        for (int k = -1; k <= 1; k++)
+            w->stirred[(chunk_of(x) + i) & (SLOTS - 1)][(chunk_of(z) + k) & (SLOTS - 1)]++;
+}
+
 /* b (a shaped block or B_AIR) at (x, y, z), in the list only */
 static void put_shape(World *w, int x, int y, int z, Block b)
 {
@@ -494,7 +558,7 @@ static void put_shape(World *w, int x, int y, int z, Block b)
     const uint32_t bit = 1u << (at >> 6 & 31);
     if (!b && !(s->cols[at >> 11] & bit))
         return;
-    int i = 0;
+    int i = s->cols[at >> 11] & bit ? 0 : s->n;
     while (i < s->n && s->at[i] != at)
         i++;
     if (b) {
@@ -516,6 +580,7 @@ static void put_shape(World *w, int x, int y, int z, Block b)
             s->cols[at >> 11] |= bit;
         }
         s->id[i] = b;
+        tex_note(w, tex_slot(w, x, z), b);
     } else {
         if (i == s->n)
             return;
@@ -527,6 +592,7 @@ static void put_shape(World *w, int x, int y, int z, Block b)
         if (!more)
             s->cols[at >> 11] &= ~bit;
     }
+    s->made = ++lists_made;
     w->shapes_made++;
 }
 
@@ -539,13 +605,57 @@ static void forget_shapes(World *w, int free_them)
                 free(s->at), free(s->id);
                 s->at = 0, s->id = 0, s->cap = 0;
             }
-            s->n = 0;
+            s->n = 0, s->made = ++lists_made;
             memset(s->cols, 0, sizeof s->cols);
         }
     w->shapes_made++;
 }
 
-static int whole(Block b) { return block_solid(b) && !block_shaped(b); }
+static int whole(Block b) { return (block_solid(b) && !block_shaped(b)) || shape_observer(b) || shape_dispenser(b); }
+
+/* Do the stairs b at (x, y, z) go round a corner there? (world_joins) */
+static int corner(const World *w, int x, int y, int z, Block b)
+{
+    const int side = stairs_side(b), down = stairs_down(b);
+    for (int in = 0; in < 2; in++) {                /* what is behind it bends it outwards, what is before it inwards */
+        const int to = in ? side_across(side) : side;
+        const Block n = world_get(w, x + SIDE_STEP[to][0], y, z + SIDE_STEP[to][1]);
+        if (!shape_stairs(n) || stairs_down(n) != down || (stairs_side(n) < SIDE_N) == (side < SIDE_N))
+            continue;
+        const int turn = stairs_side(n), by = in ? turn : side_across(turn);
+        const Block m = world_get(w, x + SIDE_STEP[by][0], y, z + SIDE_STEP[by][1]);
+        if (!shape_stairs(m) || stairs_down(m) != down || stairs_side(m) != side)
+            return 1 + 4 * in + turn;
+    }
+    return 0;
+}
+
+int world_buried(const World *w, int x, int y, int z, Block b, int joins)
+{
+    const int stairs = shape_stairs(b), high = stairs ? stairs_down(b) : slab_up(b), side = stairs ? stairs_side(b) : -1;     /* high: its slab is the upper half */
+    int m = 0;
+    for (int s = 0; s < 6; s++) {
+        const int nx = s < 4 ? x + SIDE_STEP[s][0] : x, ny = s < 4 ? y : y + 2 * s - 9, nz = s < 4 ? z + SIDE_STEP[s][1] : z;
+        const Block n = world_get(w, nx, ny, nz);
+        const int bit = 1 << (s < 2 ? s : s < 4 ? s + 2 : s - 2);
+        if (n == B_AIR)
+            continue;
+        if (whole(n) && leaf_kind(n) < 0)
+            m |= bit | bit << 8;
+        else if (s < 4 && shape_slab(n) && slab_up(n) == high)
+            m |= bit;
+        else if (s < 4 && shape_stairs(n) && stairs_down(n) == high) {
+            m |= bit;
+            const int same = stairs_side(n) == side && s != side && s != side_across(side), back = stairs && s == side && stairs_side(n) == side_across(side);
+            if (!joins && (same || back) && (corner(w, nx, ny, nz, n) + 3) / 4 != 1)      /* (not a corner of a quarter alone) */
+                m |= bit << 8;
+        }
+    }
+    return m;
+}
+
+/* Does a gate lie along the side s, as what is beside it needs to join on? */
+static int gate_along(Block n, int s) { return shape_fgate(n) && (((n - S_FGATE) & 3) >= SIDE_N) == (s < SIDE_N); }
 
 int world_joins(const World *w, int x, int y, int z, Block b)
 {
@@ -575,14 +685,39 @@ int world_joins(const World *w, int x, int y, int z, Block b)
     if (b == S_FENCE)
         for (int s = 0; s < 4; s++) {
             const Block n = world_get(w, x + SIDE_STEP[s][0], y, z + SIDE_STEP[s][1]);
-            if (n == S_FENCE || n == B_GLASS || whole(n))
+            if (n == S_FENCE || n == B_GLASS || whole(n) || gate_along(n, s))
                 joins |= 1 << s;
         }
+    if (shape_wall(b)) {
+        for (int s = 0; s < 4; s++) {
+            const Block n = world_get(w, x + SIDE_STEP[s][0], y, z + SIDE_STEP[s][1]);
+            if (shape_wall(n) || n == B_GLASS || n == S_PANE || whole(n) || gate_along(n, s))
+                joins |= 1 << s;
+        }
+        return joins | (block_firm(world_get(w, x, y + 1, z)) ? 16 : 0);
+    }
+    if (shape_stairs(b))
+        return corner(w, x, y, z, b);
+    if (shape_fixture(b))
+        return fixture_look(w->fixtures, w->realm, x, y, z, b);
+    if (b == S_STALK) {                          /* it goes on into more of itself, its blooms and what it grows on */
+        for (int s = 0; s < 6; s++) {
+            const Block n = s < 4 ? world_get(w, x + SIDE_STEP[s][0], y, z + SIDE_STEP[s][1]) : world_get(w, x, y + (s == 4 ? 1 : -1), z);
+            joins |= (n == S_STALK || n == S_BLOOM || (s == 5 && n == B_PALE_STONE)) << s;
+        }
+        return joins;
+    }
+    if (shape_crop(b) && crop_kind(b) >= CROP_MELON && crop_stage(b) == CROP_STAGES - 1) {      /* a stem leans to its fruit */
+        for (int s = 0; s < 4; s++)
+            if (world_get(w, x + SIDE_STEP[s][0], y, z + SIDE_STEP[s][1]) == (crop_kind(b) == CROP_MELON ? B_MELON : B_PUMPKIN))
+                return 1 + s;
+        return 0;
+    }
     if (shape_wire(b))
         for (int s = 0; s < 4; s++) {
             const int nx = x + SIDE_STEP[s][0], nz = z + SIDE_STEP[s][1];
             const Block n = world_get(w, nx, y, nz);
-            if (shape_wire(n) || shape_spark(n) || n == B_SPARK_BLOCK || n == B_LAMP || n == B_LAMP_LIT || n == B_KEG ||
+            if (shape_wire(n) || shape_spark(n) || shape_compare(n) || shape_observer(n) || shape_dispenser(n) || shape_hopper(n) || shape_sensor(n) || n == B_SPARK_BLOCK || n == B_LAMP || n == B_LAMP_LIT || n == B_KEG ||
                 shape_door(n) || shape_piston(n) ||
                 (block_firm(n) && !block_shaped(n) ? !block_firm(world_get(w, x, y + 1, z)) && shape_wire(world_get(w, nx, y + 1, nz))
                                                    : shape_wire(world_get(w, nx, y - 1, nz))))
@@ -602,9 +737,9 @@ fix world_floor(const World *w, fix x, fix y, fix z)
                 top = FIX(by + 1);
             continue;
         }
-        if (by < FLOOR(y) && b != S_FENCE)
+        if (by < FLOOR(y) && !shape_tall(b))
             continue;
-        ShapeBox box[5];
+        ShapeBox box[SHAPE_BUMPS];
         const int n = shape_bumps(b, world_joins(w, bx, by, bz, b), box);
         for (int i = 0; i < n; i++) {
             fix lo[3], hi[3];
@@ -729,7 +864,7 @@ static uint16_t column_bare(const World *w, int x, int z)
 {
     const word4 *const col = (const word4 *)(const void *)(w->blocks + WIDX(x, 0, z));
     const uint8_t *const at = (const uint8_t *)col;
-    const int high = w->cols[COL_IDX(x, z)];
+    const int high = w->cols[COL_AT(x, z)];
     int lo = high, n = 0, from = 0;
     if (high && at[high - 1] == B_WATER) {         /* (the sea or a pond: down to its bottom) */
         while (lo && (at[lo - 1] == B_WATER || !at[lo - 1]))
@@ -768,8 +903,8 @@ static uint8_t finest_height(const World *w, int x, int z)
     x &= -n, z &= -n;
     for (int i = x; i < x + n; i++)
         for (int k = z; k < z + n; k++)
-            if (w->cols[COL_IDX(i, k)] > top)
-                top = w->cols[COL_IDX(i, k)];
+            if (w->cols[COL_AT(i, k)] > top)
+                top = w->cols[COL_AT(i, k)];
     return top;
 }
 
@@ -815,7 +950,7 @@ void world_refresh_chunk(World *w, int cx, int cz)
     const int x0 = cx * CHUNK, z0 = cz * CHUNK, f = TOP_LEVELS - 1;
     for (int x = x0; x < x0 + CHUNK; x++)
         for (int z = z0; z < z0 + CHUNK; z++)
-            w->cols[COL_IDX(x, z)] = column_height(w, x, z), w->bare[COL_IDX(x, z)] = column_bare(w, x, z);
+            w->cols[COL_AT(x, z)] = column_height(w, x, z), w->bare[COL_IDX(x, z)] = column_bare(w, x, z);
     for (int x = x0; x < x0 + CHUNK; x += 1 << FINEST_LOG)
         for (int z = z0; z < z0 + CHUNK; z += 1 << FINEST_LOG)
             w->tops[f][TOP_IDX(f, x, z)] = finest_height(w, x, z);
@@ -835,9 +970,24 @@ void world_refresh_chunk(World *w, int cx, int cz)
 void world_refresh(World *w)
 {
     const int f = TOP_LEVELS - 1;
+    for (int sx = 0; sx < SLOTS; sx++)
+        for (int sz = 0; sz < SLOTS; sz++) {
+            uint32_t *const has = w->tex_in[sx][sz];
+            uint8_t here[256] = {0};
+            for (int x = sx * CHUNK; x < (sx + 1) * CHUNK; x++)
+                for (int i = 0; i < CHUNK * WORLD_H; i++)
+                    here[w->blocks[WIDX(x, 0, sz * CHUNK) + (uint32_t)i]] = 1;
+            memset(has, 0, sizeof w->tex_in[0][0]);
+            for (int i = 1; i < B_COUNT; i++)
+                if (here[i])
+                    tex_note(w, has, (Block)i);
+            for (int i = 0; i < w->shapes[sx][sz].n; i++)
+                tex_note(w, has, w->shapes[sx][sz].id[i]);
+        }
+    w->tex_made++, w->tex_put++;
     for (int x = 0; x < WORLD_XZ; x++)
         for (int z = 0; z < WORLD_XZ; z++)
-            w->cols[COL_IDX(x, z)] = column_height(w, x, z), w->bare[COL_IDX(x, z)] = column_bare(w, x, z);
+            w->cols[COL_AT(x, z)] = column_height(w, x, z), w->bare[COL_IDX(x, z)] = column_bare(w, x, z);
     for (int x = 0; x < WORLD_XZ; x += 1 << FINEST_LOG)
         for (int z = 0; z < WORLD_XZ; z += 1 << FINEST_LOG)
             w->tops[f][TOP_IDX(f, x, z)] = finest_height(w, x, z);
@@ -932,7 +1082,9 @@ int world_twin_edits(World *w)
     return bad;
 }
 
-int world_edited(const World *w, int x, int y, int z)
+int world_edited(const World *w, int x, int y, int z) { return world_changed_to(w, x, y, z) >= 0; }
+
+int world_changed_to(const World *w, int x, int y, int z)
 {
     const int cx = chunk_of(x), cz = chunk_of(z);
     const uint16_t at = (uint16_t)((x & (CHUNK - 1)) << 10 | (z & (CHUNK - 1)) << 6 | y);
@@ -940,21 +1092,25 @@ int world_edited(const World *w, int x, int y, int z)
         if (w->edits[i].cx == cx && w->edits[i].cz == cz)
             for (int k = 0; k < w->edits[i].n; k++)
                 if (w->edits[i].at[k] == at)
-                    return 1;
-    return 0;
+                    return w->edits[i].block[k];
+    return -1;
 }
 
 void world_apply_edits(World *w, int cx, int cz)
 {
     static uint8_t RAW_SHAPED[256], known;           /* the bytes that are no cubes */
     for (int i = 0; !known && i < 256; i++)
-        RAW_SHAPED[i] = (uint8_t)(i >= RAW_WART || block_shaped((Block)i));
+        RAW_SHAPED[i] = (uint8_t)(i >= RAW_CROP || block_shaped((Block)i));
     known = 1;
     /* the slot's last chunk's shaped blocks out; those just made, out of the blocks into the list */
     const int x0 = cx * CHUNK, z0 = cz * CHUNK;
     ShapeSlot *s = shapes_of(w, x0, z0);
+    stir(w, x0, z0);
     if (s->n)
-        s->n = 0, memset(s->cols, 0, sizeof s->cols), w->shapes_made++;
+        s->n = 0, s->made = ++lists_made, memset(s->cols, 0, sizeof s->cols), w->shapes_made++;
+    uint32_t *const has = tex_slot(w, x0, z0);
+    uint8_t here[256] = {0};
+    memset(has, 0, sizeof w->tex_in[0][0]), w->tex_made++;
     word4 cubes = 0;
     for (int x = x0; x < x0 + CHUNK; x++) {
         uint8_t *const row = w->blocks + WIDX(x, 0, z0);      /* a chunk's columns lie one after another */
@@ -962,6 +1118,7 @@ void world_apply_edits(World *w, int cx, int cz)
             const word4 four = *(const word4 *)(const void *)(row + q);
             if (!four || four == cubes)                       /* air, or four just looked at */
                 continue;
+            here[four & 255] = here[four >> 8 & 255] = here[four >> 16 & 255] = here[four >> 24] = 1;
             if (!(RAW_SHAPED[four & 255] | RAW_SHAPED[four >> 8 & 255] | RAW_SHAPED[four >> 16 & 255] | RAW_SHAPED[four >> 24])) {
                 cubes = four;
                 continue;
@@ -974,17 +1131,34 @@ void world_apply_edits(World *w, int cx, int cz)
                 }
         }
     }
+    for (int i = 1; i < 256; i++)
+        if (here[i] && !RAW_SHAPED[i])
+            tex_note(w, has, (Block)i);
+    if (w->realm == REALM_SURFACE && !w->hand_built)
+        worldgen_sea(w, cx, cz, put_shape);
+    worldgen_put_late(w, cx, cz, put_shape);
     const ChunkEdits *e = edits_of(w, cx, cz, 0);
     if (!e)
         return;
     int doors = 0;
     for (int i = 0; i < e->n; i++) {
         const int x = x0 + (e->at[i] >> 10), z = z0 + ((e->at[i] >> 6) & 15), y = e->at[i] & 63;
-        const Block b = e->block[i];
-        w->blocks[WIDX(x, y, z)] = (uint8_t)(block_shaped(b) ? B_AIR : b);
+        const Block b = block_plain(e->block[i]);
+        w->blocks[WIDX(x, y, z)] = (uint8_t)(!block_shaped(b) ? b : shape_sea(b) ? B_WATER : B_AIR);
+        tex_note(w, has, b);
         put_shape(w, x, y, z, block_shaped(b) ? b : B_AIR);
         doors += b == B_DOOR || b == B_DOOR_TOP;
     }
+    /* what of the sea's plants lost its hold through that */
+    for (int i = 0; i < s->n; i++)
+        if (shape_sea(s->id[i])) {
+            const int x = x0 + (s->at[i] >> 10), z = z0 + (s->at[i] >> 6 & 15), y = s->at[i] & 63;
+            const uint8_t under = w->blocks[WIDX(x, y - 1, z)];
+            const Block low = under == B_WATER ? world_shape(w, x, y - 1, z) : B_AIR;
+            if (w->blocks[WIDX(x, y, z)] == B_WATER && (under == B_WATER ? s->id[i] == S_SEA_TALL_TOP ? low == S_SEA_TALL : s->id[i] >= S_KELP && s->id[i] < S_CORAL && (low == S_KELP || low == S_KELP_TOP) : under != B_AIR))
+                continue;
+            put_shape(w, x, y, z, B_AIR), i = -1;
+        }
     /* doors from before 2.0 filled their cell: each along the side its walls run */
     for (int i = 0; doors && i < e->n; i++) {
         const Block b = e->block[i];
@@ -1044,7 +1218,7 @@ int world_in_dark(const World *w, int x, int y, int z)
                 break;
             if (world_get(w, qx, y + up, qz) != B_AIR && (up > 2 || world_get(w, qx, y + ++up, qz) != B_AIR))
                 break;
-            if (y + up >= w->cols[COL_IDX(qx, qz)]) {
+            if (y + up >= w->cols[COL_AT(qx, qz)]) {
                 out++;
                 break;
             }
@@ -1072,24 +1246,26 @@ void world_edit(World *w, int x, int y, int z, Block b)
     const int twin = w->hand_built ? -1 : deep_twin(w->realm, y, &there);
     if (twin >= 0)
         remember_there(w, twin, x, there, z, b);
-    world_set(w, x, y, z, b);
+    world_set(w, x, y, z, block_plain(b));
 }
 
 void world_set(World *w, int x, int y, int z, Block b)
 {
     if (!world_loaded(w, x, z) || (unsigned)y >= WORLD_H)
         return;
+    stir(w, x, z);
     if (w->lit_n < LIT_CHANGES)
         w->lit_at[w->lit_n++] = WIDX(x, y, z);
     else
         w->lit_n = LIT_CHANGES + 1;
+    w->tex_put += (uint32_t)tex_note(w, tex_slot(w, x, z), b);
     put_shape(w, x, y, z, block_shaped(b) ? b : B_AIR);
     if (block_shaped(b))
-        b = B_AIR;
+        b = shape_sea(b) ? B_WATER : B_AIR;
     w->blocks[WIDX(x, y, z)] = (uint8_t)b;
     if (!realm_open(w->realm))
         find_gap(w, x, z);
-    uint8_t *const col = &w->cols[COL_IDX(x, z)];
+    uint8_t *const col = &w->cols[COL_AT(x, z)];
     if (b != B_AIR ? y + 1 > *col : y + 1 == *col)
         w->line_changed[(z & (WORLD_XZ - 1)) >> 5] |= 1u << (z & 31), w->cols_changed = 1;
     if (b != B_AIR) {
@@ -1198,7 +1374,7 @@ static Pick pick(const World *w, fix ox, fix oy, fix oz, fix dx, fix dy, fix dz,
         tmax[i] = (to_edge * tdelta[i]) >> FIX_SHIFT;
     }
     if (shaped) {                       /* the one you stand in, too */
-        const Block b = world_get(w, p[0], p[1], p[2]);
+        const Block b = world_thing(w, p[0], p[1], p[2]);
         if (block_shaped(b) && !block_liquid(b) && pick_shape(w, b, p, o, d, max_dist, &pk))
             return pk;
     }
@@ -1209,7 +1385,7 @@ static Pick pick(const World *w, fix ox, fix oy, fix oz, fix dx, fix dy, fix dz,
         fix t = (fix)tmax[i];
         p[i] += step[i];
         tmax[i] += tdelta[i];
-        const Block b = world_get(w, p[0], p[1], p[2]);
+        const Block b = shaped ? world_thing(w, p[0], p[1], p[2]) : world_get(w, p[0], p[1], p[2]);
         if (block_shaped(b)) {
             if (shaped && !block_liquid(b) && pick_shape(w, b, p, o, d, max_dist, &pk))
                 break;

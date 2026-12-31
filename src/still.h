@@ -8,6 +8,7 @@
  * time, they made the picture flicker between the two):
  *   - the HUD, and animals moving: the sharp picture (kept without the HUD and, but under
  *     water, without the animals) is copied back and they are drawn over it;
+ *   - water, lava and portals (KEY_LIVE): their dots are put anew in the sharp picture itself (render_live_beat);
  *   - the sun, moon and stars moving (a step every 0.17 s, when they show), chunks and far
  *     land being made, and the daylight changing (KEY_LIGHT; every step of dusk and dawn
  *     used to show a blurred picture): a fresh sharp picture is made behind the one shown.

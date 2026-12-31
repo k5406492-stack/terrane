@@ -57,7 +57,39 @@ enum {
     I_LATE_END = I_SPLASH + 16,
     /* 2.5: the later cubes, a way on, so that things to come needn't move them (saves keep numbers) */
     I_CUBES_2 = 320,
-    I_END = B_COUNT > B_CUBES_2 ? I_CUBES_2 + B_COUNT - B_CUBES_2 : (int)I_LATE_END
+    I_CUBES_2_END = I_CUBES_2 + B_COUNT - B_CUBES_2,
+    /* 3.0: to build with, to write on, to grow, for machines, out of the sea */
+    I_NEW = 384,
+    I_SLAB_2 = I_NEW,                                            /* MAT_* from MATS_1 */
+    I_STAIRS_2 = I_SLAB_2 + MATS_2,
+    I_TRAP = I_STAIRS_2 + MATS_2, I_FGATE,
+    I_WALL,                                                      /* WALL_* */
+    I_SIGN = I_WALL + WALLS,
+    I_ANVIL,                                                     /* and two worn ones */
+    I_BOOK = I_ANVIL + 3, I_RUNE_BOOK,
+    I_CARROT, I_POTATO, I_BAKED_POTATO, I_MELON_SEEDS, I_PUMPKIN_SEEDS,
+    I_HOPPER, I_OBSERVER, I_COMPARATOR, I_DISPENSER, I_DROPPER,
+    I_SEAGRASS, I_KELP, I_DRIED_KELP, I_SALMON, I_COOKED_SALMON,
+    I_CORAL,                                                     /* CORAL_* */
+    I_SADDLE = I_CORAL + CORALS, I_BARDING,                      /* a horse's armour: iron, gold, umbrite */
+    I_LEAD = I_BARDING + 3,
+    I_CHARM = I_LEAD + 1,                                        /* a life charm: in your hand or at your side it saves you once */
+    I_GOLD_HELM, I_EMBER_SCRAP, I_EMBERITE, I_PATTERN,           /* the metal above umbrite */
+    I_FORGED,                                                    /* of it: pick, axe, spade, sword, hoe */
+    I_CLAD = I_FORGED + 5,                                       /* helmet, coat, leggings, boots */
+    I_TRIDENT = I_CLAD + 4, I_SEA_SHARD, I_SEA_CRYSTALS, I_SEA_MAP,                         /* out of the ocean temples */
+    I_SCUTE, I_WOLF_COAT,                                        /* pets (pets.h) */
+    I_COMPOSTER, I_LECTERN, I_SMITHING, I_MAPPING, I_FLETCHING, I_CUTTER, I_SMOKER,       /* what folk work at (S_HOME and on) */
+    I_POT, I_HANG, I_PAINTING,
+    I_BANNER,                                                    /* WOOL_*; wear: its pattern | the pattern's colour << 3 */
+    I_STAND = I_BANNER + 6, I_CAMPFIRE,
+    I_BED_2,                                                     /* white, red, yellow, blue, black */
+    I_RUG = I_BED_2 + BED_COLOURS,                               /* WOOL_* */
+    I_BLOOM = I_RUG + 6, I_VOID_FRUIT, I_POPPED, I_VOID_ROD, I_SHELL,
+    I_BOX,                                                       /* + its colour; enchant: which box's things are in it (chests.h, BOX_Y) */
+    I_SENSOR = I_BOX + 6, I_ECHO, I_LAST_COMPASS,
+    I_NEW_END,
+    I_END = I_NEW_END
 };
 /* What is in a bottle. Whether it lasts longer or is stronger stands where another thing's rune does. */
 enum { BREW_WATER, BREW_BITTER, BREW_HEALING, BREW_HARMING, BREW_REGEN, BREW_POISON, BREW_SWIFT, BREW_SLOW, BREW_STRENGTH, BREW_WEAK,
@@ -66,15 +98,18 @@ enum { BREW_PLAIN, BREW_LONG, BREW_STRONG };
 static inline int item_splash(int i) { return i >= I_SPLASH && i < I_SPLASH + BREWS; }
 static inline int item_potion(int i) { return i >= I_POTION && i < I_SPLASH + BREWS; }       /* either */
 static inline int item_brew(int i) { return (i - I_POTION) % BREWS; }
-/* the things with a name and a picture of their own: I_STICK .., then I_LATE .. */
-#define ICON_COUNT (I_CUBES - ITEM_FIRST + I_LATE_END - I_LATE)
-#define ICON_ITEM(n) ((n) < I_CUBES - ITEM_FIRST ? ITEM_FIRST + (n) : I_LATE + (n) - (I_CUBES - ITEM_FIRST))
-#define ICON_OF(i) ((i) >= ITEM_FIRST && (i) < I_CUBES ? (i) - ITEM_FIRST : (i) >= I_LATE && (i) < I_LATE_END ? (i) - I_LATE + I_CUBES - ITEM_FIRST : -1)
+/* the things with a name and a picture of their own: I_STICK .., then I_LATE .., then I_NEW .. */
+#define ICON_COUNT (I_CUBES - ITEM_FIRST + I_LATE_END - I_LATE + I_NEW_END - I_NEW)
+#define ICON_LATE (I_CUBES - ITEM_FIRST)
+#define ICON_NEW (ICON_LATE + I_LATE_END - I_LATE)
+#define ICON_ITEM(n) ((n) < ICON_LATE ? ITEM_FIRST + (n) : (n) < ICON_NEW ? I_LATE + (n) - ICON_LATE : I_NEW + (n) - ICON_NEW)
+#define ICON_OF(i) ((i) >= ITEM_FIRST && (i) < I_CUBES ? (i) - ITEM_FIRST : (i) >= I_LATE && (i) < I_LATE_END ? (i) - I_LATE + ICON_LATE \
+                    : (i) >= I_NEW && (i) < I_NEW_END ? (i) - I_NEW + ICON_NEW : -1)
 /* The item a block is held as, and the block an item is put down as (0: it is no cube). */
 #define ITEM_OF(b) ((b) < B_CUBES ? (int)(b) : (b) < B_CUBES_2 ? I_CUBES + (int)(b) - B_CUBES : I_CUBES_2 + (int)(b) - B_CUBES_2)
 static inline int item_cube(int i)
 {
-    return i < B_HELD ? i : i >= I_CUBES && i < I_MORE ? i - I_CUBES + B_CUBES : i >= I_CUBES_2 && i < I_END ? i - I_CUBES_2 + B_CUBES_2 : 0;
+    return i < B_HELD ? i : i >= I_CUBES && i < I_MORE ? i - I_CUBES + B_CUBES : i >= I_CUBES_2 && i < I_CUBES_2_END ? i - I_CUBES_2 + B_CUBES_2 : 0;
 }
 
 #define STACK_MAX 64
@@ -82,14 +117,19 @@ static inline int item_cube(int i)
 #define BAG_SLOTS 36          /* 0-8 the hotbar, 9-35 the backpack */
 #define GRID_CELLS 9          /* the crafting grid, 3 x 3 */
 
-/* wear: how much of its life a tool or armour has used; enchant: what is on it (ENCHANT). Every
- * way a slot moves must take them along: whole slots, or inv_put. */
+/* wear: how much of its life a tool or armour has used; enchant: the runes on it (ENCHANT), two bits
+ * each. Every way a slot moves must take them along: whole slots, or inv_put. */
 typedef struct {
     Item item;
     uint16_t wear;
-    uint8_t count, enchant;
+    uint32_t count : 8, enchant : 24;
 } Slot;
 
+/* What an umbrite thing becomes with emberite and a pattern (0: nothing); is it of emberite? */
+int item_forged(int i);
+/* its Slot.enchant is no rune: a potion's strength, the number of a lurker's box */
+static inline int item_tagged(int i) { return item_potion(i) || (i >= I_BOX && i < I_SENSOR); }
+static inline int item_emberite(int i) { return i == I_EMBER_SCRAP || i == I_EMBERITE || (i >= I_FORGED && i < I_CLAD + 4) || i == ITEM_OF(B_EMBERITE_ORE); }
 static inline int item_is_block(int i) { return i > B_AIR && item_cube(i) != 0; }
 /* Is this a real item: a block you can hold (not air, water or a door's top half) or one of I_STICK..? */
 int item_valid(int i);
@@ -101,10 +141,10 @@ int item_stack(int i);
 int item_drop(int block, int x, int y, int z);
 /* And how many of it, at least and at most. */
 int item_drop_most(int block, int *least);
-/* The pick a block needs: 0 none (hand is fine), 1 wood, 2 stone, 3 iron (4 umbrite: none
+/* The pick a block needs: 0 none (hand is fine), 1 wood, 2 stone, 3 iron, 4 umbrite (5 emberite: none
  * needs it, it is just the quickest). */
 int block_needs(int block);
-/* What kind of tool an item is, and its level in *level (1 wood .. 4 umbrite; 0: none). */
+/* What kind of tool an item is, and its level in *level (1 wood .. 4 umbrite, 5 emberite; 0: none). */
 enum { TOOL_NONE, TOOL_PICK, TOOL_AXE, TOOL_SPADE, TOOL_SWORD, TOOL_HOE };
 int item_tool(int item, int *level);
 /* How hard a blow with it is, in points of a creature's health (foes.h): 1 with bare hands. */
@@ -131,15 +171,18 @@ int item_armour(int item);
 int item_smelted(int item);
 int item_burns(int item);
 
-/* What a rune table can put on a thing: one kind, level 1 .. 3. */
-enum { E_NONE, E_SWIFT, E_LASTING, E_PLENTY, E_KEEN, E_WARDING, E_FORCE, ENCHANTS };
-#define ENCHANT(kind, level) ((uint8_t)((kind) << 2 | (level)))
-static inline int enchant_kind(uint8_t e) { return e >> 2; }
-static inline int enchant_level(uint8_t e, int kind) { return e >> 2 == kind ? e & 3 : 0; }
+/* The runes a thing can have (runes.c): each kind at a level of 1 .. enchant_most. SILK and MENDING have
+ * only one, and MENDING doesn't come from the table: from chests, the water, a librarian. Nor does SWIFT SNEAK
+ * (E_HUSH): only from the buried city's chests. */
+enum { E_NONE, E_SWIFT, E_LASTING, E_PLENTY, E_KEEN, E_WARDING, E_FORCE, E_SILK, E_MEND, E_SOFT, E_LOYAL, E_HUSH, ENCHANTS };
+#define ENCHANT(kind, level) ((uint32_t)(level) << 2 * ((kind) - 1))
+static inline int enchant_level(uint32_t e, int kind) { return (int)(e >> 2 * (kind - 1) & 3); }
+int enchant_most(int kind);
 int enchant_fits(int item, int kind);
-int enchant_valid(int item, uint8_t e);               /* (a potion's BREW_LONG or BREW_STRONG too) */
+int enchant_valid(int item, uint32_t e);              /* (a potion's BREW_LONG or BREW_STRONG too) */
 int brew_can(int brew, int variant);                  /* is there such a potion? */
-const char *enchant_name(uint8_t e);                  /* "SWIFT II" */
+const char *enchant_name(uint32_t e);                 /* "Swift II": the first of them */
+const char *enchant_tells(int kind);                  /* "digs quicker" */
 /* One use of it: its wear goes up (sparing it, now and then, when LASTING: rnd). 1: it broke,
  * and the slot is empty. */
 int slot_wear(Slot *s, int by, uint32_t rnd);
@@ -167,6 +210,7 @@ int inv_add(Slot *inv, int item, int n);
 void inv_put(Slot *inv, Slot *s);
 void slots_put(Slot *to, int slots, Slot *s);         /* the same for a chest's */
 int inv_room(const Slot *inv, int item);              /* how many more of item fit */
+int item_matches(int item, int want);                 /* is it that, or one of that group? */
 int inv_count(const Slot *inv, int want);             /* want may be a group (RG_...) */
 void inv_take(Slot *inv, int want, int n);            /* takes from the backpack first */
 
@@ -183,7 +227,7 @@ typedef struct {
 } Recipe;
 extern const Recipe RECIPES[];
 extern const int RECIPE_COUNT;
-#define RECIPES_MAX 160       /* what the recipe book has room for */
+#define RECIPES_MAX 240       /* what the recipe book has room for */
 const char *group_name(int want);                     /* "LOG", "SAND" or the item's name */
 int recipe_ok(const Slot *inv, const Recipe *r);      /* the ingredients are there, and room */
 int recipe_make(Slot *inv, const Recipe *r);          /* 0 made, -1 not */

@@ -36,6 +36,8 @@ extern int render_clouds;  /* clouds, whenever the sun and stars are shown */
 
 /* 2^32 / |d| from the renderer's lookup table (for tests; needs render_init). */
 uint32_t render_inverse(fix d);
+/* v / a without dividing, exactly; wide: in dots of the screen (for tests). */
+int render_over(fix v, fix a, int wide);
 
 /* The unit vector the camera looks along. */
 void camera_forward(const Camera *c, fix *fx, fix *fy, fix *fz);
@@ -65,6 +67,16 @@ uint32_t render_table_sum(void);
 void render_set_day(int light, int sun, int sky_things);
 /* Bad weather, 0 .. 256, for the next render_set_day: a grey sky and a duller light. */
 void render_set_storm(int amount);
+/* A rainbow opposite the sun: 0 none .. 8. (amount of render_set_storm past 256, to 384: a thunderstorm) */
+void render_set_bow(int amount);
+/* The moon's phase: 0 full, 1 to 3 waning, 4 new, 5 to 7 waxing. */
+void render_set_moon(int phase);
+/* Over the finished view, where it is still open sky (how many dots, or pairs of them, were drawn): a shooting star
+ * that began that way and is `done` 256ths of its way; and the northern lights at the time ms, amount 0 .. 256. */
+int render_shooting_star(uint16_t *fb, const Camera *c, int yaw, int up, int done);
+int render_aurora(uint16_t *fb, const Camera *c, int amount, int ms);
+/* Lamplight fades across the faces it falls on (0: each evenly lit; for comparing). */
+extern int render_soft;
 void render_day_now(void);
 /* How many whole bands render_world rebuilt for the light since the last call (for logs). */
 int render_day_work(void);
@@ -93,9 +105,28 @@ void render_light_at(int light, int realm, int underground, int rgb[3]);
 void render_set_realm(int realm);
 /* You see in the dark (a potion of night sight): caves fade out far less. The day is render_set_day's. */
 void render_set_sight(int on);
-/* Come to another realm, the loading screen still up: build them all now rather than a piece a frame (back from the Ember
- * the first second ran at two thirds of the speed). Not at the World's End, which has no caves. */
-void render_arrived(void);
+/* The dark closes in underground: 0 not at all .. RENDER_DARKS, where you see a dozen blocks. */
+#define RENDER_DARKS 8
+void render_set_dark(int amount);
+/* Come to another realm, or to a world just made or read, the loading screen still up: build all the tables now rather than a piece a frame
+ * (the first seconds ran at nine tenths of the speed, back from the Ember at two thirds). Not the caves' at the World's End. */
+void render_arrived(const World *w);
+/* how many textures have light tables now, and how many of them are still being built */
+int render_places(int *waiting);
+
+/* Water ripples and falls, lava heaves, portals turn: ms is where in time (it goes round every 1,200,000), below 0
+ * all stand as their pictures are. render_waves 0: always. */
+extern int render_waves;
+void render_set_waves(int ms);
+/* Small plants within 8 blocks lean with the wind at this time (ms; under 0: they stand), `wind` 256ths of a strong one.
+ * A still picture keeps them as they last stood. render_wind 0 (Options): always as their pictures are. */
+extern int render_wind;
+void render_set_wind(int ms, int wind);
+/* A picture made in parts keeps still when done, but for its dots of those: render_live_beat puts them in fb, that picture, as
+ * they are at this time. render_live_key: changes when that would change something (0: nothing in it moves). */
+int render_live_dots(void);
+uint32_t render_live_key(void);
+void render_live_beat(uint16_t *fb);
 
 /* A box to draw over the world (animals, part G): centre, half sizes along its own axes
  * (x across, z forward) turned by yaw, and a colour; glow: not darkened by night. group:
@@ -171,7 +202,9 @@ void render_set_crack(int x, int y, int z, int stage);
 /* Where a point is on the screen; 0 if it isn't. */
 int render_spot(const Camera *cam, fix x, fix y, fix z, int *px, int *py);
 extern int render_boxes_drawn;      /* boxes the last frame drew */
-extern int render_shapes_drawn;     /* and shaped blocks (shapes.h) */
+extern int render_shapes_drawn;
+/* How a thing looks flat (16 x 16, see-through where SPRITE_KEY is), for frames and fires: the game sets it. */
+extern const uint16_t *(*render_picture)(int item);     /* and shaped blocks (shapes.h) */
 /* whether the last frame showed the sun, the moon or a star (so their moving matters) */
 extern int render_sky_shown;
 /* render_boxes_later set: the next picture is drawn without its boxes (render_boxes_left

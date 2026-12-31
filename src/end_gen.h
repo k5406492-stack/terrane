@@ -115,6 +115,8 @@ int worldgen_end_floor(uint32_t seed, int x, int z)
     return y ? y + 1 : -1;
 }
 
+#include "city_gen.h"
+
 static void end_make(Gen *g)
 {
     const uint32_t es = g->seed;
@@ -124,7 +126,8 @@ static void end_make(Gen *g)
     for (int cx = floordiv(g->x0, END_CELL); cx <= floordiv(g->x0 + CHUNK - 1, END_CELL); cx++)
         for (int cz = floordiv(g->z0, END_CELL); cz <= floordiv(g->z0 + CHUNK - 1, END_CELL); cz++) {
             Isle o;
-            if (!end_isle(es, cx, cz, &o) || o.x + o.r + 4 < g->x0 || o.x - o.r - 4 >= g->x0 + CHUNK ||
+            City c;
+            if (!end_isle(es, cx, cz, &o) || worldgen_city(g->w->seed, o.x, o.z, CITY_REACH + o.r + 6, &c) || o.x + o.r + 4 < g->x0 || o.x - o.r - 4 >= g->x0 + CHUNK ||
                 o.z + o.r + 4 < g->z0 || o.z - o.r - 4 >= g->z0 + CHUNK)
                 continue;
             for (int x = g->x0; x < g->x0 + CHUNK; x++)
@@ -136,7 +139,15 @@ static void end_make(Gen *g)
                 }
             if (o.tower)
                 end_tower(g, &o);
+            const uint32_t h = hash3(es + 31, cx, 0, cz);
+            for (int k = 0; k < (int)(h & 3) && land_kind >= LAND_HOMES && o.r >= 11; k++) {
+                const int a = 6 + (int)(h >> (4 + k)) % 2, away = k == 1 ? -a : a, across = (int)(h >> (8 + 3 * k)) % 7 - 3;
+                void_plant_at(g, o.x + (k & 1 ? across : away), o.top, o.z + (k & 1 ? away : across), h >> (6 + k));
+            }
         }
+    City c;
+    if (worldgen_city(g->w->seed, g->x0 + CHUNK / 2, g->z0 + CHUNK / 2, CITY_REACH + CHUNK / 2, &c))
+        city_build(g, &c), city_plants(g, &c);
     if (abs(g->x0 + CHUNK / 2) > END_R + 12 || abs(g->z0 + CHUNK / 2) > END_R + 12)
         return;
     for (int i = 0; i < END_PILLARS; i++) {

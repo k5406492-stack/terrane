@@ -25,6 +25,7 @@ typedef struct Input {
     int ok, back;            /* Enter, Esc there (and on the knocked-out screen) */
     int skip_time;           /* creative: move the time of day on (SKIP_TIME_MS) */
     int view;                /* the next camera: your eyes, behind you, in front of you */
+    int typed;               /* a letter for a sign ('\b': one back), only while g->sign >= 0 */
 } Input;
 
 typedef struct {
@@ -51,9 +52,11 @@ typedef struct {
     fix duck;                /* how much lower the eyes are for it */
     int hungry;              /* too hungry to run */
     int slowed;              /* (drawing a bow, eating) */
+    int hush;                /* the SWIFT SNEAK on your leggings: 0 .. 3 */
     int winged, gliding;     /* wings on your back (2.7); they carry you */
     int pace, leap, feather; /* potions (2.8): on foot so many 256ths quicker (under 0: slower); a higher jump (1, 2);
                               * falling softly. The game sets them (brew.h) */
+    int lift_ms;             /* a lurker's bolt (3.0): you rise, whether you want to or not */
     int jump_was;
 } Player;
 

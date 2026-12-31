@@ -156,7 +156,7 @@ int brew_makes(const Slot *bottle, int with, Slot *out)
                 brew = BASE[k].makes, found = 1;
     }
     if (found)
-        *out = (Slot){.item = (Item)((splash ? I_SPLASH : I_POTION) + brew), .count = 1, .enchant = (uint8_t)variant};
+        *out = (Slot){.item = (Item)((splash ? I_SPLASH : I_POTION) + brew), .count = 1, .enchant = (uint32_t)variant};
     return found;
 }
 
@@ -296,19 +296,39 @@ void brew_drink(Game *g, int brew, int variant)
         g->burn_ms = 0;
 }
 
-void brew_throw(Game *g, const Slot *s)
+void brew_lob(Game *g, const Slot *s, fix x, fix y, fix z, fix vx, fix vy, fix vz)
 {
-    const Camera c = game_camera(g);
-    fix fx, fy, fz;
     Flask *f = &g->flasks.f[0];
     for (int k = 1; k < FLASKS; k++)              /* a free one, or the oldest */
         if (g->flasks.f[k].ms < f->ms)
             f = &g->flasks.f[k];
+    *f = (Flask){.x = x, .y = y, .z = z, .vx = vx, .vy = vy, .vz = vz, .ms = THROW_MS, .brew = (uint8_t)item_brew(s->item), .variant = (uint8_t)s->enchant};
+}
+
+void brew_throw(Game *g, const Slot *s)
+{
+    const Camera c = game_camera(g);
+    fix fx, fy, fz;
     camera_forward(&c, &fx, &fy, &fz);
-    *f = (Flask){.x = c.x, .y = c.y - FIX_ONE / 8, .z = c.z, .vx = fx * THROW_SPEED, .vy = fy * THROW_SPEED + FIX(3), .vz = fz * THROW_SPEED,
-                 .ms = THROW_MS, .brew = (uint8_t)item_brew(s->item), .variant = s->enchant};
+    brew_lob(g, s, c.x, c.y - FIX_ONE / 8, c.z, fx * THROW_SPEED, fy * THROW_SPEED + FIX(3), fz * THROW_SPEED);
     game_use_one(g);
     hand_do(&g->hand, HAND_PUT);
+}
+
+/* The colour of an effect you are under, the n-th by turns; -1: none. */
+int brew_shown(const Effects *e, int n)
+{
+    int on = 0, k = 0;
+    for (int i = 0; i < EFFECTS; i++)
+        on += e->ms[i] > 0;
+    if (!on)
+        return -1;
+    for (n %= on; k < EFFECTS && (e->ms[k] <= 0 || n-- > 0);)
+        k++;
+    for (int b = 0; b < BREWS; b++)
+        if (OF[b].fx == k)
+            return brew_colour(b);
+    return RGB(150, 120, 230);
 }
 
 /* How much of it reaches a body whose middle is (dx, dy, dz) off: 256 all, 0 none. */
@@ -328,6 +348,7 @@ void brew_splash(Game *g, int brew, int variant, fix x, fix y, fix z)
     const int fx = brew_effect(brew, variant, &level, &ms), now = brew_at_once(brew, variant);
     chips_puff(&g->chips, x, y + FIX_ONE / 4, z, FIX_ONE, OF[brew].r, OF[brew].g, OF[brew].b, 14);
     chips_puff(&g->chips, x, y, z, FIX_ONE / 4, 200, 220, 230, 4);
+    motes_add(&g->motes, M_SWIRL, x, y + FIX_ONE / 2, z, FIX(1), 160, brew_colour(brew), 18);
     int much = reaches(p->x - x, p->y + P_HEIGHT / 2 - y, p->z - z);
     if (much && !g->knocked_out) {
         if (fx >= 0)

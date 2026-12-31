@@ -1307,6 +1307,70 @@ DRIP = [(104, 80, 66), (122, 96, 80), (138, 110, 92), (156, 128, 108)]
 MOSSY = [(70, 88, 36), (84, 104, 42), (98, 120, 48), (116, 138, 58)]
 GEODE = [(96, 68, 156), (124, 90, 188), (152, 116, 212), (196, 166, 242)]
 TUFF = [(86, 88, 80), (100, 102, 94), (114, 116, 107), (132, 134, 124)]
+CORAL = [[(36, 62, 168), (52, 88, 208), (76, 116, 230), (118, 156, 246)], [(176, 58, 124), (214, 86, 158), (234, 116, 180), (250, 164, 212)],
+         [(116, 28, 124), (150, 44, 160), (178, 66, 188), (212, 112, 220)], [(142, 22, 32), (184, 34, 44), (212, 58, 62), (236, 104, 98)],
+         [(184, 148, 24), (216, 184, 38), (238, 210, 62), (252, 236, 122)]]
+
+
+def coral_block(k):
+    """knobs with dark pits between them, one colour each"""
+    px = tones(CORAL[k], (20, 32, 30, 18), field(640 + k, 3, 2, .5))
+    rnd = random.Random(660 + k)
+    for _ in range(15):
+        x, y = rnd.randrange(S), rnd.randrange(S)
+        px[y][x] = tuple(c * 3 // 5 for c in CORAL[k][0])
+        px[(y - 1) % S][x] = CORAL[k][3]
+        px[y][(x + 1) % S] = CORAL[k][0]
+    return px
+
+
+# the metal above umbrite, in its rock: dark, ringed, a little violet, with bright rims
+EMBERITE = [(52, 40, 42), (70, 54, 54), (90, 70, 66), (120, 94, 82)]
+
+
+def emberite_ore():
+    px = tones(EMBERITE, (24, 34, 28, 14), field(680, 4, 1, .3))
+    for cx, cy, r in ((4, 5, 3), (11, 4, 2), (10, 11, 3), (3, 13, 2)):      # rings, like a cut through coiled scrap
+        for y in range(S):
+            for x in range(S):
+                dx, dy = (x - cx + 8) % S - 8, (y - cy + 8) % S - 8
+                d = round((dx * dx + dy * dy) ** .5)
+                if d == r:
+                    px[y][x] = (152, 118, 98) if dx + dy < 0 else (40, 30, 34)
+                elif d == r - 2 and r > 2:
+                    px[y][x] = (184, 146, 116) if dx + dy <= 0 else (104, 70, 62)
+    return px
+
+
+# the temples in the sea
+SEASTONE = [(70, 122, 112), (90, 146, 132), (112, 168, 150), (146, 196, 174)]
+SEABRICK = [(78, 142, 130), (94, 162, 148), (112, 180, 164), (142, 204, 188)]
+SEADARK = [(34, 66, 58), (42, 80, 70), (52, 94, 82), (68, 114, 100)]
+
+
+def sea_stone():
+    """Pale plates with darker seams that wander between them."""
+    px = stones([SEASTONE[0], SEASTONE[1], SEASTONE[2], SEASTONE[3]], 690, 3, (56, 98, 98))
+    rnd = random.Random(691)
+    for _ in range(14):
+        x, y = rnd.randrange(S), rnd.randrange(S)
+        px[y][x] = (124, 142, 170)
+    return px
+
+
+def sea_lamp():
+    """Light behind a net of thin pale bars."""
+    f = field(692, 3, 3, .3)
+    px = [[((214, 236, 232), (230, 246, 242), (246, 254, 252))[min(2, int(f[y][x] * 3.2))] for x in range(S)] for y in range(S)]
+    for i in range(S):
+        for a, b in ((0, i), (i, 0), (15, i), (i, 15)):
+            px[a][b] = (120, 162, 158) if (i // 2) % 2 else (150, 188, 182)
+        if 2 < i < 13:
+            for a, b in ((i, 5), (i, 10), (5, i), (10, i)):
+                px[a][b] = (176, 208, 204)
+    return px
+
+
 MURK = [(6, 18, 24), (10, 28, 36), (14, 38, 48), (18, 50, 62)]
 MURKLIT = [(28, 104, 116), (40, 150, 158), (74, 206, 206)]
 
@@ -1482,7 +1546,7 @@ TEX = {
     "furnace_lit": furnace_lit(), "soil": tilled(False), "wet_soil": tilled(True),
     "wool": tones([(206, 204, 198), (222, 221, 216), (234, 233, 229), (244, 244, 241)], (16, 32, 34, 18), field(320, 2, 2, .7)),
     "rune_top": rune(True), "rune_side": rune(False),
-    # 2.0
+    # 3.0
     "obsidian": tones(OBSIDIAN, (32, 34, 24, 10), field(450, 3, 2, .2)), "spark_ore": ore(SPARK, 451), "spark_block": spark_block(),
     "wire_off": spark_block(False), "lamp": spark_lamp(False), "lamp_lit": spark_lamp(True),
     "keg_side": keg(False), "keg_top": keg(True), "gold_ore": ore(GOLDEN, 452),
@@ -1523,6 +1587,13 @@ TEX = {
     "slime": slime(),
     # 2.7
     "stone_bricks": stone_bricks(), "pale_stone": pale_stone(), "violet": violet(), "void": [[(24, 16, 33)] * S for _ in range(S)],
+    # 3.0
+    "anvil": metal([(54, 54, 58), (66, 66, 71), (78, 78, 83), (96, 96, 102)], 620),
+    "hopper": metal([(48, 50, 54), (60, 62, 67), (72, 74, 80), (90, 92, 98)], 621),
+    "observer": stones([(84, 84, 86), (102, 102, 104), (118, 118, 120), (138, 138, 140)], 622, 3, (66, 66, 69)),
+    "coral_0": coral_block(0), "coral_1": coral_block(1), "coral_2": coral_block(2), "coral_3": coral_block(3), "coral_4": coral_block(4),
+    "emberite_ore": emberite_ore(), "sea_stone": sea_stone(), "sea_bricks": slab_bricks(SEABRICK, 693, (60, 112, 106), 8, 8),
+    "sea_dark": slab_bricks(SEADARK, 694, (22, 46, 42), 4, 16), "sea_lamp": sea_lamp(),
 }
 ORDER = list(TEX)
 

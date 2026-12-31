@@ -3,7 +3,15 @@
  * check number over the whole file means a damaged or foreign file is refused, never
  * half-read.
  *
- * Version 12 (written now, 2.8; version 11 is that without its last two parts, what is on your arm and 2.8's things; version 10 is that without the dragon and 2.7's blocks and things; version 9 is that without its last three parts and 2.6's blocks; version 8 has a chunk's realm in its count, below, no third byte of
+ * Version 14 (written now, 3.0) has more behind everything told below: the signs (version 13), the slots whose runes need
+ * more than a byte (13), and then parts, so that more can come: their number (4), and per part: what it is (4), its
+ * length (4) and so many bytes. One that is missing is as new; one nobody knows is refused. The parts:
+ *   1   the world: its name (16 letters, the rest 0), mornings since it began (4), a number that is highest in the
+ *       world played last (4), monsters defeated (4), advancements (8, a bit each: deeds.h), 1 if your things fall when
+ *       you die, 3 zero bytes
+ * and byte 51 is how hard it is (0 peaceful, 1 easy, 2 normal, 3 hard; before, 1: no hostile creatures).
+ *
+ * Version 12 (2.8; version 11 is that without its last two parts, what is on your arm and 2.8's things; version 10 is that without the dragon and 2.7's blocks and things; version 9 is that without its last three parts and 2.6's blocks; version 8 has a chunk's realm in its count, below, no third byte of
  * an item's number and all shaped blocks among the first 256; version 7 is that without its last three parts, version 6 also without the
  * ember world and the later items):
  *   0   "STRATA WORLD 12\n" (up to version 9 a digit less, and a 0 byte)
@@ -92,7 +100,7 @@ typedef struct {
     uint32_t seed;
     fix x, y, z;
     int yaw, pitch;
-    int mode, slot, health, peaceful;
+    int mode, slot, health, difficulty;
     fix spawn_x, spawn_y, spawn_z;
     uint32_t day_ms;          /* version 2 byte 112 (0, morning, in older ones) */
     int realm;                /* byte 116 */
@@ -110,9 +118,17 @@ typedef struct {
     long boats, seen;         /* version 8 */
     long falls, carts;        /* version 10 */
     long stands;              /* version 12 */
+    long signs, runes;        /* version 13 */
+    /* version 14 (older ones: no name, keeping your things, the first day) */
+    char name[WORLD_NAME + 1];
+    int drops_all;
+    uint32_t days, played, slain, deeds[2];
     int dragon, broken, beaten;     /* version 11: its health, the crystals gone, 1 beaten + 2 the ending seen */
 } SaveInfo;
 
+/* The same save with another name in it: a new buffer (free it) and its length; 0 if it is too old to hold
+ * one (before version 13), -1 no memory. */
+long save_named(const uint8_t *buf, long len, const char *name, uint8_t **out);
 /* Check a whole save: 0 and fills info if it is right in every part, -1 if not. */
 int save_check(const uint8_t *buf, long len, SaveInfo *info);
 /* Put a checked save's changed blocks into w (world_remember). -1 if memory ran out. */

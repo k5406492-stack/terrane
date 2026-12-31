@@ -27,4 +27,7 @@ int weather_shows(const Weather *z, const World *w, fix x, fix y, fix zz);
 /* The drops, over the picture; light: the day's, 0 .. 256. How many were drawn. */
 int weather_draw(const Weather *z, uint16_t *fb, const World *w, const Camera *c, int light);
 
+/* Nothing in the way from the eye to what is (dx, dy, dz) from it? */
+int sight_clear(const World *w, const Camera *c, fix dx, fix dy, fix dz);
+
 #endif

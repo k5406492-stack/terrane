@@ -50,6 +50,8 @@ typedef struct {
 void carts_reset(Carts *c);
 int carts_count(const Carts *c);
 /* One put there: its number, or -1. */
+/* One onto the rail at (x, y, z), nobody using it: 0 if there is none. */
+int carts_lay(struct Game *g, int x, int y, int z, int yaw);
 int carts_put(Carts *c, int realm, fix x, fix y, fix z, int yaw);
 /* How fast it goes. */
 void cart_speed(const Cart *c, fix *vx, fix *vz);

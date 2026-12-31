@@ -388,13 +388,16 @@ int you_boxes(const You *y, const Player *p, const Hand *h, int hurt, const Worl
     int stride = (int)(fmul(amp, fsin(p->step_phase)) * DEG(34) >> 16);
     const int kick = (int)((int64_t)fsin(2 * y->paddle) * DEG(20) >> 16) * y->swim / 256;
     const int stroke = (int)((int64_t)fsin(y->paddle) * DEG(55) >> 16) * y->swim / 256;
-    const int l_leg = y->sits ? DEG(82) : stride + kick + DEG(24) * y->air / 256;
-    const int r_leg = y->sits ? DEG(82) : -stride - kick - DEG(16) * y->air / 256;
+    const int rides = y->sits == 2;                  /* on a horse: a leg down each side of it */
+    const int l_leg = rides ? DEG(24) : y->sits ? DEG(82) : stride + kick + DEG(24) * y->air / 256;
+    const int r_leg = rides ? DEG(24) : y->sits ? DEG(82) : -stride - kick - DEG(16) * y->air / 256;
     int l_arm = -stride + stroke + DEG(34) * y->swim / 256 + DEG(26) * y->air / 256;
     int r_arm = stride - stroke + DEG(34) * y->swim / 256 + DEG(26) * y->air / 256;
-    if (y->sits)                         /* the hands at the oars */
+    if (rides)                           /* the reins */
+        l_arm = r_arm = DEG(42);
+    else if (y->sits)                    /* the hands at the oars */
         l_arm = r_arm = DEG(48) + (int)((int64_t)fsin(y->row) * DEG(16) >> 16);
-    const int item = y->sits && h->item != I_ROD ? 0 : h->item;      /* (the oars take both hands) */
+    const int item = y->sits && !rides && h->item != I_ROD ? 0 : h->item;      /* (the oars take both hands) */
     if (item && !y->sits)
         r_arm = r_arm / 2 + DEG(22);
     r_arm += DEG(lifted(h));
@@ -414,8 +417,9 @@ int you_boxes(const You *y, const Player *p, const Hand *h, int hurt, const Worl
         nod += lean * 3 / 4;                         /* (lying on the air it still looks ahead) */
     const Joint trunk = joint(p, y->yaw, 0, 0, HIP * Q + sink);
     const Joint neck = joint(p, p->yaw, nod, 0, NECK * Q + sink);
-    const Joint legs[2] = {joint(p, y->yaw, l_leg, -8, HIP * Q + sink / 2),
-                           joint(p, y->yaw, r_leg, 8, HIP * Q + sink / 2)};
+    const int apart = rides ? 26 : 8;
+    const Joint legs[2] = {joint(p, y->yaw, l_leg, -apart, HIP * Q + sink / 2),
+                           joint(p, y->yaw, r_leg, apart, HIP * Q + sink / 2)};
     Joint arms[2] = {joint(p, y->yaw, l_arm, -24, SHOULDER * Q + sink),
                            joint(p, y->yaw, r_arm, 24, SHOULDER * Q + sink)};
     arms[0].left = 1;
@@ -428,6 +432,8 @@ int you_boxes(const You *y, const Player *p, const Hand *h, int hurt, const Worl
      * is out there too. The rest are one on another. */
     const int right = e[0] > 0;                      /* the eye is on that side */
     const int beside = size_of(e[0]) > 16 * Q;
+    if (rides)                                       /* (horse.c puts these two behind the horse) */
+        leg(&o, &legs[!right], cam);
     arm(&o, &arms[!right], cam, right ? other : item);
     if (!beside)
         arm(&o, &arms[right], cam, right ? item : other);
@@ -436,7 +442,7 @@ int you_boxes(const You *y, const Player *p, const Hand *h, int hurt, const Worl
         head(&o, &neck, f);
     for (int n = 0; n < 2; n++)
         if (n == under_hip)
-            leg(&o, &legs[!right], cam), leg(&o, &legs[right], cam);
+            rides ? (void)0 : leg(&o, &legs[!right], cam), leg(&o, &legs[right], cam);
         else
             body(&o, &trunk, e);
     if (!under_neck)

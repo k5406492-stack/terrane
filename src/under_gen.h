@@ -540,6 +540,11 @@ static void city(const Build *b)
     if (!b->base || !city_at(g->seed, g->x0 >> CITY_LOG, g->z0 >> CITY_LOG, &X, &Z) ||
         X + CITY_R + 1 < g->x0 || X - CITY_R - 1 >= g->x0 + CHUNK || Z + CITY_R + 1 < g->z0 || Z - CITY_R - 1 >= g->z0 + CHUNK)
         return;
+    for (int k = 0; k < CHUNK * CHUNK && worldgen_land_kind() >= LAND_HOMES; k++) {      /* (below: once the floor is there) */
+        const int x = g->x0 + k / CHUNK, z = g->z0 + k % CHUNK;
+        if (abs(x - X) <= CITY_R && abs(z - Z) <= CITY_R && hash3(g->seed + 786, x, 0, z) % 60 == 0)
+            worldgen_late(x, CITY_Y + DEEP_UP, z, S_SENSOR);
+    }
     for (int lx = 0; lx < CHUNK; lx++)
         for (int lz = 0; lz < CHUNK; lz++) {
             const int x = g->x0 + lx, z = g->z0 + lz, dx = x - X, dz = z - Z, ax = abs(dx), az = abs(dz);

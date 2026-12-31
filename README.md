@@ -7,6 +7,17 @@ A first-person 3D block-building game for the TI-Nspire CX II calculator, writte
 
 | | |
 |---|---|
+| ![A village street](docs/village.png) | ![A village seen from above](docs/village_above.png) |
+| ![Horses, one of them in armour](docs/horses.png) | ![Riding](docs/riding.png) |
+| ![Raiders come into a village](docs/raid.png) | ![A villager's trades](docs/trading.png) |
+| ![An End city on its island](docs/end_city.png) | ![The ship moored beside it](docs/end_ship.png) |
+| ![In the temple under the sea, its elder ahead](docs/sea_temple.png) | ![A coral reef](docs/reef.png) |
+| ![The hold in the Ember](docs/keep.png) | ![The hall of a fortress](docs/fortress_hall.png) |
+| ![The buried city, its hunter awake](docs/city_dark.png) | ![Northern lights over snow](docs/aurora.png) |
+| ![Foxes, cats and a wolf](docs/pets.png) | ![Parrots, and pets told to sit](docs/pets_sitting.png) |
+| ![Paintings and item frames](docs/paintings.png) | ![Beds, rugs and boxes in colours](docs/beds.png) |
+| ![Villagers and a wandering trader](docs/folk.png) | ![A rainbow after the rain](docs/rainbow.png) |
+| ![A meadow in the wind](docs/meadow.png) | ![Kelp](docs/kelp.png) |
 | ![The sun coming up over the sea](docs/sunrise.png) | ![Trees and toadstools mirrored in a pond](docs/mirror.png) |
 | ![A lake and its shore](docs/lake.png) | ![Hills over the water at dusk](docs/dusk.png) |
 | ![Clouds from below](docs/clouds.png) | ![Creatures and their shadows at sunset](docs/shadows.png) |
@@ -22,7 +33,6 @@ A first-person 3D block-building game for the TI-Nspire CX II calculator, writte
 | ![A dripstone cave](docs/dripstone.png) | ![What the horns in the dark wake](docs/horns.png) |
 | ![Rowing a boat](docs/boat.png) | ![Fishing: bubbles come to the float](docs/fishing.png) |
 | ![The map, with a lot of the world seen](docs/map.png) | ![A treasure map: the cross is where to dig](docs/treasure_map.png) |
-| ![A village, with its iron guard](docs/village.png) | ![Goats in a blossom grove](docs/blossom.png) |
 | ![A desert pyramid](docs/pyramid.png) | ![A temple in the rainforest](docs/jungle_temple.png) |
 | ![A raiders' outpost](docs/outpost.png) | ![A broken gate and its chest](docs/broken_gate.png) |
 | ![Wheat, berries and glass by a house](docs/farm.png) | ![The sand showing through shallow water](docs/shallows.png) |
@@ -30,7 +40,7 @@ A first-person 3D block-building game for the TI-Nspire CX II calculator, writte
 | ![Wiring: a lever, spark dust, lamps, pistons and kegs](docs/wiring.png) | ![Wolves among the ice spires](docs/spires.png) |
 | ![A portal in the Ember, and a tusker](docs/portal.png) | ![An Ember fortress, a drifter and a cinder wisp](docs/fortress.png) |
 | ![The bag, with what you wear and the recipes](docs/bag.png) | ![Crafting at a workbench](docs/crafting.png) |
-| ![Trading with a smith](docs/trading.png) | ![Everything there is, in creative](docs/creative.png) |
+| ![Goats in a blossom grove](docs/blossom.png) | ![Everything there is, in creative](docs/creative.png) |
 | ![A bone knight in the Netherglow](docs/hollow.png) | |
 
 ![All the animals and monsters](docs/creatures.png)
@@ -49,39 +59,49 @@ picture; shown at twice the calculator's 320 x 240. Some of the pictures further
 - Land drawn out to 960 blocks, the shadows of trees, houses and hills moving with the sun, and torches and lanterns that light what is round them.
 - Water you can see the bottom of near the shore, and that mirrors the land and the sky further out; a sky that
   glows where the sun rises and sets, clouds with a thickness, and a shadow under every creature on the ground.
-- Survival (gather, craft, eat, mind the drops) or creative (any block, any time, and flying).
+- Weather: rain, snow that settles and goes again, thunderstorms, now and then a rainbow; phases of the moon and northern
+  lights over cold land. Water and lava move, plants lean with the wind, and there are sparks, smoke, petals and ash.
+- Survival (gather, craft, eat, mind the drops) or creative (any block, any time, and flying), on four levels from Peaceful to Hard.
+- Up to five worlds, each with a name, a seed you can type, and a choice whether you keep your things when you die; 48 advancements.
 - Hunger, food and cooking; a furnace that smelts ore; beds, torches and four sets of armour.
-- Farming: till, sow and reap wheat, plant saplings, breed animals and shear sheep.
-- Doors that open, ladders, fences, slabs and stairs; broken blocks drop small items; rain and snow.
-- Tools that wear out, a bow and arrows, experience points and a rune table that spends them.
+- Farming: till, sow and reap wheat, carrots, potatoes, melons and pumpkins, plant saplings, breed animals and shear sheep.
+- Slabs and stairs of seventeen materials, walls, fences and gates, trapdoors, doors and ladders, signs you can write on; broken blocks drop small items; rain and snow.
+- Tools that wear out, a bow and arrows, experience points, a rune table that spends them, and an anvil
+  that joins runes and mends.
 - Potions: a brewing stand turns three bottles at a time into any of fourteen, for healing, speed, strength, seeing in the
   dark and more. Spark dust makes them last, glow dust makes them stronger, and blast powder makes them ones to throw.
 - A shield that stops blows and arrows from in front, and a crossbow that stays loaded until you shoot.
-- Wiring: spark dust, levers, buttons, plates, repeaters, lamps, pistons and kegs that blow up.
-- Villagers who trade for amber, wolves and cats to win over, and iron guards who keep the village safe.
-- Nineteen monsters in survival: zombies, skeletons, spiders, slimes, witches and more, at night, in
+- Wiring: spark dust, levers, buttons, plates, repeaters, comparators, observers, lamps, pistons, hoppers, dispensers and
+  kegs that blow up.
+- Villagers who trade for amber: a workstation gives each its work, more trades open over five levels, and what is sold
+  out comes back. A trader passes by now and then, and iron guards keep the village safe.
+- Raids: strike down a raiders' captain, and the next village you enter is attacked in waves.
+- Horses and donkeys to tame, ride, saddle and breed; wolves, cats, foxes and parrots to win over.
+- To furnish a house: item frames, paintings, banners, armour stands, flower pots, campfires, beds and rugs in colours.
+- Twenty-eight kinds of monsters in survival: zombies, skeletons, spiders, slimes, witches and more, at night, in
   caves, in deep water and in the two worlds below. Lanterns, villages and closed houses keep them
-  away, and "Monsters: OFF" in the options stops them. A puffcap's burst breaks blocks. Make a sword
+  away, and the Peaceful level stops them. A puffcap's burst breaks blocks. Make a sword
   before the first night: bare hands hardly hold them off.
-- Tools and swords of wood, stone, iron and umbrite, a recipe book, a 2 x 2 grid in the bag and 3 x 3 at a workbench, and chests.
+- Tools and swords of wood, stone, iron, umbrite and emberite, a recipe book, a 2 x 2 grid in the bag and 3 x 3 at a workbench, and chests.
 - Things that move: sand and gravel fall when you dig under them, water and lava run downhill and dry up when
   their source is taken away, and running water carries you, animals, drops and boats along.
 - Minecarts for you or an animal: rails join into bends and slopes by themselves, and powered rails speed a
   cart up with a spark and stop it without one.
 - A last world: throw a Seeker's Eye and follow it to a stronghold deep under the land, fill the gate's frames, and
   step out onto pale islands in a dark sky, where a dragon flies, healed by crystals on tall pillars. Beating it brings
-  an ending, and wings to glide home with.
+  an ending and opens a gateway to cities on islands further out; some have a ship moored by them, with wings to glide on.
 - Slippery ice, slime blocks that throw you back up, hay that softens a fall, and blasts that throw things about.
 - Boats to row over the sea, and a map that fills in as you walk: it shows the villages you have found, your bed
   and where you started. A compass points back there.
+- A sea with kelp, coral reefs and schools of fish, and a temple on its floor with an elder in it and a trident to be won.
 - Fishing with a rod, and treasure maps (look in wrecks) that lead to a chest buried under a shore.
 - Animals to feed, villagers who go about their work and go home at night, a twenty-minute day.
 - A deep underground: 48 more layers down to bedrock, with slate ores, lava and lakes. In worlds made with 2.5
   or later also ravines, lush caves with glow berries, dripstone caves, crystal hollows, old mines and rooms with
-  monster cages, and a buried city in the dark, where horns listen: sneak, or the third cry wakes something.
+  monster cages, and a buried city in the dark, where horns and sensors listen for your steps: sneak, or something wakes.
 - A second world below, the Netherglow: stand in a ring of eight rift stones for two seconds.
 - A third one, the Ember: build a frame of obsidian (4 wide, 5 high), light it with a lighter and
-  stand in it. Lava, fortresses, and folk who barter for gold.
+  stand in it. Lava, fortresses, a hold full of tuskers, and folk who barter for gold.
 - Texture packs: `tools/make_textures.py` turns a pack you have (or your own PNGs) into
   `terrane_textures.tns`; put it beside the game. Creatures wear the pack's pictures too. None comes with it, and one made from somebody's pack is for yourself.
 - A first-person view, or your character seen from behind or in front.
@@ -98,9 +118,10 @@ and Ndless r2022**; other models and versions may or may not work.
 2. Send it to any folder on the calculator, for example with the TI-Nspire software.
 3. Open it. If the calculator says the format isn't supported, Ndless isn't running: start it again.
 
-The game writes its world next to itself, as `terrane_world.tns`. Starting a new world keeps the
-one before as `terrane_world_old.tns`. Worlds from older versions open in this one, but once it has
-saved a world, no older version can open it any more: keep a copy if you want to go back.
+The game writes its worlds next to itself, the first as `terrane_world.tns`. Worlds from older versions
+open in this one, but once it has saved a world, no older version can open it any more: keep a copy if you
+want to go back. New kinds of places (End cities, the temple under the sea, the hold, furnished village
+houses) come only in worlds begun with 3.0 or later.
 
 The CX II runs at a lower clock after a USB cable has been plugged in. If the game feels slow,
 unplug the cable and turn the calculator off and on.
@@ -116,6 +137,10 @@ unplug the cable and turn the calculator off and on.
 | 8 4 6 2, in a boat | row and steer; Shift gets out |
 | Enter, with a minecart | put it on rails, and again to get in (with an animal in it: let that out) |
 | 8 4 6 2, in a minecart | 8 and 2 give it a push the way you look, 4 and 6 turn your head; Shift gets out |
+| Enter, on a horse or donkey | get on (a wild one throws you until it trusts you) |
+| 8 4 6 2, riding | trot and steer, with a saddle; 8 twice quickly to gallop; hold 5 and let go to leap; Shift gets off |
+| Enter, on a pet of yours | sit, or come along again; with Shift, a parrot gets on your shoulder |
+| Letters, at a sign or a world's name | write |
 | Enter, with a Seeker's Eye or a pearl | throw it: the eye flies towards a stronghold, the pearl takes you where it lands |
 | 5 in a fall, with wings on | glide: look down to go faster, up to climb |
 | Enter, at glow berries | pick them; with berries in hand, at the underside of a block: plant them |

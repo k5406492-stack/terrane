@@ -1,9 +1,10 @@
 /* The pause menu (Menu on the calculator, P on the PC): the game stops (the clock, health,
  * water, animals) and the frame stays, dimmed, under two pages of buttons:
- *   Back to Game, Save World, Options, Save and Quit; and the options, two to a row:
+ *   Back to Game, Save World, Options, Advancements (deeds.h, a page of its own), Save and Quit; and the options, two to a row:
  *   Detail: Half / Full, Corner Shading: ON / OFF, View Bobbing: ON / OFF (the view and the hand
  *   moving with your steps, player_bob), Camera: Eyes / Behind / In Front (game.h, CAM_*),
- *   Position: OFF / ON, Monsters: ON / OFF (hostile creatures, foes.h), Done.
+ *   Position: OFF / ON, Difficulty: Peaceful .. Hard, Particles: All / Few / Off (motes_level),
+ *   Swaying Plants: ON / OFF (render_wind), Done; under them the world's name and seed.
  * Platform-free like title.h: the caller turns its keys into TK_* (title.h), calls
  * pause_key, and does what it answers (saving, the detail, quitting are the platform's). */
 #pragma once
@@ -12,12 +13,13 @@
 #include "title.h"
 
 enum { PAUSE_RESUME, PAUSE_SAVE, PAUSE_DETAIL, PAUSE_SHADING, PAUSE_SWAY, PAUSE_VIEW, PAUSE_POSITION,
-       PAUSE_QUIT, PAUSE_OPTIONS, PAUSE_DONE, PAUSE_MONSTERS };
+       PAUSE_QUIT, PAUSE_OPTIONS, PAUSE_DONE, PAUSE_DIFFICULTY, PAUSE_DEEDS, PAUSE_MOTES, PAUSE_WIND };
 #define PAUSE_NOTHING (-1)
 #define PAUSE_TURNED (-2)     /* the other page now: draw the world again under it */
 
 typedef struct {
-    int page;                 /* 0, or 1: the options */
+    int page;                 /* 0; 1: the options; 2: the advancements */
+    int group;                /* which of theirs: DEED_GROUPS */
     int sel;                  /* the button picked on it, row by row */
     int full_detail;          /* shown on the DETAIL button */
     int shading;              /* ... SHADING (corner shading, render_ao: about 3 ms a frame) */

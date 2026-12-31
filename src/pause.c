@@ -1,15 +1,18 @@
 #include "pause.h"
 #include "ui.h"
 
-static const uint8_t PAGES[2][7] = {
-    {PAUSE_RESUME, PAUSE_SAVE, PAUSE_OPTIONS, PAUSE_QUIT},
-    {PAUSE_DETAIL, PAUSE_SHADING, PAUSE_SWAY, PAUSE_VIEW, PAUSE_POSITION, PAUSE_MONSTERS, PAUSE_DONE}};
-static const int8_t ON_PAGE[2] = {4, 7};
+#define PAGES_N 3
+static const uint8_t PAGES[PAGES_N][9] = {
+    {PAUSE_RESUME, PAUSE_SAVE, PAUSE_OPTIONS, PAUSE_DEEDS, PAUSE_QUIT},
+    {PAUSE_DETAIL, PAUSE_SHADING, PAUSE_SWAY, PAUSE_VIEW, PAUSE_POSITION, PAUSE_DIFFICULTY, PAUSE_MOTES, PAUSE_WIND, PAUSE_DONE},
+    {PAUSE_DONE}};
+static const int8_t ON_PAGE[PAGES_N] = {5, 9, 1};
 
 /* where each stands: x, y, how wide (they are 20 high) */
-static const int16_t PLACE[2][7][3] = {
-    {{60, 72, 200}, {60, 96, 98}, {162, 96, 98}, {60, 120, 200}},
-    {{5, 60, 150}, {165, 60, 150}, {5, 84, 150}, {165, 84, 150}, {5, 108, 150}, {165, 108, 150}, {60, 144, 200}}};
+static const int16_t PLACE[PAGES_N][9][3] = {
+    {{60, 72, 200}, {60, 96, 98}, {162, 96, 98}, {60, 120, 200}, {60, 144, 200}},
+    {{5, 60, 150}, {165, 60, 150}, {5, 84, 150}, {165, 84, 150}, {5, 108, 150}, {165, 108, 150}, {5, 132, 150}, {165, 132, 150}, {60, 160, 200}},
+    {{60, 201, 200}}};
 
 int pause_button(int page, int i) { return i >= 0 && i < ON_PAGE[page] ? PAGES[page][i] : PAUSE_NOTHING; }
 
@@ -32,17 +35,22 @@ int pause_key(Pause *p, int key)
 {
     const int n = ON_PAGE[p->page], pick = pause_button(p->page, p->sel);
     const int moves = key == TK_UP || key == TK_DOWN || key == TK_LEFT || key == TK_RIGHT;
-    if (key == TK_UP || key == TK_DOWN)
+    if (p->page == 2 && moves)
+        p->group = (p->group + (key == TK_UP || key == TK_LEFT ? DEED_GROUPS - 1 : 1)) % DEED_GROUPS;
+    else if (key == TK_UP || key == TK_DOWN)
         p->sel = beside(p->page, p->sel, key == TK_UP ? -1 : 1);
     else if (key == TK_LEFT || key == TK_RIGHT)
         p->sel = (p->sel + (key == TK_LEFT ? n - 1 : 1)) % n;
     else if (p->page && (key == TK_BACK || (key == TK_OK && pick == PAUSE_DONE))) {
-        p->page = 0, p->sel = 2, p->message = 0;      /* back on Options */
+        p->sel = p->page == 1 ? 2 : 3, p->page = 0, p->message = 0;      /* back on Options, or Advancements */
         return PAUSE_TURNED;
     } else if (key == TK_BACK) {
         return PAUSE_RESUME;
     } else if (key == TK_OK && pick == PAUSE_OPTIONS) {
         p->page = 1, p->sel = 0, p->message = 0;
+        return PAUSE_TURNED;
+    } else if (key == TK_OK && pick == PAUSE_DEEDS) {
+        p->page = 2, p->sel = 0, p->message = 0;
         return PAUSE_TURNED;
     } else if (key == TK_OK) {
         return pick;
@@ -65,8 +73,40 @@ static void add(char *buf, int *k, const char *s)
     buf[*k] = 0;
 }
 
+/* a group of the advancements: what they are, and what is still to do for them */
+static void deeds_page(uint16_t *fb, const Pause *p, const Game *g)
+{
+    char line[64], num[12];
+    int k = 0, here = 0;
+    const int first = p->group * DEED_ROWS;
+    for (int i = 0; i < DEED_ROWS; i++)
+        here += deed_done(g, first + i);
+    draw_fill(fb, 20, 8, 280, 190, UI_GREY), draw_fill(fb, 21, 9, 278, 188, RGB(24, 24, 28)), draw_fill(fb, 21, 26, 278, 1, UI_GREY);
+    line[0] = 0;
+    add(line, &k, "<  "), add(line, &k, deed_group(p->group)), add(line, &k, "  >");
+    ui_text(fb, line, 28, 14, UI_HINT);
+    k = 0;
+    add(line, &k, fmt_int(num, here)), add(line, &k, " of "), add(line, &k, fmt_int(num, DEED_ROWS));
+    add(line, &k, "   all: "), add(line, &k, fmt_int(num, deeds_done(g))), add(line, &k, " of "), add(line, &k, fmt_int(num, DEEDS));
+    ui_text(fb, line, 292 - draw_text_width(line, 1), 14, UI_GREY);
+    for (int i = 0; i < DEED_ROWS; i++) {
+        const int d = first + i, y = 29 + i * 21, done = deed_done(g, d);
+        draw_item(fb, deed_item(d), 27, y + 2);
+        if (!done)
+            draw_dim(fb, 27, y + 2, 16, 16), draw_dim(fb, 27, y + 2, 16, 16);
+        ui_text(fb, deed_name(d), 50, y + 1, done ? UI_GOOD : UI_WHITE);
+        ui_text(fb, deed_tells(d), 50, y + 11, UI_GREY);
+    }
+    ui_button(fb, 60, 201, 200, 20, "Done", 1);
+    ui_centred(fb, "Arrows: the next group    Esc: back", SCREEN_W / 2, 226, UI_WHITE);
+}
+
 void pause_draw(uint16_t *fb, const Pause *p, const Game *g)
 {
+    if (p->page == 2) {
+        deeds_page(fb, p, g);
+        return;
+    }
     ui_centred(fb, p->page ? "Options" : "Game Menu", SCREEN_W / 2, 40, UI_WHITE);
     /* where you are in the game: the mode, the time of day, the realm */
     char line[64], num[12];
@@ -94,6 +134,15 @@ void pause_draw(uint16_t *fb, const Pause *p, const Game *g)
     if (g->world.realm == REALM_END)
         add(line, &k, "   At the World's End");
     ui_centred(fb, line, SCREEN_W / 2, 206, UI_GREY);
+    if (p->page) {                      /* the world's name and seed: to make another like it */
+        k = 0;
+        add(line, &k, g->name), add(line, &k, *g->name ? "   Seed: " : "Seed: ");
+        for (uint32_t v = g->world.seed, ten = 1000000000u, on = 0; ten; ten /= 10)
+            if ((on |= v / ten % 10 || ten == 1))
+                line[k++] = (char)('0' + v / ten % 10);
+        line[k] = 0;
+        ui_centred(fb, line, SCREEN_W / 2, 186, UI_GREY);
+    }
 
     for (int i = 0; i < ON_PAGE[p->page]; i++) {
         const char *s = "";
@@ -109,9 +158,13 @@ void pause_draw(uint16_t *fb, const Pause *p, const Game *g)
             s = g->view == CAM_BEHIND ? "Camera: Behind" : g->view == CAM_FRONT ? "Camera: In Front" : "Camera: Eyes";
             break;
         case PAUSE_POSITION: s = g->show_info ? "Position: ON" : "Position: OFF"; break;
-        case PAUSE_MONSTERS:
-            s = g->mode == MODE_CREATIVE ? "Monsters: None" : g->peaceful ? "Monsters: OFF" : "Monsters: ON";
+        case PAUSE_DIFFICULTY:
+            k = 0, add(line, &k, "Difficulty: "), add(line, &k, DIFFICULTY_NAMES[g->difficulty]);
+            s = line;
             break;
+        case PAUSE_DEEDS: s = "Advancements"; break;
+        case PAUSE_WIND: s = render_wind ? "Swaying Plants: ON" : "Swaying Plants: OFF"; break;
+        case PAUSE_MOTES: s = motes_level > 1 ? "Particles: All" : motes_level ? "Particles: Few" : "Particles: Off"; break;
         case PAUSE_DONE: s = "Done"; break;
         }
         const int16_t *const at = PLACE[p->page][i];

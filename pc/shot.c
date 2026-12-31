@@ -357,6 +357,7 @@ static int view(uint32_t seed, const char *out, int argc, char **argv)
             const int i = foes_put(&g.foes, kind, x, FIX(y), z, g.player.yaw + DEG(180 + yaw));
             if (i >= 0) {
                 Foe *f = &g.foes.f[i];
+                f->clad = getenv("SHOT_CLAD") != 0;
                 f->mood = (uint8_t)mood;
                 if (kind == F_GLOOMWING)
                     f->y += FIX_ONE;
@@ -385,6 +386,8 @@ static int view(uint32_t seed, const char *out, int argc, char **argv)
         render_boxes_over(fb, &g.world, &c);
         return write_ppm(out, fb, SCREEN_W, SCREEN_H);
     }
+    if (getenv("SHOT_DEED"))
+        g.deeds[0] = 0xF0370F1Fu, g.deed_on = atoi(getenv("SHOT_DEED"));
     if (getenv("SHOT_PAUSE"))
         game_draw_plain(&g, fb, scale);
     else
@@ -392,6 +395,7 @@ static int view(uint32_t seed, const char *out, int argc, char **argv)
     if (getenv("SHOT_PAUSE")) {        /* the pause menu over the view, a button picked */
         Pause p = {0};
         p.sel = atoi(getenv("SHOT_PAUSE")) % 10, p.page = atoi(getenv("SHOT_PAUSE")) / 10;   /* 13: options, 3 */
+        p.group = p.page == 2 ? p.sel : 0, p.sel = p.page == 2 ? 0 : p.sel, strcpy(g.name, "World 1");      /* 24: advancements, group 4 */
         p.full_detail = scale == 1;
         p.message = pause_button(p.page, p.sel) == PAUSE_SAVE ? "Saved" : 0;
         pause_dim(fb);
@@ -438,16 +442,23 @@ int main(int argc, char **argv)
     if (argc >= 4 && !strcmp(argv[1], "title")) {   /* shot title out [save|damaged|confirm|saving] */
         Title t = {0};
         const char *m = argc >= 4 ? argv[3] : "";
-        t.have_save = !strcmp(m, "save") || !strcmp(m, "confirm") || !strcmp(m, "saving");
-        t.changes = 1234;
+        if (*m && strcmp(m, "none") && strcmp(m, "new")) {
+            t.w[0] = (TitleWorld){WORLD_FINE, MODE_SURVIVAL, NORMAL, 0, "World 1", 34, 3, 48210};
+            t.w[1] = (TitleWorld){WORLD_FINE, MODE_CREATIVE, NORMAL, 0, "Castle", 3, 1, 151022};
+            t.w[2] = (TitleWorld){WORLD_FINE, MODE_SURVIVAL, HARD, 0, "The far shore", 7, 2, 20011};
+        }
+        if (!strcmp(m, "damaged"))
+            t.w[1].state = t.w[2].state = WORLD_NONE, t.w[0].state = WORLD_DAMAGED;
         t.picture = getenv("SHOT_PICTURE") ? (unsigned)atoi(getenv("SHOT_PICTURE")) : 0;
         if (!strcmp(m, "loading")) {
             title_message(fb, "Making a new world...", "This takes a few seconds");
             return write_ppm(argv[2], fb, SCREEN_W, SCREEN_H);
         }
-        t.damaged = !strcmp(m, "damaged");
-        t.stage = !strcmp(m, "confirm") ? STAGE_CONFIRM : !strcmp(m, "mode") ? STAGE_MODE : STAGE_MAIN;
-        t.mode_choice = TITLE_SURVIVAL;
+        /* the keys that lead there: u d l r, o Enter, letters after a = */
+        for (const char *k = getenv("SHOT_KEYS"); k && *k; k++) {
+            const int letter = *k == '=' && k[1] ? *++k : 0;
+            title_key(&t, letter ? 0 : *k == 'u' ? TK_UP : *k == 'd' ? TK_DOWN : *k == 'l' ? TK_LEFT : *k == 'r' ? TK_RIGHT : *k == 'o' ? TK_OK : *k == 'b' ? TK_BACK : 0, letter);
+        }
         title_draw(fb, &t);
         if (!strcmp(m, "saving"))
             title_notice(fb, "Saving...");

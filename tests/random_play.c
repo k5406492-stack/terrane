@@ -6,6 +6,8 @@
 #include "bag.h"
 #include "assets.h"
 #include "worldgen.h"
+#include "village.h"
+#include "chests.h"
 #include "render.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -21,9 +23,13 @@ int main(int argc, char **argv)
     render_init();
     if (game_init(&g, 777u + (uint32_t)atoi(argv[1]) * 13u, rnd(3) ? MODE_SURVIVAL : MODE_CREATIVE)) return 1;
     static const Item THINGS[] = {B_SAND, B_GRAVEL, I_WATER_BUCKET, I_BUCKET, I_LAVA_BUCKET, I_RAIL, I_POWER_RAIL, I_CART, B_SLIME, B_ICE, B_KEG, I_LIGHTER, B_STONE, I_BOAT, B_SPARK_BLOCK, B_HAY, I_LEVER, I_TORCH, I_PISTON, B_COBBLE, I_BED, I_PEARL, I_EYE, I_WINGS, I_EGG, I_FRAME, I_BOW, I_CROSSBOW, I_SHIELD, I_BREWER, I_BOTTLE, I_WART, B_ASH_SAND, I_MILK_BUCKET, I_IRON_SWORD, I_SPIDER_EYE,
-        I_POTION + BREW_SWIFT, I_POTION + BREW_LEAP, I_POTION + BREW_NIGHT, I_POTION + BREW_UNSEEN, I_POTION + BREW_FEATHER, I_POTION + BREW_POISON, I_SPLASH + BREW_HARMING, I_SPLASH + BREW_HEALING, I_SPLASH + BREW_SLOW};
+        I_POTION + BREW_SWIFT, I_POTION + BREW_LEAP, I_POTION + BREW_NIGHT, I_POTION + BREW_UNSEEN, I_POTION + BREW_FEATHER, I_POTION + BREW_POISON, I_SPLASH + BREW_HARMING, I_SPLASH + BREW_HEALING, I_SPLASH + BREW_SLOW,
+        /* 3.0 */
+        I_TRAP, I_FGATE, I_WALL, I_WALL + 1, I_SIGN, I_ANVIL, B_CHEST, I_SLAB_2, I_STAIRS_2 + 3, I_CARROT, I_POTATO, I_MELON_SEEDS, I_PUMPKIN_SEEDS, I_BONES, I_HOPPER, I_OBSERVER, I_COMPARATOR,
+        I_DISPENSER, I_DROPPER, I_SPARK_DUST, I_REPEATER, I_SEAGRASS, I_KELP, I_CORAL, I_CORAL + 3, B_CORAL + 2, B_LOG, B_LEAVES, I_SHEARS};
     const int kinds = (int)(sizeof THINGS / sizeof *THINGS);
-    long ends = 0, endings = 0, stands = 0, drunk = 0;
+    long news = 0, towns = 0, cities = 0, deeps = 0;
+    long swims = 0, fish = 0, ends = 0, endings = 0, stands = 0, drunk = 0;
     long trips = 0, frames = 0, drawn = 0, loads = 0, rides = 0, most_falls = 0, most_carts = 0;
     const clock_t from = clock();
     Input in = {0};
@@ -34,7 +40,8 @@ int main(int argc, char **argv)
             in.jump = !rnd(3), in.sneak = !rnd(6), in.turn_x = rnd(3) - 1, in.turn_y = rnd(3) - 1;
             in.place_held = rnd(3) > 0, in.break_held = !in.place_held && rnd(2);
             in.hotbar_slot = 1 + rnd(9), in.view = !rnd(12);
-            const Item it = THINGS[rnd(kinds)];
+            Item it = THINGS[rnd(kinds)];
+            if (!rnd(3)) { it = (Item)(I_SCUTE + rnd(I_NEW_END - I_SCUTE)); news++; }     /* furniture, pets, the city */
             g.inv[rnd(9)] = (Slot){.item = it, .count = (uint8_t)item_stack(it)};
             if (g.player.pitch > DEG(20) || g.player.pitch < -DEG(70)) g.player.pitch = -DEG(35);
             if (!rnd(12)) game_burst(&g, g.player.x + FIX(rnd(9) - 4), g.player.y, g.player.z + FIX(rnd(9) - 4));
@@ -62,6 +69,48 @@ int main(int argc, char **argv)
                     if (at >= 0) g.brewers.all[at].s[BREW_IN] = (Slot){.item = WITH[rnd(8)], .count = (uint8_t)(1 + rnd(9))}, g.brewers.all[at].s[BREW_FUEL] = (Slot){.item = I_EMBER_POWDER, .count = 1};
                 }
             }
+            if (!rnd(6))            /* machines and what they feed on, in a heap */
+                for (int k = 0; k < 40; k++) {
+                    static const Block ANY[] = {S_WIRE, S_WIRE, S_OBSERVER, S_COMPARE, S_HOPPER, S_DISPENSER, S_PISTON, S_REPEATER, S_SPARK_TORCH, B_CHEST, B_MELON, B_SOIL, S_CROP};
+                    static const uint8_t WAYS[] = {1, 1, 6, 8, 5, 12, 5, 4, 1, 1, 1, 1, 14};
+                    const int x = FLOOR(g.player.x) + rnd(13) - 6, y = FLOOR(g.player.y) + rnd(3), z = FLOOR(g.player.z) + rnd(13) - 6, n = rnd(13);
+                    if (y < 2 || y > WORLD_H - 3 || !world_loaded(&g.world, x, z) || world_get(&g.world, x, y, z) != B_AIR || !block_solid(world_get(&g.world, x, y - 1, z)))
+                        continue;
+                    const Block b = (Block)(ANY[n] + rnd(WAYS[n]));
+                    world_edit(&g.world, x, y, z, b), spark_poke(&g.spark, x, y, z);
+                    if (n == 4 || n == 5 || n == 9) {
+                        const int c = game_keep_chest(&g, x, y, z);
+                        if (c >= 0) g.chests.all[c].s[rnd(5)] = (Slot){.item = THINGS[rnd(kinds)], .count = 1};
+                    }
+                    game_settle(&g, x, y, z);
+                }
+            if (!rnd(14) && g.world.realm == REALM_SURFACE)     /* out to sea, and under it */
+                for (int k = 0; k < 400; k++) {
+                    const int x = FLOOR(g.player.x) + rnd(1200) - 600, z = FLOOR(g.player.z) + rnd(1200) - 600;
+                    if (worldgen_height(g.world.seed, x, z) < SEA_LEVEL - 4) { player_place(&g.player, &g.world, FIX(x), FIX(SEA_LEVEL - 3), FIX(z)); swims++; break; }
+                }
+            if (!rnd(16) && g.world.realm == REALM_SURFACE) {      /* a village, its folk and their things; a trader; pets */
+                const Village *const v = village_near(g.world.seed, FLOOR(g.player.x), FLOOR(g.player.z), 0);
+                if (v && rnd(2)) player_place(&g.player, &g.world, FIX(v->x0 + 20), FIX(WORLD_H - 8), FIX(v->z0 + 20)), towns++;
+                g.folk.wait_ms = rnd(3) ? g.folk.wait_ms : 1;
+                const int kind = rnd(4), p = animals_put(&g.animals, kind == 0 ? A_WOLF : kind == 1 ? A_CAT : kind == 2 ? A_PARROT : A_FOX, g.player.x, g.player.y + FIX_ONE, g.player.z, 0);
+                if (p >= 0 && animals_kept(&g.animals) < KEPT_MOST) g.animals.a[p].kept = 1, g.animals.a[p].tame = 1, g.animals.a[p].realm = g.world.realm;
+            }
+            if (!rnd(14) && g.world.realm == REALM_END) {          /* an End city, or on the gateway */
+                City c;
+                if (worldgen_city_nearest(g.world.seed, &c) && !rnd(3)) player_place(&g.player, &g.world, FIX(1), FIX(50), FIX(-37)), g.dragon.beaten = 1, g.dragon.hp = 0, city_opens(&g);
+                else if (worldgen_city(g.world.seed, 160 - 320 * rnd(2), 160 - 320 * rnd(2), 160, &c)) player_place(&g.player, &g.world, FIX(c.x + rnd(30) - 15), FIX(WORLD_H - 6 - rnd(20)), FIX(c.z + rnd(30) - 15)), cities++;
+            }
+            if (!rnd(20) && (g.world.realm == REALM_SURFACE || g.world.realm == REALM_DEEPS) && g.boats.riding < 0 && g.carts.riding < 0)      /* the buried city, and what sleeps there */
+                for (int k = 0; k < 20000; k++) {
+                    const int x = FLOOR(g.player.x) + rnd(2400) - 1200, z = FLOOR(g.player.z) + rnd(2400) - 1200;
+                    if (worldgen_under_place(g.world.seed, x, -38, z) != LOOT_CITY) continue;
+                    if (g.world.realm == REALM_SURFACE) world_to_realm(&g.world, REALM_DEEPS), foes_reset(&g.foes, 1), caves_reset(&g.caves);
+                    player_place(&g.player, &g.world, FIX(x), FIX(DEEP_UP - 37), FIX(z)), deeps++;
+                    break;
+                }
+            if (!rnd(6)) { const int f = foes_put(&g.foes, rnd(F_DRAGON), g.player.x + FIX(rnd(17) - 8), g.player.y + FIX(1), g.player.z + FIX(rnd(17) - 8), 0); if (f >= 0 && g.foes.f[f].kind == F_STONEGRIM) foes_wake(&g.foes, f); }
+            for (int k = 0; k < ANIMALS_MAX; k++) fish += g.animals.a[k].alive && animal_fish(g.animals.a[k].kind);
             if (!rnd(60)) { game_travel(&g); trips++; }
             if (!rnd(40)) { game_gate(&g); trips++; ends += g.world.realm == REALM_END; }
             if (!rnd(9)) g.worn[1] = (Slot){.item = I_WINGS, .count = 1};
@@ -102,6 +151,8 @@ int main(int argc, char **argv)
     }
     printf("seed %s: %ld trips, %ld frames, %ld drawn, %ld loads, %ld riding, most %ld falling, %ld carts\n", argv[1], trips, frames, drawn, loads, rides, most_falls, most_carts);
     printf("   up to %ld stands, %ld saves with a potion at work\n", stands, drunk);
+    printf("   %ld swims, %ld fish seen\n", swims, fish);
+    printf("   %ld new things, %ld villages, %ld End cities, %ld buried cities; %d fixtures, %d folk\n", news, towns, cities, deeps, g.fixtures.n, g.folk.n);
     printf("   %ld times at the World's End, %ld endings\n", ends, endings);
     return 0;
 }

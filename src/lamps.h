@@ -37,7 +37,9 @@ void lamps_free(Lamps *l);
 int lamps_update(Lamps *l, World *w, int x, int z, int cells);
 /* The light in cell (x, y, z), 0 where none is kept. */
 int lamps_at(const Lamps *l, const World *w, int x, int y, int z);
-/* How bright a block shines, 0 to 15. */
+/* How bright a block shines, 0 to 15, and whose light it is. A cell keeps both: level | whose << 4. */
+enum { LAMP_WARM, LAMP_ORANGE, LAMP_VIOLET, LAMP_GREEN };
+int lamp_whose(Block b);
 int lamp_of(Block b);
 
 #endif

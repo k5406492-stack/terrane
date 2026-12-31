@@ -14,6 +14,7 @@ typedef struct {
     Slot s[OVEN_SLOTS];
     int32_t burn_ms, burn_of;    /* what is left of the piece of fuel in it, of so long */
     int32_t cook_ms;             /* so far on what is being made */
+    uint8_t smoker;              /* as its block was when last seen */
 } Furnace;
 
 typedef struct {

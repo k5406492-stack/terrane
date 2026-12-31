@@ -125,6 +125,10 @@ def tinted(im, c):
     return Image.merge("RGBA", [ch.point(lambda v, k=k: v * k // 255) for ch, k in zip((r, g, b), c)] + [a])
 
 
+# collars, banners, beds: the colours of wool (animals.h WOOL_*)
+WOOLS = (232, 234, 236), (176, 46, 38), (246, 198, 48), (62, 78, 172), (94, 124, 32), (34, 34, 40)
+
+
 class Shapes:
     """The creatures a pack has pictures for: {name: (boxes, hip, shoulder, neck)}."""
     def __init__(self, find):
@@ -159,11 +163,18 @@ class Shapes:
         base = self.tex("villager/villager")
         lands = "plains taiga snow plains desert savanna jungle taiga".split()
         for land, kind in enumerate(lands):
-            for job, work in enumerate("farmer librarian cleric weaponsmith butcher".split()):
+            for job, work in enumerate("farmer librarian cleric weaponsmith butcher cartographer fletcher mason".split()):
                 if not base:
                     return
                 t = self.worn(base, "villager/type/" + kind, "villager/profession/" + work)
-                self.put("HEARTHLING/%d" % (job + land * 5), self.villager(t, rim=1), 12, 0, 0)
+                self.put("HEARTHLING/%d" % (job + land * 5 if job < 5 else 35 + job + land * 3), self.villager(t, rim=1), 12, 0, 0)
+
+            self.put("HEARTHLING/%d" % (64 + land), self.villager(self.worn(base, "villager/type/" + kind)), 12, 0, 0)     # no work
+        t = self.tex("wandering_trader", "wandering_trader/wandering_trader")
+        if t:
+            if base and not t.getpixel((10, 12))[3]:       # (ours is only its clothes)
+                t = Image.alpha_composite(base, t)
+            self.put("TRADER", self.villager(t), 12, 0, 0)
 
     def villager(self, t, rim=0, arms=1):
         head = over(bake(t, (0, 0), (-4, -10, -4), (8, 10, 8), part="HEAD"), bake(t, (32, 0), (-4, -10, -4), (8, 10, 8), grow=.5, part="HEAD"))
@@ -258,10 +269,41 @@ class Shapes:
                             bake(t, (0, 0), (-2, -3, -2), (6, 6, 4), on, part="HEAD"), bake(t, (0, 10), (-.5, 0, -5), (3, 3, 4), on, part="HEAD"),
                             bake(t, (16, 14), (-2, -5, 0), (2, 2, 1), on, part="EARS"), bake(t, (16, 14), (2, -5, 0), (2, 2, 1), on, part="EARS"),
                             bake(t, (9, 18), (0, 0, -1), (2, 8, 2), (-1, 12, 8), lean=55, part="TAIL")] + legs, 8, 0, 7)
-        for name, ring in (("CAT", None), ("CAT/1", "cat/cat_collar")):
-            t, collar = self.tex("cat/red", "cat/tabby"), ring and self.tex(ring)
+        # yours: a collar in each colour of wool (WOLF/2 to /7, CAT/8 to /13), and a wolf's armour (WOLF/8), each alone
+        for k, c in enumerate(WOOLS):
+            ring = [Image.new("RGBA", (1, 1), c + (255,))] * 6
+            if "WOLF" in self.out:
+                self.put("WOLF/%d" % (2 + k), [bake(Image.new("RGBA", (64, 32)), (0, 0), (-3, -2, -3), (8, 1, 7), (-1, 14, -3), 90, grow=.25).but(faces=ring)], 8, 0, 7)
+            if self.tex("cat/red", "cat/tabby"):
+                self.put("CAT/%d" % (8 + k), sized([bake(Image.new("RGBA", (64, 32)), (0, 0), (-2, 3, -8), (4, 1, 6), (0, 12, -10), 90, grow=.25).but(faces=ring)], .85), 7, 0, 7)
+        t = self.tex("equipment/wolf_body/armadillo_scute", "wolf/wolf_armor")
+        if t:
+            self.put("WOLF/8", [bake(t, (18, 14), (-3, -2, -3), (6, 9, 6), (0, 14, 2), 90, grow=.3), bake(t, (21, 0), (-3, -3, -3), (8, 6, 7), (-1, 14, -3), 90, grow=.35),
+                                bake(t, (0, 0), (-2, -3, -2), (6, 6, 4), (-1, 13.5, -7), grow=.3, part="HEAD")], 8, 0, 7)
+        for k, names in enumerate((("parrot_red_blue",), ("parrot_blue",), ("parrot_green",), ("parrot_yellow_blue",), ("parrot_grey",))):
+            t = self.tex(*["parrot/" + n + ":32" for n in names])
+            if t:
+                on = (0, 15.69, -2.76)
+                self.put("PARROT" + ("/%d" % k if k else ""), [
+                    bake(t, (2, 8), (-1.5, 0, -1.5), (3, 6, 3), (0, 16.5, -3), lean=28), bake(t, (22, 1), (-1.5, -1, -1), (3, 4, 1), (0, 21.07, 1.16), lean=58),
+                    bake(t, (19, 8), (-.5, 0, -1.5), (1, 5, 3), (1.5, 16.94, -2.76), lean=40, part="WING"), bake(t, (19, 8), (-.5, 0, -1.5), (1, 5, 3), (-1.5, 16.94, -2.76), lean=40, part="WING"),
+                    bake(t, (2, 2), (-1, -1.5, -1), (2, 3, 2), on, part="HEAD"), bake(t, (10, 0), (-1, -2.5, -3), (2, 1, 4), on, part="HEAD"),
+                    bake(t, (11, 7), (-.5, -1.5, -2), (1, 2, 1), on, part="HEAD"), bake(t, (16, 7), (-.5, -1.75, -2.95), (1, 2, 1), on, part="HEAD"),
+                    bake(t, (2, 18), (0, -6.15, -1.85), (0, 5, 4), on, part="EARS"), bake(t, (14, 18), (-.5, 0, -.5), (1, 2, 1), (1, 22, -1.05)), bake(t, (14, 18), (-.5, 0, -.5), (1, 2, 1), (-1, 22, -1.05))], 0, 0, 3)
+        for k, names in enumerate((("fox",), ("snow_fox", "fox_snow"))):
+            t = self.tex(*["fox/" + n + ":48" for n in names])
+            if t:
+                on = (-1, 16.5, -3)
+                legs = [bake(t, uv, (2, .5, -1), (2, 6, 2), (x, 17.5, z), part=p) for uv, x, z, p in (((4, 24), -5, 7, "LEFT"), ((13, 24), -1, 7, "RIGHT"), ((4, 24), -5, 0, "RIGHT"), ((13, 24), -1, 0, "LEFT"))]
+                self.put("FOX" + ("/%d" % k if k else ""), sized([
+                    bake(t, (24, 15), (-3, 4, -3.5), (6, 11, 6), (0, 16, -6), 90), bake(t, (1, 5), (-3, -2, -5), (8, 6, 6), on, part="HEAD"),
+                    bake(t, (6, 18), (-1, 2.01, -8), (4, 2, 3), on, part="HEAD"), bake(t, (8, 1), (-3, -4, -4), (2, 2, 1), on, part="EARS"), bake(t, (15, 1), (3, -4, -4), (2, 2, 1), on, part="EARS"),
+                    bake(t, (30, 0), (2, 0, -1), (4, 9, 5), (-4, 17, 9), 90, part="TAIL")] + legs, .9), 6, 0, 3)
+        coats = ("cat/red", "cat/tabby"), ("cat/tabby",), ("cat/all_black", "cat/black"), ("cat/siamese",)
+        for name, ring, coat in [("CAT" + ("/%d" % (2 * k + own) if k or own else ""), own and "cat/cat_collar", c) for k, c in enumerate(coats) for own in (0, 1)]:
+            t, collar = self.tex(*coat), ring and self.tex(ring)
             if not t:
-                break
+                continue
             if collar and collar.size == t.size:
                 t = Image.alpha_composite(t, tinted(collar, (60, 110, 190)))
             on = (0, 15, -9)
@@ -281,6 +323,7 @@ class Shapes:
                 ((36, 29), (0, 4, 0), (3, 6, 3), (1, 14, 4), "RIGHT"), ((49, 29), (0, 4, 0), (3, 6, 3), (-3, 14, 4), "LEFT"),
                 ((49, 2), (0, 0, 0), (3, 10, 3), (1, 14, -6), "LEFT"), ((35, 2), (0, 0, 0), (3, 10, 3), (-3, 14, -6), "RIGHT"))]
             self.put("GOAT", [bake(t, (1, 1), (-4, -17, -7), (9, 11, 16), (0, 24, 0)), bake(t, (0, 28), (-5, -18, -8), (11, 14, 11), (0, 24, 0))] + head + legs, 10, 0, 8)
+        self.horses()
         for name, pic, glow in (("SQUID", "squid/squid", 0), ("SQUID/1", "squid/glow_squid", 1)):
             t = self.tex(pic)
             if not t:
@@ -288,6 +331,17 @@ class Shapes:
             legs = [bake(t, (48, 0), (-1, 0, -1), (2, 18, 2), (round(5 * math.cos(k * math.pi / 4), 1), 15 - 2, round(5 * math.sin(k * math.pi / 4), 1)), part=self.left if k & 1 else self.right, glow=glow)
                     for k in range(8)]
             self.put(name, [b.but(mid=[b.mid[0], b.mid[1] + 6, b.mid[2]]) for b in sized([bake(t, (0, 0), (-6, -8, -6), (12, 16, 12), (0, 5, 0), glow=glow)] + legs, .6)], 13, 0, 0)
+        t = self.tex("fish/cod:32")
+        if t:
+            on = (0, 22, 0)
+            self.put("COD", sized([bake(t, (0, 0), (-1, -2, 0), (2, 4, 7), on), bake(t, (11, 0), (-1, -2, -3), (2, 4, 3), on),
+                                   bake(t, (22, 3), (0, -2, 0), (0, 4, 4), (0, 22, 7), part="TAIL"), bake(t, (20, -6), (0, -1, -1), (0, 1, 6), (0, 20, 0))], .9), 0, 0, 0)
+        t = self.tex("fish/salmon:32")
+        if t:
+            on = (0, 20, 0)
+            self.put("SALMON", sized([bake(t, (0, 0), (-1.5, -2.5, 0), (3, 5, 8), on), bake(t, (0, 13), (-1.5, -2.5, 0), (3, 5, 8), (0, 20, 8)), bake(t, (22, 0), (-1, -2, -3), (2, 4, 3), on),
+                                      bake(t, (20, 10), (0, -2.5, 0), (0, 5, 6), (0, 20, 16), part="TAIL"), bake(t, (2, 1), (0, 0, 0), (0, 2, 3), (0, 15.5, 5)),
+                                      bake(t, (0, 2), (0, 0, 0), (0, 2, 4), (0, 15.5, 7))], .8), 0, 0, 0)
         t = self.tex("axolotl/axolotl_lucy:64")
         if t:
             on, head = (0, 20, 5), (0, 20, -4)
@@ -319,6 +373,47 @@ class Shapes:
                                     bake(t, (0, 0), (-4, -12, -5.5), (8, 10, 8), on, part="HEAD"), bake(t, (24, 0), (-1, -5, -7.5), (2, 4, 2), on, part="HEAD"),
                                     bake(t, (60, 21), (-13, -2.5, -3), (4, 30, 6), (0, -7, 0), part="ARM_R"), bake(t, (60, 58), (9, -2.5, -3), (4, 30, 6), (0, -7, 0), part="ARM_L"),
                                     bake(t, (37, 0), (-3.5, -3, -3), (6, 16, 5), (-4, 11, 0), part="RIGHT"), bake(t, (60, 0), (-3.5, -3, -3), (6, 16, 5), (5, 11, 0), mirror=True, part="LEFT")], 13, 31, 2)
+
+    COATS = "white creamy chestnut brown black gray darkbrown".split()
+    CLAD = (("iron",), ("gold",), ("netherite", "diamond"))
+
+    def horses(self):
+        """Seven coats, plain or with one of two markings (HORSE/coat + 7 * marking), then what they wear, each alone:
+        a saddle (/21) and armour (/22 to /24). Donkeys: /1 their chests, /2 the saddle."""
+        body, on = (0, 11, 5), (0, 4, -12)
+
+        def trunk(t, grow=0):
+            return [bake(t, (0, 32), (-5, -8, -17), (10, 10, 22), body, grow=grow), bake(t, (0, 35), (-2, -6, -2), (4, 12, 7), on, lean=30, grow=grow, part="HEAD"),
+                    bake(t, (0, 13), (-3, -11, -2), (6, 5, 7), on, lean=30, grow=grow, part="HEAD")]
+
+        def whole(t, ears):
+            uv, at, size = ears
+            legs = [bake(t, (48, 21), (-3 if x > 0 else -1, -1, z0), (4, 11, 4), (x, 14, z), mirror=x > 0, part=self.left if (x > 0) == (z < 0) else self.right)
+                    for x, z, z0 in ((4, 7, -1), (-4, 7, -1), (4, -12, -1.9), (-4, -12, -1.9))]
+            return trunk(t) + [bake(t, (0, 25), (-2, -11, -7), (4, 5, 5), on, lean=30, part="HEAD"), bake(t, (56, 36), (-1, -11, 5), (2, 16, 2), on, lean=30, part="HEAD"),
+                               bake(t, uv, at, size, on, lean=30, part="EARS"), bake(t, uv, (-at[0] - size[0], *at[1:]), size, on, lean=30, mirror=True, part="EARS"),
+                               bake(t, (42, 36), (-1.5, 0, 0), (3, 14, 4), (0, 6, 7), lean=30, part="TAIL")] + legs
+
+        def saddle(t):
+            return [bake(t, (26, 0), (-5, -8, -9), (10, 9, 9), body, grow=.6)]
+        for mark, names in enumerate(((), ("horse/horse_markings_white",), ("horse/horse_markings_whitefield",))):
+            for c, coat in enumerate(self.COATS):
+                t = self.tex("horse/horse_" + coat)
+                if t:
+                    self.put("HORSE" + ("/%d" % (c + 7 * mark) if c + mark else ""), sized(whole(self.worn(t, *names), ((19, 16), (.5, -13, 4), (2, 3, 1))), 1.1), 11, 0, 13)
+        t = self.tex("horse/horse_white")
+        if t:
+            self.put("HORSE/21", sized(saddle(t), 1.1), 11, 0, 13)
+        for k, metals in enumerate(self.CLAD):
+            t = self.tex(*["equipment/horse_body/" + m for m in metals], *["horse/armor/horse_armor_" + m for m in metals])
+            if t:
+                self.put("HORSE/%d" % (22 + k), sized(trunk(t, .3), 1.1), 11, 0, 13)
+        t = self.tex("horse/donkey")
+        if t:
+            chest = lambda side: aside(bake(t, (26, 21), (-4, 0, -2), (8, 8, 3))).but(mid=[side * 6.5, 17, -5], half=[1.5, 4, 4])
+            self.put("DONKEY", sized(whole(t, ((0, 12), (.5, -17, 4), (2, 7, 1))), .87), 9, 0, 10)
+            self.put("DONKEY/1", sized([chest(1), chest(-1)], .87), 9, 0, 10)
+            self.put("DONKEY/2", sized(saddle(t), .87), 9, 0, 10)
 
     # ---- on two legs ----
     def body(self, t, thin=0, own_left=False, cap=True):
@@ -356,18 +451,20 @@ class Shapes:
         if t:
             self.put("BONE KNIGHT", self.body(t, 1) + [plain((5, 12, 8), (1, 2, 14), (118, 118, 118), "ARM_R"), plain((5, 12, 2), (2, 5, 1), (92, 92, 92), "ARM_R"),
                                                       plain((5, 12, -1), (1, 2, 5), (104, 78, 40), "ARM_R")], 12, 22, 0)
-        t = self.tex("piglin/piglin")
-        if t:
+        for beast, pic, metal, edge in (("TUSKER", "piglin/piglin", (246, 202, 76), (206, 160, 50)), ("BRUTE", "piglin/piglin_brute", (250, 214, 96), (214, 170, 60))):
+            t = self.tex(pic)
+            if not t:
+                continue
             on = (0, 0, 0)
             b = self.body(t, own_left=True, cap=False)
             coat = [bake(t, uv, at, size, j) for uv, at, size, j in (((16, 32), (-4, 0, -2), (8, 12, 4), on), None or ((0, 0), (-5, -8, -4), (10, 8, 8), on),
                     ((40, 32), (-2, -2, -2), (4, 12, 4), (-6, 2, 0)), ((48, 48), (-2, -2, -2), (4, 12, 4), (6, 2, 0)),
                     ((0, 32), (-2, 0, -2), (4, 12, 4), (-2, 12, 0)), ((0, 48), (-2, 0, -2), (4, 12, 4), (2, 12, 0)))]
             b = [coat[1].but(part="HEAD") if k == 1 else over(a, c.but(half=a.half, part=a.part)) for k, (a, c) in enumerate(zip(b, coat))]
-            self.put("TUSKER", b + [bake(t, (31, 1), (-2, -4, -5), (4, 4, 1), on, part="HEAD"), bake(t, (2, 4), (2, -2, -5), (1, 2, 1), on, part="HEAD"),
+            self.put(beast, b + [bake(t, (31, 1), (-2, -4, -5), (4, 4, 1), on, part="HEAD"), bake(t, (2, 4), (2, -2, -5), (1, 2, 1), on, part="HEAD"),
                                     bake(t, (2, 0), (-3, -2, -5), (1, 2, 1), on, part="HEAD"), bake(t, (51, 6), (5, -6, -2), (1, 5, 4), on, part="HEAD"),
                                     bake(t, (39, 6), (-6, -6, -2), (1, 5, 4), on, part="HEAD"),
-                                    plain((6, 12, 8), (1, 2, 13), (246, 202, 76), "ARM_R"), plain((6, 12, 2), (2, 5, 1), (206, 160, 50), "ARM_R")], 12, 22, 0)
+                                    plain((6, 12, 8), (1, 2, 13), metal, "ARM_R"), plain((6, 12, 2), (2, 5, 1), edge, "ARM_R")], 12, 22, 0)
         t = self.tex("enderman/enderman")
         if t:
             eyes = self.tex("enderman/enderman_eyes")
@@ -384,6 +481,53 @@ class Shapes:
             self.put("RAIDER", b + [bake(t, (40, 46), (-2, -2, -2), (4, 12, 4), (-6, 2, 0), part="ARM_R"), bake(t, (40, 46), (-2, -2, -2), (4, 12, 4), (6, 2, 0), mirror=True, part="ARM_L"),
                                     plain((-6, 12, 4), (2, 2, 10), (124, 88, 54), "ARM_L"), plain((-6, 12, 8), (10, 1, 2), (92, 66, 42), "ARM_L"),
                                     plain((-6, 13, 5), (1, 1, 9), (214, 206, 188), "LOAD")], 12, 22, 0)
+        limbs = lambda t: [bake(t, (40, 46), (-2, -2, -2), (4, 12, 4), (-6, 2, 0), part="ARM_R"), bake(t, (40, 46), (-2, -2, -2), (4, 12, 4), (6, 2, 0), mirror=True, part="ARM_L")]
+        t = self.tex("illager/vindicator")
+        if t:                                   # an axe in the right hand
+            self.put("AXE RAIDER", self.villager(t, arms=0) + limbs(t) + [plain((6, 12, 6), (1, 1.5, 13), (112, 80, 48), "ARM_R"), plain((6, 14.5, 10.5), (1, 6, 4.5), (196, 200, 206), "ARM_R")], 12, 22, 0)
+        t = self.tex("illager/evoker")
+        if t:                                   # light in both hands while it calls
+            self.put("SPELLCASTER", self.villager(t, arms=0) + limbs(t) + [plain((6, 11, 0), (3, 3, 3), (196, 224, 120), "LOAD", 1), plain((-6, 11, 0), (3, 3, 3), (196, 224, 120), "LOAD", 1)], 12, 22, 0)
+        for name, pic in (("IMP", "illager/vex:32"), ("IMP/1", "illager/vex_charging:32")):
+            t = self.tex(pic, "illager/vex:32")
+            if t:
+                wing = lambda m: bake(t, (16, 14), (0, 0, 0), (0, 5, 8), (.5 if m else -.5, 17, 1), mirror=m)
+                self.put(name, sized([bake(t, (0, 10), (-1.5, 0, -1), (3, 4, 2), (0, 16, 0)), bake(t, (0, 16), (-1.5, 1, -1), (3, 5, 2), (0, 16, 0), grow=-.2, lean=12), bake(t, (0, 0), (-2.5, -5, -2.5), (5, 5, 5), (0, 16, 0), part="HEAD"),
+                                bake(t, (23, 0), (-1.25, -.5, -1), (2, 4, 2), (-1.75, 16.25, 0), part="ARM_R"), bake(t, (23, 6), (-.75, -.5, -1), (2, 4, 2), (1.75, 16.25, 0), part="ARM_L"),
+                                wing(False).but(mid=[1.6, 5.5, -4.5]), wing(True).but(mid=[-1.6, 5.5, -4.5]), plain((1.8, 4.5, 4), (.5, 1.5, 7), (186, 196, 206), "ARM_R")], 1.25), 0, 9, 0)
+        t = self.tex("illager/ravager:128")
+        if t:
+            head, k = (0, 9, -11.5), 1
+            horn = lambda x, m: bake(t, (74, 55), (0, -14, -2), (2, 14, 4), (x, -5, -19.5), lean=63, mirror=m, part="HEAD")
+            self.put("RAM", [bake(t, (0, 55), (-7, -10, -7), (14, 16, 20), (0, 1, 2), 90), bake(t, (0, 91), (-6, 6, -7), (12, 13, 18), (0, 1, 2), 90),
+                             bake(t, (68, 73), (-5, -1, -18), (10, 10, 18), (0, -7, 5.5)), bake(t, (0, 0), (-8, -20, -14), (16, 20, 16), head, part="HEAD"),
+                             bake(t, (0, 0), (-2, -6, -18), (4, 8, 4), head, part="HEAD"), bake(t, (0, 36), (-8, 0, -16), (16, 3, 16), (0, 7, -9.5), part="HEAD"), horn(-10, False), horn(8, True)] +
+                     [bake(t, (uv[0], uv[1] + 5), (-4, 5, -4), (8, 32, 8), (x, -13, z), mirror=x > 0, part=p) for uv, z, ps in (((96, 0), 18, ("LEG_L", "LEG_R")), ((64, 0), -5, ("LEG_R", "LEG_L"))) for x, p in zip((8, -8), ps)], 37, 30, 14)
+        t = self.tex("hoglin/hoglin:128")
+        if t:
+            on = (0, 2, -12)
+            head = lambda uv, at, size, m=False: bake(t, uv, at, size, on, lean=50, mirror=m, part="HEAD")
+            tusk = lambda x: bake(t, (10, 13) if x < 0 else (1, 13), (-1, -11, -1), (2, 11, 2), (x, 11.5, -26), part="HEAD")
+            self.put("BOAR BEAST", [bake(t, (1, 1), (-8, -7, -13), (16, 14, 26), (0, 7, 0)), bake(t, (90, 33), (0, -14, -7), (0, 10, 19), (0, 7, 0)), head((61, 1), (-7, -3, -19), (14, 6, 19)),
+                                    bake(t, (1, 1), (-6, -1, -2), (6, 1, 4), (-6, 2, -14), part="HEAD"), bake(t, (1, 6), (0, -1, -2), (6, 1, 4), (6, 2, -14), part="HEAD"), tusk(-8), tusk(8)] +
+                     [bake(t, uv, (-size[0] / 2, 0, -size[0] / 2), size, (x, y, z), part=p) for uv, size, x, y, z, p in
+                      (((66, 42), (6, 14, 6), -4, 10, -8.5, "LEG_R"), ((41, 42), (6, 14, 6), 4, 10, -8.5, "LEG_L"), ((21, 45), (5, 11, 5), -5, 13, 10, "LEG_L"), ((0, 45), (5, 11, 5), 5, 13, 10, "LEG_R"))], 13, 20, 12)
+        for name, pic, k in (("SENTINEL", "guardian", 1), ("ELDER SENTINEL", "guardian_elder", 1)):
+            t = self.tex(pic)
+            if not t:
+                continue
+            c = (0, 0, 0)
+            spines = []                         # six: along the edges, out and in with its breath
+            for x, y, z, lean in ((0, 8, -8, 45), (0, 8, 8, -45), (8, 8, 0, 0), (-8, 8, 0, 0), (0, 24, -8, 135), (0, 24, 8, -135)):
+                spines.append(bake(t, (0, 0), (-1, -4.5, -1), (2, 9, 2), (0, 0, 0), lean=lean, part="SPIKE").but(mid=[-x, 24 - y, -z]))
+            whole = bake(t, (0, 0), (-6, 10, -8), (12, 12, 16), c)
+            tail = [bake(t, (40, 0), (-2, 14, 7), (4, 4, 8), c, part="TAIL"), bake(t, (0, 54), (-1.5, 14.5, 14), (3, 3, 7), c, part="TAIL"), bake(t, (25, 19), (-.5, 11.5, 22), (1, 9, 9), c, part="TAIL")]
+            self.put(name, [whole, bake(t, (0, 28), (-8, 10, -6), (2, 12, 12), c), bake(t, (0, 28), (6, 10, -6), (2, 12, 12), c, mirror=True), bake(t, (16, 40), (-6, 8, -6), (12, 2, 12), c),
+                            bake(t, (16, 40), (-6, 22, -6), (12, 2, 12), c), bake(t, (8, 0), (-1, 15, -8.3), (2, 2, 1), c)] + tail + spines, 0, 0, 0)
+        t = self.tex("shulker/shulker")
+        if t:                                       # the lid a hair wider: its rim goes over the lower half
+            self.put("LURKER", [bake(t, (0, 28), (-8, -8, -8), (16, 8, 16), (0, 24, 0)), bake(t, (0, 0), (-8, -16, -8), (16, 12, 16), (0, 24, 0), grow=.12, part="LID"),
+                                bake(t, (0, 52), (-3, 0, -3), (6, 6, 6), (0, 12, 0), part="HEAD")], 0, 0, 0)
         t = self.tex("witch")
         if t and t.height == 128:
             b = self.villager(t)

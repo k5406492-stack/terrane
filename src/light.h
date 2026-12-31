@@ -13,7 +13,7 @@
 #define SUN_STEPS 32                    /* the shadows' steps from sunrise to sunset */
 
 typedef struct Light {
-    uint8_t shade[WORLD_XZ * WORLD_XZ]; /* at COL_IDX */
+    uint8_t shade[WORLD_XZ * WORLD_XZ]; /* at SHADE_AT(COL_IDX) */
     int32_t cx[SLOTS][SLOTS], cz[SLOTS][SLOTS];  /* the chunks it was made with */
     uint32_t chunks_made;
     int pcx, pcz;                       /* the window's middle */
@@ -31,10 +31,18 @@ void light_update(Light *l, World *w, int x, int z, int sun, int strips);
 /* How dark shade is with the sun there, 0 (none: low, or down) to 12 32nds. */
 int light_shade(int sun);
 
+/* Where column c's (COL_IDX) shade is: eight columns along z by four along x share a line of the
+ * calculator's cache (32 along z did: a step along x was always another line). */
+static inline uint32_t shade_at(uint32_t c)
+{
+    const uint32_t d = (c ^ c >> (WORLD_XZ_LOG - 3)) & 0x18;
+    return c ^ d ^ d << (WORLD_XZ_LOG - 3);
+}
+
 /* Is the open cell at world index i (WIDX) in the shade? */
 static inline int light_shaded(const uint8_t *shade, uint32_t i)
 {
-    return (int)((i & (WORLD_H - 1)) * 4 + 2) < shade[i >> WORLD_H_LOG];
+    return (int)((i & (WORLD_H - 1)) * 4 + 2) < shade[shade_at(i >> WORLD_H_LOG)];
 }
 
 #endif

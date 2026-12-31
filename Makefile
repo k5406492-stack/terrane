@@ -9,7 +9,7 @@
 ENGINE = src/assets.c src/draw.c src/world.c src/worldgen.c src/render.c src/player.c src/game.c \
          src/gamelog.c src/ticker.c src/save.c src/savefile.c src/title.c src/title_art.c src/items.c src/bag.c src/ui.c src/icons.c \
          src/daytime.c src/water.c src/animals.c src/foes.c src/caves.c src/pause.c src/far.c src/light.c src/lamps.c src/still.c \
-         src/hand.c src/chips.c src/you.c src/chests.c src/village.c src/turn.c src/skins.c src/shapes.c src/sprites.c src/furnace.c src/drops.c src/growth.c src/weather.c src/arrows.c src/spark.c src/textures.c src/creatures.c src/boat.c src/map.c src/fish.c src/hunt.c src/falling.c src/cart.c src/gate.c src/dragon.c src/ending.c src/brew.c
+         src/hand.c src/chips.c src/motes.c src/storm.c src/you.c src/chests.c src/village.c src/turn.c src/skins.c src/shapes.c src/sprites.c src/furnace.c src/drops.c src/growth.c src/weather.c src/arrows.c src/spark.c src/textures.c src/creatures.c src/boat.c src/horse.c src/pets.c src/raid.c src/temple.c src/city.c src/map.c src/fish.c src/hunt.c src/falling.c src/cart.c src/gate.c src/dragon.c src/ending.c src/brew.c src/signs.c src/fixtures.c src/home.c src/folk.c src/runes.c src/machines.c src/deeds.c src/worlds.c
 HELLO  = src/assets.c src/draw.c src/hello_draw.c
 HDRS   = $(wildcard src/*.h)
 # (the checkout is shared with Windows git: match its line-ending and file-mode view)
@@ -20,7 +20,7 @@ WARN   = -Wall -Wextra -Werror -std=c11 -DTERRANE_BUILD='"$(BUILD_ID)"'
 $(shell mkdir -p build; [ "$$(cat build/build_id.txt 2>/dev/null)" = "$(BUILD_ID)" ] || echo "$(BUILD_ID)" > build/build_id.txt)
 
 # --- calculator ---------------------------------------------------------------------------
-NSP_CFLAGS = $(WARN) -O2 -marm
+NSP_CFLAGS = $(WARN) -O2 -marm -falign-functions=32
 # lcd_blit converts for 240x320 (HW-W) screens, so the programs support both
 ZEHN = --author "Terrane" --version 1 --240x320-support true --uses-lcd-blit true
 
@@ -92,7 +92,7 @@ build/nspire/main_bench_nspire.o: NSP_CFLAGS += -DBENCH_LAYOUT
 endif
 # make build/terrane_bench.tns PLAY=1: the whole game as it is played, seven scenes
 ifneq ($(strip $(PLAY)),)
-build/nspire/main_bench_nspire.o: NSP_CFLAGS += -DBENCH_PLAY
+build/nspire/main_bench_nspire.o: NSP_CFLAGS += -DBENCH_PLAY=$(PLAY)
 endif
 # make build/terrane_bench.tns CAVES=1: only the caves
 ifneq ($(strip $(CAVES)),)

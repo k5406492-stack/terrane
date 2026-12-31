@@ -15,6 +15,8 @@ static uint32_t rnd(Drops *q)
 
 static fix size_of(fix v) { return v < 0 ? -v : v; }
 
+uint32_t drops_roll(Drops *q) { return rnd(q) >> 5; }
+
 void drops_reset(Drops *q, uint32_t seed)
 {
     memset(q, 0, sizeof *q);
@@ -118,6 +120,10 @@ int drops_update(Drops *q, const World *w, fix px, fix py, fix pz, Slot *inv, in
         d->age_ms += dt_ms;
         if (d->age_ms > DROP_LIFE_MS || d->y < 0) {
             d->alive = 0;
+            continue;
+        }
+        if (d->s.count && !item_emberite(d->s.item) && world_get(w, FLOOR(d->x), FLOOR(d->y + FIX_ONE / 8), FLOOR(d->z)) == B_LAVA) {
+            d->alive = 0;                        /* lava takes all but emberite */
             continue;
         }
         const fix dx = px - d->x, dy = py + FIX_ONE / 2 - d->y, dz = pz - d->z;

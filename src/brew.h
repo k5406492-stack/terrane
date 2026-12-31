@@ -33,6 +33,7 @@ int brew_at_once(int brew, int variant);
 void brew_tell(const Slot *s, char *out, int size);
 /* The colour of what is in it. */
 uint16_t brew_colour(int brew);
+int brew_shown(const Effects *e, int n);       /* the colour of an effect you are under, by turns; -1: none */
 
 /* ---- the stands ---- */
 enum { BREW_BOTTLES = 3, BREW_IN = BREW_BOTTLES, BREW_FUEL, BREW_SLOTS };
@@ -70,6 +71,8 @@ void brew_player(struct Game *g);
 void brew_update(struct Game *g, int dt_ms);
 /* You have drunk that. */
 void brew_drink(struct Game *g, int brew, int variant);
+/* The bottle s in the air from (x, y, z) at that speed. */
+void brew_lob(struct Game *g, const Slot *s, fix x, fix y, fix z, fix vx, fix vy, fix vz);
 /* Enter with a bottle to throw. */
 void brew_throw(struct Game *g, const Slot *s);
 /* One breaks at (x, y, z). */

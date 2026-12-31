@@ -82,7 +82,12 @@ static void throw_eye(Game *g)
         game_note(g, "It hangs still. There is no way from here");
         return;
     }
-    const int a = heading(FIX(dx), FIX(dz)), far = FLOOR(fsqrt(FIX((dx / 8) * (dx / 8) + (dz / 8) * (dz / 8)))) * 8;
+    const int a = heading(dx * (FIX_ONE / 4), dz * (FIX_ONE / 4));       /* (from one end of the world to the other fits) */
+    const int64_t square = (int64_t)dx * dx + (int64_t)dz * dz;
+    int far = 0;
+    for (int bit = 1 << 16; bit; bit >>= 1)
+        if ((int64_t)(far + bit) * (far + bit) <= square)
+            far += bit;
     Thrown *const e = &g->gate.eye;
     const int over = far < 16;
     *e = (Thrown){.x = c.x + fsin(c.yaw) / 2, .y = c.y, .z = c.z + fcos(c.yaw) / 2, .ms = EYE_MS, .breaks = game_rnd(g) % 5 == 0};

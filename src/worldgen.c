@@ -2735,12 +2735,16 @@ static void ember_fortress(Gen *g)
             fort_column(g->w->blocks + WIDX(x, 0, z), x - fx, z - fz);
 }
 
+#include "keep_gen.h"
+
 static void ember_second(Gen *g)
 {
     ember_ores(g);
+    ember_deep_ore(g);
     ember_hanging(g);
     ember_stalks(g);
     ember_fortress(g);
+    ember_keeps(g);
 }
 
 /* ---- making chunks, in two halves ----
@@ -2802,6 +2806,8 @@ static void chunk_first(World *w, int cx, int cz)
         cave_samples_chunk(&cg);
 }
 
+#include "temple_gen.h"
+
 /* What stands on the land and in it. For the Deeps only what can reach down into the layers they
  * share: trees and plants on high ground can't. */
 static void land_second(Gen *g)
@@ -2820,6 +2826,7 @@ static void land_second(Gen *g)
         village_build(vil, g->w->blocks, g->x0, g->z0, g->h);
     else
         build_site(g);
+    temple_build(g);
 }
 
 static void chunk_second(World *w)
@@ -2841,6 +2848,85 @@ static void chunk_second(World *w)
     world_apply_edits(w, cx, cz);
     world_refresh_chunk(w, cx, cz);
     w->chunks_made++;
+}
+
+/* One bed in each SEA_CELL square, whole within it: a reef in warm water, a forest of kelp in cool, or a meadow. */
+#define SEA_CELL 20
+void worldgen_sea(World *w, int cx, int cz, void (*put)(World *w, int x, int y, int z, Block b))
+{
+    enum { BARE_SAND, REEF, KELP, MEADOW };
+    int known = 0, ax = 0, az = 0, kind = 0, mx = 0, mz = 0, size = 0;
+    for (int x = cx * CHUNK; x < (cx + 1) * CHUNK; x++)
+        for (int z = cz * CHUNK; z < (cz + 1) * CHUNK; z++) {
+            uint8_t *const col = w->blocks + WIDX(x, 0, z);
+            if (col[SEA_LEVEL] != B_WATER || col[SEA_LEVEL - 1] != B_WATER)
+                continue;
+            int h = SEA_LEVEL - 2;
+            while (h > 1 && col[h] == B_WATER)
+                h--;
+            const uint8_t on = col[h];
+            const int deep = SEA_LEVEL - h;
+            if (on != B_SAND && on != B_GRAVEL && on != B_CLAY && on != B_DIRT && on != B_MUD && on != B_STONE && on != B_RED_SAND)
+                continue;
+            const int qx = (x - (x % SEA_CELL + SEA_CELL) % SEA_CELL) / SEA_CELL, qz = (z - (z % SEA_CELL + SEA_CELL) % SEA_CELL) / SEA_CELL;
+            if (!known || qx != ax || qz != az) {
+                const uint32_t q = hash3(w->seed + 900, qx, 0, qz);
+                known = 1, ax = qx, az = qz;
+                size = 5 + (int)(q >> 8) % 4, mx = qx * SEA_CELL + 9 + (int)(q >> 12) % 3, mz = qz * SEA_CELL + 9 + (int)(q >> 16) % 3;
+                kind = BARE_SAND;
+                if (q % 100 < 72) {
+                    const int r = worldgen_region(w->seed, mx, mz);
+                    const int warm = r == REGION_DRY || r == REGION_CANYON || r == REGION_SAVANNA || r == REGION_RAINFOREST || r == REGION_COAST;
+                    kind = (q >> 20) % 3 == 0 ? MEADOW : warm ? REEF : KELP;
+                }
+            }
+            const uint32_t q = hash3(w->seed + 901, x, 0, z);
+            const int dx = x - mx, dz = z - mz, in = dx * dx + dz * dz < size * size - (int)(q >> 24) % (3 * size);
+            const int is = in ? kind : BARE_SAND, roll = (int)(q % 100);
+            int y = h + 1;
+            if (is == REEF && deep >= 3) {
+                const int colour = (int)(hash3(w->seed + 902, x >> 1, 0, z >> 1) % CORALS);
+                if (roll < 34)
+                    for (const int top = h + 1 + (int)(q >> 8) % (deep > 5 ? 4 : deep > 3 ? 2 : 1); y <= top; y++)
+                        col[y] = (uint8_t)(B_CORAL + colour);
+                if (roll < 48 && (roll & 3))
+                    put(w, x, y, z, (Block)(S_CORAL + (roll & 4 ? colour : (int)(q >> 12) % CORALS)));
+                else if (roll >= 90)
+                    put(w, x, y, z, S_SEAGRASS);
+            } else if (is == KELP && deep >= 4 && roll < 9) {
+                const int top = h + 2 + (int)(q >> 8) % (deep - 2);
+                for (; y < top; y++)
+                    put(w, x, y, z, S_KELP);
+                put(w, x, y, z, S_KELP_TOP);
+            } else if (roll < (is == MEADOW ? 30 : is == KELP ? 20 : 3)) {
+                if (deep >= 4 && roll % 4 == 0)
+                    put(w, x, y, z, S_SEA_TALL), put(w, x, y + 1, z, S_SEA_TALL_TOP);
+                else
+                    put(w, x, y, z, S_SEAGRASS);
+            }
+        }
+}
+
+#define LATE_MOST 700                    /* of one chunk */
+static struct { int16_t n; uint8_t xz[LATE_MOST], y[LATE_MOST]; Block b[LATE_MOST]; int cx, cz; } late;
+
+void worldgen_late(int x, int y, int z, Block b)
+{
+    const int cx = x >> CHUNK_LOG, cz = z >> CHUNK_LOG;
+    if (late.cx != cx || late.cz != cz)
+        late.cx = cx, late.cz = cz, late.n = 0;
+    if (late.n < LATE_MOST)
+        late.xz[late.n] = (uint8_t)((x & (CHUNK - 1)) << 4 | (z & (CHUNK - 1))), late.y[late.n] = (uint8_t)y, late.b[late.n++] = b;
+}
+
+void worldgen_put_late(World *w, int cx, int cz, void (*put)(World *w, int x, int y, int z, Block b))
+{
+    for (int i = 0; i < late.n && late.cx == cx && late.cz == cz; i++) {
+        const int x = cx * CHUNK + (late.xz[i] >> 4), z = cz * CHUNK + (late.xz[i] & 15);
+        if (w->blocks[WIDX(x, late.y[i], z)] == B_AIR)          /* (else something was built over it) */
+            put(w, x, late.y[i], z, late.b[i]);
+    }
+    late.n = 0;
 }
 
 void worldgen_chunk(World *w, int cx, int cz)
@@ -2895,6 +2981,28 @@ int world_stream(World *w, int x, int z, int max)
         made++;
     }
     return made;
+}
+
+int world_stream_on(World *w, int x, int z, int ahead_x, int ahead_z)
+{
+    if (w->hand_built)
+        return 0;
+    if (w->half)
+        return world_stream(w, x, z, 1);
+    const int pcx = chunk_of(x), pcz = chunk_of(z), acx = chunk_of(ahead_x), acz = chunk_of(ahead_z);
+    int best = -1, bx = 0, bz = 0;
+    for (int cx = pcx - SLOTS / 2; cx < pcx + SLOTS / 2; cx++)
+        for (int cz = pcz - SLOTS / 2; cz < pcz + SLOTS / 2; cz++) {
+            if (w->slot_cx[cx & (SLOTS - 1)][cz & (SLOTS - 1)] == cx && w->slot_cz[cx & (SLOTS - 1)][cz & (SLOTS - 1)] == cz)
+                continue;
+            const int d = (cx - acx) * (cx - acx) + (cz - acz) * (cz - acz), near = (cx - pcx) * (cx - pcx) + (cz - pcz) * (cz - pcz) <= 5;
+            if (best < 0 || (near ? 0 : d + 1) < best)     /* (what is round you, before all else) */
+                best = near ? 0 : d + 1, bx = cx, bz = cz;
+        }
+    if (best < 0)
+        return 0;
+    worldgen_chunk(w, bx, bz);
+    return 1;
 }
 
 void world_stream_near(World *w, int x, int z)
@@ -3001,10 +3109,15 @@ int worldgen_loot(uint32_t seed, int realm, int x, int y, int z)
 {
     if (realm == REALM_HOLLOW)
         return LOOT_HOLLOW;
-    if (realm == REALM_EMBER)
-        return LOOT_EMBER;
+    if (realm == REALM_EMBER) {
+        int mx, mz;
+        if (worldgen_ember_place(seed, x, z, &mx, &mz) != EMBER_HOLD)
+            return LOOT_EMBER;
+        return x < mx && z < mz ? LOOT_VAULT : LOOT_HOLD;      /* (the treasury's own) */
+    }
+    City c;
     if (realm == REALM_END)
-        return LOOT_END;
+        return worldgen_city(seed, x, z, CITY_NEAR, &c) ? LOOT_FAR_CITY : LOOT_END;
     if (realm == REALM_DEEPS)
         return worldgen_under_place(seed, x, y - DEEP_UP, z);
     const Village *v = village_at(seed, x, z);

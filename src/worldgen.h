@@ -24,6 +24,16 @@ int worldgen_ember_floor(uint32_t seed, int x, int z, int *ceil);
 /* The fortress of 128 x 128 area (ax, az), if it has one: its middle, and its floor's height. */
 #define FORT_FLOOR 24
 int worldgen_fortress(uint32_t seed, int ax, int az, int *x, int *z);
+/* The temple under the sea (temple_gen.h) of the square (ax, az) of 512 x 512: 1 if it has one, its middle in (x, z). */
+#define TEMPLE_FLOOR 9
+int worldgen_temple(uint32_t seed, int ax, int az, int *x, int *z);
+/* Is (x, z) in one, or no more than `out` blocks from it? */
+int worldgen_temple_at(uint32_t seed, int x, int z, int out, int *mx, int *mz);
+/* The nearest, up to about 2000 blocks away. */
+int worldgen_temple_near(uint32_t seed, int x, int z, int *tx, int *tz);
+/* What great building stands at (x, z) of the Ember, and its middle (3.0's hold: keep_gen.h). */
+enum { EMBER_WILD, EMBER_FORT, EMBER_HOLD };
+int worldgen_ember_place(uint32_t seed, int x, int z, int *mx, int *mz);
 
 /* The World's End (2.7): the great island is level at END_FLOOR (the first open block) round the
  * fountain at (0, 0); you arrive at (END_X, END_Z). The first open block over its rock at (x, z)
@@ -35,6 +45,18 @@ int worldgen_fortress(uint32_t seed, int ax, int az, int *x, int *z);
 #define END_PILLARS 8
 int worldgen_end_floor(uint32_t seed, int x, int z);
 int worldgen_end_pillar(uint32_t seed, int i, int *x, int *y, int *z);
+/* A city there (3.0, city_gen.h; in worlds of LAND_HOMES on): the middle of its first tower, ground level, the
+ * quarters it is turned by, that tower's floors, whether it has a fifth tower and a ship. */
+typedef struct { int x, z, y, turn, high, fifth, ship; } City;
+#define CITY_NEAR 40                    /* no block of one is further from its middle */
+int worldgen_city(uint32_t seed, int x, int z, int reach, City *o);     /* the one whose middle is within reach (a square) */
+int worldgen_city_nearest(uint32_t seed, City *o);     /* to the great island, of those with a ship */
+void city_spot(const City *c, int dx, int dz, int *x, int *z);
+/* The i-th place of a lurker in it: 1, 0 if this one lacks it, -1 after the last. */
+int worldgen_city_lurker(const City *c, int i, int *x, int *y, int *z);
+/* A plant of the World's End: its cells {x, y, z, 1 for a bloom} from the ground up; how many. */
+#define VOID_PLANT_MOST 32
+int worldgen_void_plant(uint32_t r, int8_t at[VOID_PLANT_MOST][4]);
 
 /* What kind of place (LOOT_*, chests.h) a chest the land came with at (x, z) stands in. */
 int worldgen_loot(uint32_t seed, int realm, int x, int y, int z);
@@ -68,6 +90,7 @@ int world_stream(World *w, int x, int z, int max);
 
 /* The chunks a cave's rays can reach from (x, z), made at once: for crossing to or from the
  * Deeps (after world_forget_window). */
+int world_stream_on(World *w, int x, int z, int ahead_x, int ahead_z);      /* going fast: one whole chunk, those round (ahead_x, ahead_z) first; 1 if it made one */
 void world_stream_near(World *w, int x, int z);
 
 /* Is a chunk half made (world_stream with max 1)? */
@@ -95,8 +118,14 @@ int worldgen_height(uint32_t seed, int x, int z);
  * flowers, canes along the shores, bigger trees and more kinds of buildings.
  *
  * The deep one (2.5) has the lush one's land with new caves in it, which run on into the Deeps
- * (world.h). The Deeps lie under every world; in an older one you have to dig your way there. */
-enum { LAND_FIRST, LAND_WIDE, LAND_RICH, LAND_LUSH, LAND_DEEP, LAND_KINDS, LAND_NEW = LAND_DEEP };
+ * (world.h). The Deeps lie under every world; in an older one you have to dig your way there.
+ *
+ * The full one (3.0, 2026-12-31) has villages built each in its region's way (village.c), bigger
+ * fortresses and the hold in the Ember, and the temples of the sea.
+ *
+ * The one with homes (3.0) has villages with a place to work in every house and things on their
+ * walls, cities and plants at the World's End (city_gen.h), and more in the buried city. */
+enum { LAND_FIRST, LAND_WIDE, LAND_RICH, LAND_LUSH, LAND_DEEP, LAND_FULL, LAND_HOMES, LAND_KINDS, LAND_NEW = LAND_HOMES };
 void worldgen_set_land(int kind);
 int worldgen_land_kind(void);
 /* The same before any village levelled it (village.c asks this to see where one fits). */
@@ -109,6 +138,13 @@ int worldgen_land(uint32_t seed, int x, int z, int *region);
 int worldgen_far_tile(uint32_t seed, int tx, int tz, int log, uint32_t *cell, int stride);
 /* Only its rows j0 to j1 - 1 (the same cells in the same places), and the highest in them. */
 int worldgen_far_rows(uint32_t seed, int tx, int tz, int log, uint32_t *cell, int stride, int j0, int j1);
+/* What grows on the bottom of the sea in that chunk: seagrass, kelp, and coral where it is warm. The coral blocks go
+ * into w->blocks, the plants through put. */
+void worldgen_sea(World *w, int cx, int cz, void (*put)(World *w, int x, int y, int z, Block b));
+/* The shaped blocks of the land that have no byte in the block array (raw_of): whoever builds
+ * notes them, and world_apply_edits puts them in when the chunk is done. */
+void worldgen_late(int x, int y, int z, Block b);
+void worldgen_put_late(World *w, int cx, int cz, void (*put)(World *w, int x, int y, int z, Block b));
 int worldgen_region(uint32_t seed, int x, int z);      /* the biome: REGION_* */
 const char *worldgen_region_name(int region);
 /* The building in 64 x 64 area (rx, rz), if it has one: its kind, first corner and floor. */

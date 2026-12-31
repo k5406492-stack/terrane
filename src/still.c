@@ -25,6 +25,7 @@ int still_next(Still *s, const uint32_t key[GAME_KEYS], int plain, int sharpen)
     const int hud = key[KEY_HUD] != s->shown[KEY_HUD];
     const int animals = key[KEY_ANIMALS] != s->shown[KEY_ANIMALS];
     const int light = key[KEY_LIGHT] != s->shown[KEY_LIGHT];
+    const int live = key[KEY_LIVE] != s->shown[KEY_LIVE] && key[KEY_LIVE];
     s->again |= light || key[KEY_SLOW] != s->shown[KEY_SLOW];
     if (s->part == 0)
         s->again = 0;                   /* (none begun: the next has it anyway) */
@@ -37,7 +38,7 @@ int still_next(Still *s, const uint32_t key[GAME_KEYS], int plain, int sharpen)
             s->part = 0, s->up = 0, s->again = 0, s->calm = STILL_CALM;
             return STILL_DRAW;
         }
-        if (hud || animals)
+        if (hud || animals || live)
             return STILL_OVER;
     } else if (hud || (light && !can) || (animals && (!can || (s->part == 0 && s->calm > 0)))) {
         /* a blurred picture on the screen: drawn again (a sharp one under way goes on: its

@@ -17,6 +17,8 @@
 #include "lamps.h"
 #include "hand.h"
 #include "chips.h"
+#include "motes.h"
+#include "storm.h"
 #include "you.h"
 #include "chests.h"
 #include "foes.h"
@@ -28,6 +30,11 @@
 #include "arrows.h"
 #include "spark.h"
 #include "boat.h"
+#include "horse.h"
+#include "pets.h"
+#include "raid.h"
+#include "temple.h"
+#include "city.h"
 #include "cart.h"
 #include "map.h"
 #include "fish.h"
@@ -36,6 +43,10 @@
 #include "gate.h"
 #include "falling.h"
 #include "brew.h"
+#include "signs.h"
+#include "fixtures.h"
+#include "folk.h"
+#include "deeds.h"
 
 #define SKIP_RATE 20u          /* ... this many times as fast: 3 s of it */
 #define SKIP_TIME_MS 60000u   /* creative: the time key moves the day on a minute */
@@ -64,13 +75,19 @@
 #define WEATHER_MAX_MS 9000000
 
 enum { MODE_SURVIVAL, MODE_CREATIVE };
+/* How hard it is: no monsters; their blows by half; as they are; by one and a half, some of them in iron. */
+enum { PEACEFUL, EASY, NORMAL, HARD, DIFFICULTIES };
+extern const char *const DIFFICULTY_NAMES[DIFFICULTIES];
+#define WORLD_NAME 16           /* letters in a world's name */
+/* what keeps things in slots like a chest: a big one is two of them side by side */
+enum { BOX_CHEST, BOX_BIG, BOX_HOPPER, BOX_DISPENSER, BOX_DROPPER, BOX_PACK };
 enum { FROM_NOWHERE, FROM_FRONT, FROM_RIGHT, FROM_BEHIND, FROM_LEFT };     /* (as you face) */
-enum { HURT_FALL, HURT_AIR, HURT_HUNGER, HURT_LAVA, HURT_FIRE, HURT_BLAST, HURT_BLOCK, HURT_VOID, HURT_POISON, HURT_MAGIC, HURT_FOE };
+enum { HURT_FALL, HURT_AIR, HURT_HUNGER, HURT_LAVA, HURT_FIRE, HURT_BLAST, HURT_BLOCK, HURT_VOID, HURT_POISON, HURT_MAGIC, HURT_BOLT, HURT_FOE };
 /* the camera: your eyes, or outside you behind your shoulder or in front, looking back */
 enum { CAM_EYES, CAM_BEHIND, CAM_FRONT, CAMS };
 
 /* What the folk trade (bag.c): so many things each, each so often, and again after a while. */
-enum { TRADES = 6, TRADE_MOST = 8, TRADE_AGAIN_MS = 600000 };
+/* (folk.h) */
 
 typedef struct Game {
     World world;
@@ -106,11 +123,16 @@ typedef struct Game {
     Furnaces furnaces;        /* and in the furnaces (furnace.h) */
     int oven;                 /* the one that is open, -1 none */
     int runes;                /* the rune table is: 1 */
+    int anvil;                /* an anvil is: 1, and where it stands */
+    int anvil_x, anvil_y, anvil_z;
     uint32_t rune_seed;       /* what it offers */
-    int trade;                /* you are at one of the folk: 1 + its work (JOB_*) */
+    int trade;                /* you are at one of the folk: 1 + its work (JOB_*), or TRADE_* */
+    int trade_who, trade_top; /* which of those kept (folk.f), and the first line in sight */
+    FolkBook folk;            /* (saved) */
+    struct { int on, realm, x, y, z; } died;      /* where you did last, for the Last Compass (saved) */
+    int through;                                  /* the blow at hand goes through armour */
+    int dark_ms, dark, dark_step;                 /* the dark a horn calls: left of it, how much there is, until the next bit */
     const char *trade_says;
-    uint8_t traded[FOLK_JOBS][TRADES];      /* how often lately: at TRADE_MOST it is sold out ... */
-    int trade_ms;             /* ... until they have it again */
     int all_tab;              /* creative's list: which part of it (bag.h, TAB_*) */
     int book_row;             /* the first row of recipes (or of creative's things) shown */
     Slot worn[WORN_SLOTS];    /* armour, head to feet */
@@ -124,6 +146,8 @@ typedef struct Game {
     int sleep_ms;             /* asleep: left of the night */
     Drops drops;              /* things on the ground (drops.h) */
     Growth growth;
+    Leaves leaves;
+    int hopper_ms, hopper_turn;             /* machines.h */
     int raining, weather_ms;  /* and how long yet */
     Weather weather;
     Arrows arrows;
@@ -158,7 +182,7 @@ typedef struct Game {
     Foes foes;                /* the hostile creatures near you (foes.h; not saved) */
     Caves caves;              /* cages and horns near you (caves.h; not saved) */
     unsigned heard;           /* changes, when they last listened */
-    int peaceful;             /* MONSTERS: OFF in the options: none come (saved) */
+    int difficulty;           /* PEACEFUL .. HARD (saved) */
     int foe_at;               /* the one under the crosshair, nearer than anything else; -1 */
     int strike_ms;            /* until you can strike again */
     int safe_ms;              /* just hurt by one: no other blow counts for a moment */
@@ -166,6 +190,8 @@ typedef struct Game {
     int scare_held;           /* break was held last frame (strike once a press) */
     int hit_held;             /* the same whatever is aimed at (one swing at the air) */
     Hand hand;                /* your hand and what it holds, bottom right (hand.h) */
+    Storm storm;              /* thunder, bolts, a rainbow, settling snow (storm.h) */
+    Motes motes;              /* smoke, petals, dust and the like (motes.h) */
     Chips chips;              /* bits flying off blocks (chips.h) */
     int view;                 /* CAM_* */
     fix view_out;             /* how far out that camera is let: 0 .. 1 of its place */
@@ -176,11 +202,17 @@ typedef struct Game {
     You you;                  /* how you look from outside (you.h) */
     /* 2.4 */
     Boats boats;              /* (boat.h; saved) */
+    uint8_t far_waited;       /* the far land's work was left out last time (a chunk was made at a gallop) */
+    Horse horse;              /* (horse.h; saved with the animals) */
+    CityLife city;            /* the lurkers of the World's End */
+    Temple temple;            /* the sea temple's keepers, and your trident in the air */
+    Raid raid;                /* bands, raids and what comes of them (raid.h; saved) */
     Carts carts;              /* (cart.h; saved) */
     Explored explored;        /* where you have been, for the map (map.h; saved) */
     int map_open;             /* MAP_*: its screen is up, and you stand still */
     int map_drawn;            /* it is in the buffer already, as map_key says */
     uint32_t map_shown;
+    int cross_x, cross_z;          /* the temple on a temple map */
     int map_x, map_z, map_zoom;    /* the middle of it, and how far out: the map's own */
     Fishing fishing;          /* (fish.h) */
     Hunt hunt;                /* buried treasure (hunt.h; saved) */
@@ -198,6 +230,22 @@ typedef struct Game {
     Flasks flasks;            /* bottles in the air */
     int guard_ms;             /* the shield: how long it is held up (0: down) */
     int load_ms;              /* the crossbow: loaded for so long */
+    /* 3.0 */
+    int box;                  /* what `chest` is: BOX_* */
+    int chest2;               /* a big chest's other half (its lower three rows), -1 none */
+    Fixtures fixtures;       /* what hangs in frames, stands on stands .. (fixtures.h; saved) */
+    Slot home_put;           /* what is being put down (home.c) */
+    int fire_rest;           /* until the campfire you stand on burns you again */
+    Signs signs;              /* what is written on them (signs.h; saved) */
+    int sign, sign_line;      /* the one you write on (with bag_open), -1 none; and where on it */
+    /* the world itself (saved from version 14) */
+    char name[WORLD_NAME + 1];    /* "": it has none yet */
+    int drops_all;            /* when you die your things fall where you stood; 0: you keep them */
+    uint32_t days;            /* mornings since it began */
+    uint32_t played;          /* the last one played has the highest number */
+    uint32_t slain;           /* monsters, by you */
+    uint32_t deeds[2], deed_new[2];     /* advancements (deeds.h): done; not shown yet */
+    int deed_on, deed_ms, deed_wait;    /* 1 + the one on the screen; for how long; until the next look */
 } Game;
 
 #define RIFT_MS 2000
@@ -217,7 +265,10 @@ void game_wake(Game *g);
 /* One of what you hold is used up (survival); it wears by so much; a random number. */
 void game_use_one(Game *g);
 void game_wear_held(Game *g, int by);
+void game_anvil_worn(Game *g);        /* the open anvil, by one job */
+void game_anvil_sparks(Game *g);          /* over the anvil just used */
 uint32_t game_rnd(Game *g);
+void game_strike_at(Game *g);              /* you strike the monster aimed at (foe_at) */
 /* You are hurt so many points (survival); by: HURT_*. */
 void game_hurt(Game *g, int points, int by);
 /* A creature, an animal struck so hard from (px, pz), and not by your hand. */
@@ -229,6 +280,14 @@ static inline int game_guards(const Game *g) { return g->guard_ms >= GUARD_MS; }
 int game_strike(Game *g);
 /* Block (x, y, z) changed: what hung on it falls off, what lay on it may fall. */
 void game_settle(Game *g, int x, int y, int z);
+/* The chest (hopper, dispenser) at (x, y, z), kept from now on with what lies in it: its number, -1: no memory. */
+int game_keep_chest(Game *g, int x, int y, int z);
+/* Water or lava out of a bucket into that cell (in the Ember water boils away). */
+void game_pour(Game *g, Block liquid, int x, int y, int z);
+/* Fire struck at the block (bx, by, bz), in the cell (x, y, z) before it: a keg burns, a portal opens. */
+void game_light(Game *g, int x, int y, int z, int bx, int by, int bz);
+/* Ground bones for what grows at (x, y, z) (top: its upper side is meant): 1 if they did something. */
+int game_feed(Game *g, int x, int y, int z, int top);
 /* A block comes down there: who stands in it is hurt, and lifted onto it. 0: there is no room to. */
 int game_make_room(Game *g, int x, int y, int z);
 /* A keg bursts at (x, y, z). */
@@ -273,7 +332,7 @@ void game_draw_plain(Game *g, uint16_t *fb, int scale);
 int game_draw_sharp(Game *g, uint16_t *fb, int part, int parts);
 /* A sharpened picture shown: sharp copied to fb, the animals drawn over it if it was made
  * without them (no_animals), and the HUD. */
-void game_draw_over(Game *g, uint16_t *fb, const uint16_t *sharp, int no_animals);
+void game_draw_over(Game *g, uint16_t *fb, uint16_t *sharp, int no_animals);
 /* The Tab screen is on the screen as it would be drawn now: nothing to draw. */
 int game_bag_still(const Game *g);
 /* Your eyes: where you aim from. */
@@ -291,7 +350,7 @@ uint32_t game_picture_key(const Game *g, int scale);
  * light); the animals in view; slow things (the sun, moon and stars moving when they show,
  * chunks and far land being made: a sharp picture can be drawn afresh behind the one
  * shown); and the HUD. */
-enum { KEY_CAMERA, KEY_WORLD, KEY_ANIMALS, KEY_SLOW, KEY_HUD, KEY_LIGHT, GAME_KEYS };
+enum { KEY_CAMERA, KEY_WORLD, KEY_ANIMALS, KEY_SLOW, KEY_HUD, KEY_LIGHT, KEY_LIVE, GAME_KEYS };
 /* A frame that leaves a still picture up: follow the daylight behind it (render_day_idle). */
 void game_light_idle(const Game *g);
 void game_picture_keys(const Game *g, int scale, uint32_t key[GAME_KEYS]);

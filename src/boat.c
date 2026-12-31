@@ -320,6 +320,18 @@ int boats_use(Game *g, int item)
         game_note(g, "A boat needs water");
         return 1;
     }
+    if (boats_lay(g, x, y, zz, g->player.yaw))
+        game_use_one(g), hand_do(&g->hand, HAND_PUT);
+    else
+        game_note(g, "No room for a boat there");
+    return 1;
+}
+
+int boats_lay(Game *g, int x, int y, int zz, int yaw)
+{
+    const int kind = liquid_kind(world_get(&g->world, x, y, zz));
+    if (kind != LIQUID_WATER && kind != LIQUID_GLOW)
+        return 0;
     while (y + 1 < WORLD_H && block_liquid(world_get(&g->world, x, y + 1, zz)))
         y++;
     /* by a bank there may be room only a little off: the middle of the cell, then towards you and away */
@@ -329,14 +341,11 @@ int boats_use(Game *g, int item)
         const fix pz = FIX(zz) + FIX_ONE / 2 + (k / 3 == 0 ? 0 : k / 3 == 1 ? F(30) : -F(30));
         if (!room(&g->world, px, up, pz))
             continue;
-        boats_put(z, g->world.realm, px, up, pz, g->player.yaw);
-        game_use_one(g);
-        hand_do(&g->hand, HAND_PUT);
+        boats_put(&g->boats, g->world.realm, px, up, pz, yaw);
         g->changes++;
         return 1;
     }
-    game_note(g, "No room for a boat there");
-    return 1;
+    return 0;
 }
 
 void boats_blast(Game *g, fix x, fix y, fix z)

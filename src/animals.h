@@ -29,10 +29,21 @@
 #define KEPT_MOST 8              /* and that many can be yours */
 #define ANIMAL_NEAR 40           /* they come no nearer than 14 blocks and go past 48 */
 #define ANIMAL_FED_MS 60000      /* fed: follows you this long */
-#define ANIMAL_BOXES 18          /* boxes in the biggest animal, with its heart */
+#define ANIMAL_BOXES 20          /* boxes in the biggest animal, with its heart */
 
 enum { A_TUMBLER, A_SHELLBACK, A_FOLK, A_COW, A_PIG, A_SHEEP, A_CHICKEN,
-       A_WOLF, A_CAT, A_GOAT, A_SQUID, A_BAT, A_GUARD, A_NEWT, A_KINDS };       /* (2.0; the newt 2.5) */
+       A_WOLF, A_CAT, A_GOAT, A_SQUID, A_BAT, A_GUARD, A_NEWT, A_COD, A_SALMON,              /* (the fish 3.0) */
+       A_HORSE, A_DONKEY,                                                                          /* (to ride: horse.h) */
+       A_PARROT, A_FOX,                                                                             /* (pets.h) */
+       A_TRADER, A_KINDS };                                                                        /* (folk.h) */
+#define FOLK_ASTRAY INT16_MIN
+#define FOLK_IDLE 64             /* in a villager's look: it has no work */
+/* one of those who talk: nobody hurts them */
+static inline int animal_folk(int kind) { return kind == A_FOLK || kind == A_TRADER; }
+/* one that swims or flies about, and is not to be fed or led */
+static inline int animal_drifts(int kind) { return kind == A_SQUID || kind == A_BAT || (kind >= A_NEWT && kind <= A_SALMON); }
+static inline int animal_fish(int kind) { return kind == A_COD || kind == A_SALMON; }
+static inline int animal_horse(int kind) { return kind == A_HORSE || kind == A_DONKEY; }
 
 typedef struct {
     fix x, y, z;                 /* feet, the middle of the body */
@@ -50,7 +61,7 @@ typedef struct {
     int joy;                     /* hops on the spot still to do (fed) */
     int head;                    /* the head turned this far from the body */
     int act, act_ms, act_len, act_side;  /* standing about: a look, a twitch (animals.c) */
-    uint8_t look, going;         /* folk: their work (JOB_*) | their village's style << 3; 1: on the way to nx, nz */
+    uint8_t look, going;         /* folk: their work (JOB_*) | their village's style << 3 (eight of each); 1: on the way to nx, nz */
     uint8_t spot;                /* the spot they are off to (village_spot; HOME: their house) */
     uint8_t home;                /* the plot they live on */
     int16_t vx, vz;              /* the area of their village (FOLK_ASTRAY: none) */
@@ -67,7 +78,28 @@ typedef struct {
     fix tx, ty, tz;              /* thrown by a burst: so fast */
     uint8_t air;
     uint8_t rides;               /* in a cart (cart.c moves it) */
+    /* horses and donkeys (horse.h); look: its coat, 7 of them, + 7 * its marking (0 plain, 1 socks, 2 patches) */
+    uint8_t whole;               /* its health when whole, 15 .. 30 */
+    uint8_t pace, leap;          /* at a gallop, tenths of a block a second (48 .. 145); its highest jump, tenths of a block (12 .. 50) */
+    uint8_t temper;              /* it trusts you so far, of 100 */
+    uint8_t tame, saddle, clad;  /* clad: 0 nothing, 1 iron, 2 gold, 3 umbrite */
+    uint8_t pack;                /* a donkey's chest: its number (chests.h, PACK_Y), 0 none */
+    uint8_t ridden;              /* by you (horse.c moves it) */
+    uint8_t tied;                /* on a lead: TIED_* */
+    int px, py, pz;              /* the post it is tied to */
+    /* pets (pets.h); look: a cat's coat (4), a parrot's colours (5), a fox white or red */
+    uint8_t collar;              /* 0 as it came; 1 + WOOL_* */
+    uint8_t plate;               /* a wolf's armour: blows it still takes (WOLF_PLATE new), 0 none */
+    uint8_t perch;               /* a parrot on your shoulder (pets.c moves it): 1 while you still hold Shift, 2 */
 } Animal;
+
+enum { TIED_NOT, TIED_YOU, TIED_POST };
+enum { WOOL_WHITE, WOOL_RED, WOOL_YELLOW, WOOL_BLUE, WOOL_GREEN, WOOL_BLACK, WOOLS };
+#define WOLF_PLATE 64
+#define PET_LOOKS_CAT 4
+#define PET_LOOKS_PARROT 5
+/* yours to tell what to do: a wolf, a cat or a parrot won over, a fox born to two you fed */
+static inline int animal_pet(const Animal *a) { return a->kept && (a->kind == A_WOLF || a->kind == A_CAT || a->kind == A_PARROT || (a->kind == A_FOX && a->tame)); }
 
 typedef struct {
     Animal a[ANIMALS_MAX];
@@ -75,8 +107,14 @@ typedef struct {
     uint32_t rng;
     int fed_total;               /* how many times one was fed (for the log) */
     int night;                   /* set by the game: folk go home, and stay in */
+    int alarm;                   /* ... and the same by day: a raid, or the bell */
+    struct { int32_t vx, vz; uint32_t plots; } bare[4];      /* villages with houses nobody lives in now (raid.h) */
     uint8_t realm;               /* where you are (animals_update): only these are seen */
     int born;                    /* in the last update, at bx .. bz */
+    int loose;                   /* so many leads came off in it */
+    int hush;                    /* set by the game: you sneak, so a fox stays */
+    int shed;                    /* a shellback grew up in it, at sx .. sz: it leaves a scute */
+    fix sx, sy, sz;
     fix bx, by, bz;
 } Animals;
 
@@ -90,10 +128,19 @@ typedef struct { Item item[2]; uint8_t n[2]; int xp; } Left;
 /* Struck for `points` from (px, pz): it runs off (folk only that: nobody hurts them). 1 if that
  * was the end of it, then *left (bigger by up to `plenty`). */
 int animals_strike(Animals *z, int i, int points, fix px, fix pz, int plenty, Left *left);
+/* What the coat, the marking, the health and the speed of a new one are. like: as in the herd it is born to (or 0). */
+void animals_horse(Animals *z, int i, const Animal *like);
+/* On a lead of yours, off it (1: it was on one), or tied to a post those you lead (how many). */
+int animals_lead(Animals *z, int i);
+int animals_unlead(Animals *z, int i);
+int animals_tie(Animals *z, int x, int y, int z_);
+int animals_led(const Animals *z);
 /* Yours, and one that can be told to sit or come along (use it with nothing it eats): 1 sits, 0 not, -1 can't. */
 int animals_tell(Animals *z, int i);
 /* Those that fight for you: they are after a monster now (game.c finds it). */
 int animal_fights(const Animal *a);
+/* It is yours now: a wolf is four times as hard then. */
+void animals_won(Animal *a);
 /* Shorn: how much wool (0: not a sheep, or none on it). It grows back. */
 int animals_shear(Animals *z, int i);
 /* All but yours go (you leave, or wake). */
@@ -118,7 +165,11 @@ int animals_pick(const Animals *z, fix ox, fix oy, fix oz, fix dx, fix dy, fix d
 int animals_feed(Animals *z, int i, int item);
 /* Folk: put one at home in the village of area (vx, vz) (tests; animals_update does so). */
 #define FOLK_MOST 4
-enum { JOB_FARMER, JOB_LIBRARIAN, JOB_CLERIC, JOB_SMITH, JOB_COOK, FOLK_JOBS };
+enum { JOB_FARMER, JOB_LIBRARIAN, JOB_CLERIC, JOB_SMITH, JOB_COOK, JOB_MAPPER, JOB_FLETCHER, JOB_MASON, FOLK_JOBS };
+/* which look that is (textures.h): the first five jobs of each style first, as packs made before 3.0 have them */
+static inline int folk_look(int look) { if (look & FOLK_IDLE) return 64 + (look >> 3 & 7); const int job = look & 7, style = look >> 3 & 7; return job < 5 ? job + style * 5 : 40 + job - 5 + style * 3; }
+/* A wandering trader, near you but out of sight: its index, or -1. */
+int animals_put_trader(Animals *z, const World *w, fix px, fix pz, int player_yaw);
 int animals_put_folk(Animals *z, const World *w, int vx, int vz, int plot);
 /* Struck: it runs away from (px, pz) for a few seconds. */
 void animals_scare(Animals *z, int i, fix px, fix pz);
@@ -128,6 +179,8 @@ int animal_likes(int kind, int item);
 const char *animal_name(int kind);
 /* Every animal's boxes, for render_set_boxes; how many (at most max). */
 int animals_boxes(const Animals *z, RBox *out, int max);
+/* Is it a part of the head (or the neck)? */
+int animal_head_part(const struct PicPart *p);
 /* The same without those whose bit (1 << i) is in skip. */
 int animals_boxes_but(const Animals *z, unsigned skip, RBox *out, int max);
 

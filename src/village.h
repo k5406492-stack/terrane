@@ -15,7 +15,8 @@
 #define VILLAGE_FROM 8                    /* level from here .. */
 #define VILLAGE_TO 55                     /* .. to here; the land's own at the edges */
 
-enum { PLOT_HOME, PLOT_LIBRARY, PLOT_TOWER, PLOT_STORE, PLOT_FORGE, PLOT_FIELD, PLOT_YARD, PLOT_KINDS };
+enum { PLOT_HOME, PLOT_LIBRARY, PLOT_TOWER, PLOT_STORE, PLOT_FORGE, PLOT_FIELD, PLOT_YARD,
+       PLOT_MAPS, PLOT_FLETCHER, PLOT_MASON, PLOT_KINDS };          /* (from 3.0 on: a cartographer's, a fletcher's and a mason's) */
 
 typedef struct {
     int x0, z0;                           /* the area's first column */
@@ -48,15 +49,16 @@ int village_far(const Village *v, int x, int z, int *ground, int *top);
 int village_plot(const Village *v, int x, int z);
 /* ... and which of them it is: 0 .. VILLAGE_PLOTS - 1, or -1. */
 int village_plot_no(const Village *v, int x, int z);
-/* The column outside plot i's door, if it is one with a door (up to PLOT_FORGE). */
+/* The column outside plot i's door, if it is one with a door (all but fields and yards). */
 int village_door(const Village *v, int i, int *x, int *z);
 /* Where folk go: spot i's column, and the column to look at from there. */
 #define VILLAGE_SPOTS (VILLAGE_PLOTS + 8)
 void village_spot(const Village *v, int i, int *x, int *z, int *look_x, int *look_z);
 /* On the way on foot from (x, z) to (gx, gz): the next column to make straight for. */
 void village_walk(const Village *v, int x, int z, int gx, int gz, int *nx, int *nz);
-/* A column inside plot i if folk live there (a home, the library), straight in from its door. */
+/* A column inside plot i if folk live there, straight in from its door, and what work the one who lives there does (JOB_*). */
 int village_indoors(const Village *v, int i, int *x, int *z);
+int village_job(const Village *v, int i);
 /* The middle of the square: the well. */
 void village_middle(const Village *v, int *x, int *z);
 /* What it is built like, 0 .. 7: folk dress to match. */

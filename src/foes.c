@@ -10,17 +10,26 @@
 #define TRY_EVERY_MS 4000                 /* a try at bringing one in */
 #define FIRST_WAIT_MS 15000               /* none for so long after you wake or arrive */
 #define FAR_OFF FIX(44)                   /* further from you than this they are let go */
+#define BAND_OFF FIX(72)                  /* ... or this, one of a band */
 #define FORGET_MS 5000                    /* out of sight for so long: it gives up */
 #define HIT_MS 260
 #define FIRM 4                            /* a blow of so many points (any sword's) stops one in its own, and
                                            * throws it back; a weaker one nudges it and puts it off */
 #define DYING_MS 560
 #define SHRINK_MS 180                     /* the end of that, for those who topple over first */
+/* The woken stonegrim's cry: when it has heard you this long without getting at you, it draws breath, and then
+ * it goes through everything as far as this. */
+#define CRY_AFTER_MS 6000
+#define CRY_WIND_MS 1800
+#define CRY_FAR 15
+#define CRY_BITES 10
+#define BOLT_SPEED FIX(4)                 /* a lurker's */
+#define BOLT_MS 9000
 #define PULL FIX(20)                      /* gravity for leaps and falls */
 #define STONE_PULL FIX(12)
 
 /* how one moves and strikes */
-enum { S_BITES, S_LEAPS, S_THROWS, S_BURSTS, S_SHOOTS, S_SWOOPS, S_HOPS, S_SWIMS };
+enum { S_BITES, S_LEAPS, S_THROWS, S_BURSTS, S_SHOOTS, S_SWOOPS, S_HOPS, S_SWIMS, S_LURKS };
 
 static const struct {
     const char *name;
@@ -77,6 +86,24 @@ static const struct {
                   PACE(9, 27), DEG(220), I_PORK, 1, 2, I_GOLD},
     [F_RAIDER] = {"Raider", S_THROWS, 24, 4, 17, 32, 5, 12, 16, 1, 1, 52, 88, 0, 1100, 1700,
                   PACE(9, 24), DEG(230), I_ARROW, 1, 3, I_AMBER},
+    [F_AXER] = {"Axe Raider", S_BITES, 24, 7, 18, 32, 5, 12, 16, 1, 1, 20, 150, 0, 500, 1000,
+                PACE(10, 33), DEG(260), I_AMBER, 0, 1, I_IRON},
+    [F_CALLER] = {"Spellcaster", S_THROWS, 24, 6, 18, 32, 5, 12, 16, 1, 1, 30, 150, 0, 1300, 3400,
+                  PACE(9, 25), DEG(230), I_CHARM, 1, 1, I_CHARM},
+    [F_IMP] = {"Imp", S_SWOOPS, 14, 4, 20, 12, 4, 9, 16, 1, 0, 40, 130, 0, 300, 1500,
+               PACE(20, 48), DEG(420), I_CRYSTAL, 0, 0, I_CRYSTAL},
+    [F_RAM] = {"Ram", S_BITES, 100, 10, 18, 35, 15, 37, 16, 5, 1, 0, 0, 0, 550, 1300,
+               PACE(9, 30), DEG(200), I_SADDLE, 1, 1, I_SADDLE},
+    [F_BRUTE] = {"Brute", S_BITES, 50, 9, 18, 32, 5, 12, 16, 2, 1, 22, 150, 0, 500, 1000,
+                 PACE(9, 32), DEG(240), I_GOLD, 1, 2, I_GOLD},
+    [F_BOAR] = {"Boar Beast", S_BITES, 40, 6, 14, 22, 9, 13, 16, 3, 1, 0, 0, 0, 450, 1200,
+                PACE(9, 30), DEG(200), I_PORK, 2, 4, I_LEATHER},
+    [F_SENTINEL] = {"Sentinel", S_SWIMS, 30, 5, 15, 13, 7, 0, 16, 1, 0, 0, 0, 0, 2000, 3000,
+                    PACE(7, 22), DEG(260), I_SEA_SHARD, 0, 2, I_FISH},
+    [F_ELDER] = {"Elder Sentinel", S_SWIMS, 80, 8, 18, 13, 7, 0, 34, 4, 0, 0, 0, 0, 3000, 3000,
+                 PACE(4, 10), DEG(160), I_SEA_SHARD, 2, 4, I_SEA_SHARD},
+    [F_LURKER] = {"Lurker", S_LURKS, 30, 4, 16, 16, 8, 0, 16, 9, 0, 0, 90, 0, 700, 1500,
+                  PACE(0, 0), DEG(0), I_SHELL, 0, 1, I_SHELL},
     [F_DRAGON] = {"Dragon", S_SWOOPS, 200, 10, 70, 24, 24, 0, 16, 9, 0, 0, 0, 0, 0, 0, PACE(110, 170), DEG(100), 0, 0, 0, 0},
     [F_CRYSTAL] = {"Crystal", S_SWOOPS, 1, 0, 0, 32, 13, 0, 16, 9, 0, 0, 0, 0, 0, 0, PACE(0, 0), 0, 0, 0, 0, 0},
 #undef PACE
@@ -87,6 +114,7 @@ int foe_undead(int kind) { return KINDS[kind].undead || kind == F_WRAITH; }
 /* those that leave you be until you strike one */
 static int mild(const Foe *f, const World *w) { return f->kind == F_TUSKER || (f->kind == F_WRAITH && w->realm == REALM_END); }
 static int woken(const Foe *f) { return f->kind == F_STONEGRIM && f->cross; }
+int foe_bite(const Foe *f) { return f->small ? 1 : KINDS[f->kind].bite; }
 int foe_health(const Foe *f) { return f->small ? 4 : KINDS[f->kind].hp * (woken(f) ? 3 : 1); }
 
 static uint32_t rnd(Foes *z)
@@ -111,7 +139,9 @@ void foes_reset(Foes *z, uint32_t seed)
         z->f[i].alive = 0;
     for (int i = 0; i < SHOTS_MAX; i++)
         z->s[i].ms = 0;
-    z->blow = (Blow){0}, z->blast = 0;
+    for (int i = 0; i < JAWS_MAX; i++)
+        z->jaw[i].ms = -JAW_MS;
+    z->blow = (Blow){0}, z->blast = 0, z->calm = 0;
     z->spawn_ms = -FIRST_WAIT_MS;
     z->rng = seed * 2654435761u + 77;
 }
@@ -171,7 +201,7 @@ static int foot_at(const World *w, int x, int z, int y_hi, int y_lo, int high, i
     for (int y = y_hi; y >= y_lo && y > 0; y--) {
         if (!is_open(w, x, y, z) || (!wet && block_liquid(world_get(w, x, y, z))))
             continue;
-        if (world_get(w, x, y - 1, z) == S_FENCE)
+        if (shape_tall(world_get(w, x, y - 1, z)))
             return -1;                               /* nobody climbs a fence */
         if (!block_solid(world_get(w, x, y - 1, z)) && !(wet && block_liquid(world_get(w, x, y, z))))
             continue;
@@ -294,6 +324,12 @@ static int in_view(const World *w, fix x, fix y, fix z, const Prey *you)
     return 1;
 }
 
+int foes_sees(const World *w, fix x, fix y, fix z, fix ex, fix ey, fix ez)
+{
+    const Prey at = {.x = ex, .y = ey, .z = ez};
+    return in_view(w, x, y, z, &at);
+}
+
 /* ---- blows ---- */
 
 static void hit_you(Foes *z, const Foe *f, int points, fix push, fix up)
@@ -309,8 +345,8 @@ static void hit_you(Foes *z, const Foe *f, int points, fix push, fix up)
 
 /* what each shoots or throws: how fast, how much it falls */
 static int burns(int kind) { return kind == F_CINDER || kind == F_DRIFTER; }
-static fix shot_speed(int kind) { return FIX(kind == F_DRIFTER ? 10 : kind == F_CINDER || kind == F_WITCH ? 9 : 15); }
-static fix shot_pull(int kind) { return burns(kind) ? 0 : STONE_PULL; }
+static fix shot_speed(int kind) { return kind == F_LURKER ? BOLT_SPEED : FIX(kind == F_DRIFTER ? 10 : kind == F_CINDER || kind == F_WITCH ? 9 : 15); }
+static fix shot_pull(int kind) { return burns(kind) || kind == F_LURKER ? 0 : STONE_PULL; }
 static int shot_bite(int kind) { return KINDS[kind].bite; }
 
 /* one goes from it at your chest */
@@ -331,7 +367,7 @@ static void shoot_at(Foes *z, const Foe *f, const Prey *you, int aside)
     s->x = f->x + fsin(to) / 2, s->y = y, s->z = f->z + fcos(to) / 2;
     s->vx = fmul(fsin(to), fast), s->vz = fmul(fcos(to), fast);
     s->vy = fdiv(you->y + you->eye * 2 / 3 - y, t) + fmul(shot_pull(f->kind), t) / 2;
-    s->ms = f->kind == F_DRIFTER ? 4200 : 2600, s->kind = f->kind;
+    s->ms = f->kind == F_LURKER ? BOLT_MS : f->kind == F_DRIFTER ? 4200 : 2600, s->kind = f->kind;
 }
 static void shoot(Foes *z, const Foe *f, const Prey *you) { shoot_at(z, f, you, 0); }
 
@@ -341,7 +377,8 @@ static void burst_colour(int kind, int *r, int *g, int *b)
         {104, 138, 84}, {212, 208, 194}, {66, 56, 60}, {116, 196, 92}, {120, 214, 96}, {206, 190, 146},
         {188, 226, 244}, {140, 120, 150}, {104, 112, 132}, {226, 190, 110}, {60, 84, 100}, {84, 146, 128},
         {84, 80, 92}, {236, 120, 40}, {92, 86, 102},
-        {255, 164, 52}, {240, 214, 206}, {214, 140, 118}, {150, 60, 52}};
+        {255, 164, 52}, {240, 214, 206}, {214, 140, 118}, {150, 60, 52},
+        [F_AXER] = {96, 112, 122}, {60, 58, 72}, {160, 184, 202}, {96, 96, 94}, {214, 140, 118}, {178, 102, 82}, {92, 142, 128}, {176, 170, 146}, {214, 196, 226}};
     *r = C[kind][0], *g = C[kind][1], *b = C[kind][2];
 }
 
@@ -360,14 +397,14 @@ static void burst(Foes *z, Foe *f, const World *w, const Prey *you, Chips *chips
     fix d = fmul(dx, fsin(to)) + fmul(dz, fcos(to));
     d = d > size_of(dy) ? d : size_of(dy);
     puff(f, chips, 16);
-    const fix reach = FIX(6);
+    const fix reach = f->charged ? FIX(12) : FIX(6);
     if (d < reach && in_view(w, f->x, f->y + FIX_ONE, f->z, you)) {
         f->yaw = to;
-        const fix near = FIX_ONE - d / 6;            /* (the genre's own sum) */
+        const fix near = FIX_ONE - d / (f->charged ? 12 : 6);            /* (the genre's own sum) */
         const int points = FLOOR((fmul(near, near) + near) / 2 * 42) + 1;
-        hit_you(z, f, clampi(points, 1, KINDS[f->kind].bite), FIX(6), FIX(5));
+        hit_you(z, f, clampi(points, 1, f->charged ? 2 * KINDS[f->kind].bite : KINDS[f->kind].bite), FIX(6), FIX(5));
     }
-    z->blast = 1, z->blast_x = FLOOR(f->x), z->blast_y = FLOOR(f->y + FIX_ONE / 2), z->blast_z = FLOOR(f->z);
+    z->blast = f->charged ? 3 : 1, z->blast_x = FLOOR(f->x), z->blast_y = FLOOR(f->y + FIX_ONE / 2), z->blast_z = FLOOR(f->z);
     f->alive = 0;
 }
 
@@ -378,6 +415,16 @@ static void shots_update(Foes *z, const World *w, const Prey *you, Chips *chips,
         if (!s->ms)
             continue;
         s->ms = s->ms > dt ? s->ms - dt : 0;
+        if (s->kind == F_LURKER && you->prey) {          /* it comes round after you, not all at once */
+            const fix d[3] = {you->x - s->x, you->y + you->eye * 2 / 3 - s->y, you->z - s->z};
+            const fix ax = size_of(d[0]), ay = size_of(d[1]), az = size_of(d[2]), far = ax > az ? (ax > ay ? ax : ay) + az / 2 : (az > ay ? az : ay) + ax / 2;
+            const fix by = FIX_FRAC(dt * 3, 1000);
+            if (far > FIX_ONE / 8) {
+                s->vx += fmul((fix)((int64_t)d[0] * BOLT_SPEED / far) - s->vx, by);
+                s->vy += fmul((fix)((int64_t)d[1] * BOLT_SPEED / far) - s->vy, by);
+                s->vz += fmul((fix)((int64_t)d[2] * BOLT_SPEED / far) - s->vz, by);
+            }
+        }
         const fix t = FIX_FRAC(dt, 2000);               /* in two steps: they are quick */
         for (int k = 0; k < 2 && s->ms; k++) {
             s->vy -= fmul(shot_pull(s->kind), t);
@@ -393,6 +440,8 @@ static void shots_update(Foes *z, const World *w, const Prey *you, Chips *chips,
                 z->blow.by = s->kind, z->blow.who = 0;
                 if (s->kind == F_FROST || s->kind == F_WITCH)
                     z->blow.chill_ms = 2500;
+                if (s->kind == F_LURKER)
+                    z->blow.lift_ms = 10000, z->blow.vy = 0;
             }
             if (hits || !world_loaded(w, FLOOR(s->x), FLOOR(s->z)) ||
                 block_solid(world_get(w, FLOOR(s->x), FLOOR(s->y), FLOOR(s->z)))) {
@@ -458,7 +507,74 @@ static void blink(Foes *z, Foe *f, const World *w, const Prey *you, Chips *chips
     }
 }
 
+/* A spellcaster's two spells: helpers out of the air, or jaws out of the ground in a line at you (all round it, if you
+ * are near). */
+static void cast(Foes *z, Foe *f, const World *w, const Prey *you, const Aim *a, Chips *chips)
+{
+    int imps = 0;
+    if (!in_view(w, f->x, f->y + tall_of(f) * 3 / 4, f->z, you))
+        return;                                 /* you are behind something now */
+    for (int i = 0; i < FOES_MAX; i++)
+        imps += z->f[i].alive && z->f[i].kind == F_IMP;
+    if (!imps && rnd(z) & 1) {
+        for (int k = 0; k < 2; k++) {
+            const int side = f->yaw + (k ? DEG(80) : -DEG(80));
+            const fix x = f->x + fsin(side) * 3 / 2, zz = f->z + fcos(side) * 3 / 2, y = f->y + FIX_FRAC(5, 4);
+            const int i = is_open(w, FLOOR(x), FLOOR(y), FLOOR(zz)) ? foes_put(z, F_IMP, x, y, zz, f->yaw) : -1;
+            if (i >= 0)
+                z->f[i].life_ms = rnd_in(z, 25000, 40000), z->f[i].band = 2, z->f[i].seen = 1, z->f[i].lost_ms = 0, puff(&z->f[i], chips, 6);
+        }
+        return;
+    }
+    const int near = a->d < FIX_FRAC(7, 2);
+    for (int k = 0; k < JAWS_MAX; k++) {
+        const int ang = !near ? a->to : k < 5 ? k * ANGLE_STEPS / 5 : (k - 5) * ANGLE_STEPS / 7;
+        const fix out = near ? k < 5 ? FIX_FRAC(3, 2) : FIX_FRAC(5, 2) : FIX_FRAC(5, 4) * (k + 1);
+        const fix x = f->x + fmul(fsin(ang), out), zz = f->z + fmul(fcos(ang), out);
+        const int y = foot_at(w, FLOOR(x), FLOOR(zz), FLOOR(f->y) + 2, FLOOR(f->y) - 3, 1, 0);
+        z->jaw[k].ms = -JAW_MS;
+        if (y < 0 && !near) {                       /* a wall: no farther */
+            while (++k < JAWS_MAX)
+                z->jaw[k].ms = -JAW_MS;
+            return;
+        }
+        if (y >= 0)
+            z->jaw[k].x = x, z->jaw[k].y = FIX(y), z->jaw[k].z = zz, z->jaw[k].yaw = (uint16_t)(a->to & ANGLE_MASK), z->jaw[k].ms = (int16_t)(near ? 420 : 400 + 70 * k);
+    }
+}
+
+static void jaws_update(Foes *z, const Prey *you, Chips *chips, int dt)
+{
+    for (int k = 0; k < JAWS_MAX; k++) {
+        const int was = z->jaw[k].ms;
+        if (was <= -JAW_MS)
+            continue;
+        z->jaw[k].ms = (int16_t)(was - dt);
+        if (was <= 0 || was > dt)
+            continue;
+        chips_puff(chips, z->jaw[k].x, z->jaw[k].y + FIX_ONE / 3, z->jaw[k].z, FIX_ONE / 4, 214, 206, 186, 3);
+        if (size_of(you->x - z->jaw[k].x) < FIX_FRAC(7, 10) && size_of(you->z - z->jaw[k].z) < FIX_FRAC(7, 10) && size_of(you->y - z->jaw[k].y) < FIX_ONE) {
+            z->blow.points += 6, z->blow.by = F_CALLER, z->blow.who = 0;
+            z->blow.vx = fsin(z->jaw[k].yaw), z->blow.vz = fcos(z->jaw[k].yaw), z->blow.vy = FIX(4);
+        }
+    }
+}
+
 /* those on legs (and the hoppers): the mood, and how fast it would like to go */
+static void cry(Foes *z, const Foe *f, const Prey *you, const Aim *a, Chips *chips)
+{
+    const fix y = f->y + tall_of(f) * 3 / 4;
+    for (int k = 1; k <= CRY_FAR; k++) {            /* (seen all the way, through the walls too) */
+        const fix far = FIX(k) < a->d ? FIX(k) : a->d, part = a->d > FIX_ONE ? fdiv(far, a->d) : FIX_ONE;
+        chips_puff(chips, f->x + fmul(you->x - f->x, part), y + fmul(you->y + you->eye - FIX_ONE / 4 - y, part), f->z + fmul(you->z - f->z, part), FIX_ONE / 5, 96, 232, 236, 2);
+        if (far == a->d)
+            break;
+    }
+    if (a->d > FIX(CRY_FAR) || size_of(a->dy) > FIX(CRY_FAR))
+        return;
+    z->blow = (Blow){.points = CRY_BITES + (you->hard ? 5 : 0), .vx = fmul(fsin(a->to), FIX(9)), .vz = fmul(fcos(a->to), FIX(9)), .vy = FIX(5), .by = f->kind, .through = 1};
+}
+
 static fix on_foot(Foes *z, Foe *f, const World *w, const Prey *you, const Aim *a, int after, Chips *chips, int dt)
 {
     if (f->kind == F_WRAITH && after) {
@@ -476,7 +592,24 @@ static fix on_foot(Foes *z, Foe *f, const World *w, const Prey *you, const Aim *
             f->mood = M_REST, f->ms = KINDS[f->kind].rest;
         return 0;
     }
+    if (woken(f) && f->mood == M_HUNT) {
+        f->call_ms = after && a->d < FIX(CRY_FAR) && size_of(a->dy) < FIX(CRY_FAR) ? f->call_ms + dt : 0;
+        if (f->call_ms > CRY_AFTER_MS && f->seen) {
+            f->call_ms = 0, f->cries = 1, z->warns = 1;
+            f->mood = M_WIND, f->ms = CRY_WIND_MS;
+            return 0;
+        }
+    }
+    if (f->mood == M_WIND && f->cries) {            /* it stands and draws breath: away with you, or it is over */
+        f->want = a->to;
+        if (f->ms / 150 != (f->ms + dt) / 150)
+            chips_puff(chips, f->x, f->y + tall_of(f) * 3 / 5, f->z, half_of(f) + FIX_ONE / 6, 96, 232, 236, 3);
+        if (!f->ms)
+            f->cries = 0, f->mood = M_REST, f->ms = KINDS[f->kind].rest, cry(z, f, you, a, chips);
+        return 0;
+    }
     if (f->mood == M_WIND) {
+        f->call_ms = woken(f) ? 0 : f->call_ms;     /* (it got at you) */
         if (style == S_BURSTS) {
             f->puff = FIX_ONE - FIX(f->ms) / KINDS[f->kind].wind;
             if (a->d > FIX(7) || !after)
@@ -489,14 +622,16 @@ static fix on_foot(Foes *z, Foe *f, const World *w, const Prey *you, const Aim *
         if (f->ms)
             return 0;
         f->mood = M_REST, f->ms = KINDS[f->kind].rest;
-        if (style == S_THROWS) {
+        if (f->kind == F_CALLER) {
+            cast(z, f, w, you, a, chips);
+        } else if (style == S_THROWS) {
             shoot(z, f, you);
         } else if (style == S_LEAPS) {
             const fix fast = fdiv(a->d, FIX_FRAC(45, 100));
             f->mood = M_ACT, f->bitten = 0;
             leap(f, a->to, fast < FIX(3) ? FIX(3) : fast > FIX(8) ? FIX(8) : fast, FIX_FRAC(45, 10));
         } else if (f->seen && able_to_reach(f, a, FIX_FRAC(5, 16)) && a->off < DEG(65) &&
-                   (!woken(f) || in_view(w, f->x, f->y + tall_of(f) * 3 / 4, f->z, you))) {      /* (it hears you through a wall, no more) */
+                   in_view(w, f->x, f->y + tall_of(f) * 3 / 4, f->z, you)) {      /* (nothing strikes through a wall) */
             if (KINDS[f->kind].weight > 2)
                 hit_you(z, f, bite, FIX(11), FIX_FRAC(65, 10));        /* the stonegrim's */
             else
@@ -506,6 +641,14 @@ static fix on_foot(Foes *z, Foe *f, const World *w, const Prey *you, const Aim *
     }
     if (!after) {
         f->mood = M_ROAM;
+        if (f->goes) {                              /* a band is on its way somewhere */
+            const fix gx = f->gx - f->x, gz = f->gz - f->z;
+            if (size_of(gx) < FIX_ONE && size_of(gz) < FIX_ONE)
+                return 0;
+            if (!f->dodge_ms)
+                f->want = heading(gx, gz);
+            return KINDS[f->kind].walk * 3 / 2;
+        }
         return roam(z, f, dt);
     }
     if (f->mood == M_ROAM)
@@ -694,11 +837,58 @@ static void in_the_air(Foes *z, Foe *f, const World *w, const Prey *you, const A
     }
 }
 
+static int beams(int kind) { return kind == F_SENTINEL || kind == F_ELDER; }
+
+/* the sentinels: they keep off, and look at you until it hurts; out of their sight in time, and nothing comes of it */
+static void beam(Foes *z, Foe *f, const World *w, const Prey *you, const Aim *a, int after, int dt)
+{
+    const fix t = FIX_FRAC(dt, 1000), eye = f->y + tall_of(f) * 5 / 8;
+    const int see = after && a->d < FIX(16) && in_view(w, f->x, eye, f->z, you);
+    fix fast = 0, up = 0;
+    int way = f->yaw;
+    f->beat = (f->beat + dt * (f->mood == M_WIND ? 1 : 2)) & ANGLE_MASK;
+    if (f->mood == M_WIND) {
+        f->want = a->to;
+        if (!see)
+            f->mood = M_HUNT, f->ms = 900;
+        else if (!f->ms) {
+            hit_you(z, f, KINDS[f->kind].bite, FIX(1), 0);
+            f->mood = M_REST, f->ms = KINDS[f->kind].rest;
+        }
+    } else if (after) {
+        if (f->mood == M_ROAM || (f->mood == M_REST && !f->ms))
+            f->mood = M_HUNT;
+        const int off = f->mood == M_REST || a->d < FIX(4);
+        f->want = off ? (a->to + (f->side ? DEG(140) : -DEG(140))) & ANGLE_MASK : a->to;
+        way = f->yaw, fast = off || a->d > FIX(9) || !see ? KINDS[f->kind].run : 0;
+        up = clampi(a->dy, -FIX_ONE, FIX_ONE);
+        if (f->mood == M_HUNT && !f->ms && see && a->off < DEG(35))
+            f->mood = M_WIND, f->ms = KINDS[f->kind].wind;
+    } else {
+        f->mood = M_ROAM, fast = KINDS[f->kind].walk;
+        if (!f->dodge_ms && (int)(rnd(z) % 3000u) < dt)
+            f->want = (f->yaw + rnd_in(z, -DEG(100), DEG(100))) & ANGLE_MASK, f->side ^= 1;
+    }
+    const int off = turn_to(f->yaw, f->want);
+    if (off)
+        f->yaw = (f->want - ease_to(off, 0, KINDS[f->kind].turn, dt)) & ANGLE_MASK;
+    if (drift(f, w, fmul(fsin(way), fast), up, fmul(fcos(way), fast), FIX(8), t, 1) & 5) {
+        f->side ^= 1;
+        if (f->mood != M_WIND)
+            f->want = (f->yaw + (f->side ? DEG(110) : -DEG(110))) & ANGLE_MASK;
+        f->dodge_ms = 600;
+    }
+}
+
 static void in_the_water(Foes *z, Foe *f, const World *w, const Prey *you, const Aim *a, int after, int dt)
 {
     const fix t = FIX_FRAC(dt, 1000);
     fix fast, up = 0;
     f->ms = f->ms > dt ? f->ms - dt : 0;
+    if (beams(f->kind)) {
+        beam(z, f, w, you, a, after, dt);
+        return;
+    }
     f->beat = (f->beat + dt * (after ? 7 : 3)) & ANGLE_MASK;
     f->gait = FIX_ONE * 3 / 4, f->stride = f->beat;     /* (it treads water) */
     after = after && you->in_water;
@@ -785,6 +975,66 @@ static void ails(Foe *f, Chips *chips, int dt)
     }
 }
 
+/* A cat near a puffcap or a gloomwing: 1, and the way from it. */
+static int shy(const Foes *z, const Foe *f, int *away)
+{
+    if (f->kind != F_PUFFCAP && f->kind != F_GLOOMWING)
+        return 0;
+    for (int i = 0; i < z->cats; i++) {
+        const fix dx = f->x - z->cat[i].x, dz = f->z - z->cat[i].z;
+        if (size_of(dx) < CAT_FEARED && size_of(dz) < CAT_FEARED && size_of(f->y - z->cat[i].y) < FIX(5)) {
+            *away = heading(dx, dz);
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* The lurker: shut, it is as hard as its shell; when it has seen you it opens, lets a bolt go, and shuts again. */
+static int shut(const Foe *f) { return f->kind == F_LURKER && f->arm < DEG(18); }
+
+static void lurk(Foes *z, Foe *f, const Prey *you, int after, int dt)
+{
+    f->ms = f->ms > dt ? f->ms - dt : 0;
+    if (f->ms)
+        return;
+    switch (f->mood) {
+    case M_WIND:                                        /* open: now */
+        if (after)
+            shoot(z, f, you);
+        f->mood = M_ACT, f->ms = 900;
+        break;
+    case M_ACT:
+        f->mood = M_REST, f->ms = KINDS[f->kind].rest + (int)(rnd(z) % 2000u);
+        break;
+    default:
+        if (after)
+            f->mood = M_WIND, f->ms = KINDS[f->kind].wind;
+        else
+            f->mood = M_ROAM, f->ms = 400;
+    }
+}
+
+int foes_swat(Foes *z, fix x, fix y, fix zz, int yaw, int pitch, Chips *chips)
+{
+    for (int i = 0; i < SHOTS_MAX; i++) {
+        Shot *const s = &z->s[i];
+        if (!s->ms || s->kind != F_LURKER)
+            continue;
+        const fix dx = s->x - x, dy = s->y - y, dz = s->z - zz;
+        if (size_of(dx) > FIX(4) || size_of(dy) > FIX(4) || size_of(dz) > FIX(4))
+            continue;
+        const fix on = fmul(fmul(dx, fsin(yaw)) + fmul(dz, fcos(yaw)), fcos(pitch)) + fmul(dy, fsin(pitch));
+        const fix d2 = fmul(dx, dx) + fmul(dy, dy) + fmul(dz, dz);
+        if (on < 0 || d2 > FIX(14) || d2 - fmul(on, on) > FIX_FRAC(6, 10))
+            continue;
+        s->ms = 0;
+        chips_puff(chips, s->x, s->y, s->z, FIX_ONE / 8, 232, 226, 240, 6);
+        return 1;
+    }
+    return 0;
+}
+
 static void step(Foes *z, Foe *f, const World *w, const Prey *you, Chips *chips, int dt)
 {
     const int style = KINDS[f->kind].style;
@@ -801,22 +1051,32 @@ static void step(Foes *z, Foe *f, const World *w, const Prey *you, Chips *chips,
         if (you->unseen)                                /* (your armour is seen still) */
             sees = sees * 7 / 40 * (you->unseen - 1), sees = sees > FIX(2) ? sees : FIX(2);
         f->seen = a.d < sees && size_of(a.dy) < FIX(9) &&
-                  (style != S_SWIMS || you->in_water) &&
+                  (style != S_SWIMS || you->in_water || beams(f->kind)) &&
                   in_view(w, f->x, f->y + tall_of(f) * 3 / 4, f->z, you);
         if (woken(f))
             f->seen = (a.d < FIX(24) && !you->quiet) || (a.d < FIX(2) && size_of(a.dy) < FIX(3));
     }
     f->lost_ms = f->seen ? 0 : f->lost_ms < 60000 ? f->lost_ms + dt : 60000;
-    const int after = f->lost_ms < FORGET_MS && (!mild(f, w) || f->cross);
+    int away = 0;
+    const int fears = shy(z, f, &away), after = !fears && f->lost_ms < FORGET_MS && (!mild(f, w) || f->cross);
+    if (fears && f->mood != M_ROAM)
+        f->mood = M_ROAM, f->ms = 0;
     f->call_ms = f->kind == F_TUSKER && f->call_ms > 0 ? f->call_ms - dt : f->call_ms;
     f->dodge_ms = f->dodge_ms > dt ? f->dodge_ms - dt : 0;
 
-    if (style == S_SWIMS) {
+    if (style == S_LURKS) {
+        lurk(z, f, you, after, dt);
+    } else if (style == S_SWIMS) {
         in_the_water(z, f, w, you, &a, after, dt);
     } else if (floats(style)) {
         in_the_air(z, f, w, you, &a, after, dt);
+        if (fears)
+            f->want = away;
     } else {
-        const fix fast = paced(f, on_foot(z, f, w, you, &a, after, chips, dt));
+        fix goes = on_foot(z, f, w, you, &a, after, chips, dt);
+        if (fears && !f->dodge_ms)
+            f->want = away;
+        const fix pace = paced(f, fears ? KINDS[f->kind].run : goes), fast = you->hard ? pace * 9 / 8 : pace;
         if (!f->alive)
             return;                                     /* (burst) */
         if (f->air)
@@ -835,7 +1095,7 @@ static void step(Foes *z, Foe *f, const World *w, const Prey *you, Chips *chips,
         f->puff = toward(f->puff, 0, 2 * t);
     /* arms */
     const int wind = f->mood == M_WIND, hunt = f->mood == M_HUNT || f->mood == M_REST;
-    const int arm = DEG(1) * (wind ? KINDS[f->kind].raise : hunt ? KINDS[f->kind].hold : gropes(f) ? 76 : 0);
+    const int arm = style == S_LURKS && f->mood == M_ACT ? DEG(90) : DEG(1) * (wind ? KINDS[f->kind].raise : hunt ? KINDS[f->kind].hold : gropes(f) ? 76 : 0);
     const int most = (arm < f->arm ? DEG(1500) : DEG(420)) * dt / 1000 + 1;
     f->arm = size_of(arm - f->arm) <= most ? arm : arm > f->arm ? f->arm + most : f->arm - most;
     int look = after ? turn_to(f->yaw, a.to) : 0;
@@ -890,7 +1150,7 @@ static int kind_for(const World *w, Block ground, int under, int y, uint32_t r)
         if (ground == B_EMBER_BRICKS)
             LIST(F_CINDER, F_CINDER, F_KNIGHT, F_MAGMA, F_CINDER);
         if (ground == B_EMBER_MOSS)
-            LIST(F_TUSKER, F_TUSKER, F_DRIFTER, F_MAGMA, F_TUSKER);
+            LIST(F_TUSKER, F_TUSKER, F_DRIFTER, F_MAGMA, F_BOAR, F_TUSKER, F_BOAR);
         LIST(F_TUSKER, F_MAGMA, F_DRIFTER, F_TUSKER, F_MAGMA, F_DRIFTER, F_SKELETON);
     }
     if (under && (y < 16 || w->realm == REALM_DEEPS))
@@ -913,12 +1173,38 @@ static int kind_for(const World *w, Block ground, int under, int y, uint32_t r)
 }
 #undef LIST
 
+static int how_many(const Foes *z, int kind)
+{
+    int n = 0;
+    for (int i = 0; i < FOES_MAX; i++)
+        n += z->f[i].alive && !z->f[i].dying_ms && z->f[i].kind == kind;
+    return n;
+}
+
+/* The Ember's hold (keep_gen.h): tuskers all over it, a brute or two, and beasts in the stable. */
+static int kind_in_hold(const Foes *z, int dx, int dz, uint32_t r)
+{
+    if (dx > 4 && dz < -4 && how_many(z, F_BOAR) < 2)
+        return F_BOAR;
+    return r % 4 == 0 && how_many(z, F_BRUTE) < 2 ? F_BRUTE : F_TUSKER;
+}
+
+void foes_anger(Foes *z, const World *w, const Prey *you)
+{
+    for (int i = 0; i < FOES_MAX; i++) {
+        Foe *const f = &z->f[i];
+        if (f->alive && !f->dying_ms && f->kind == F_TUSKER && size_of(f->x - you->x) < FIX(16) && size_of(f->z - you->z) < FIX(16) && size_of(f->y - you->y) < FIX(9) &&
+            in_view(w, f->x, f->y + tall_of(f) * 3 / 4, f->z, you))
+            f->cross = 1, f->seen = 1, f->lost_ms = 0;
+    }
+}
+
 /* deep water within 8 to 18 blocks: a sea zombie in it */
 static void try_water(Foes *z, const World *w, const Prey *you)
 {
     int fish = 0;
     for (int i = 0; i < FOES_MAX; i++)
-        fish += z->f[i].alive && z->f[i].kind == F_SEA_ZOMBIE;
+        fish += z->f[i].alive && (z->f[i].kind == F_SEA_ZOMBIE || beams(z->f[i].kind));       /* (they keep out of a temple) */
     if (fish >= 2)
         return;
     const int ang = (int)(rnd(z) & ANGLE_MASK), d = rnd_in(z, 8, 18);
@@ -937,24 +1223,29 @@ static void try_spawn(Foes *z, const World *w, const Prey *you)
     if (you->in_water && !hollow)
         try_water(z, w, you);
     const int below = !hollow && world_underground(w, px, py + 1, pz);
-    if (!below && !hollow && !you->night)
+    if ((!below && !hollow && !you->night) || z->calm)
         return;
-    const int most = FOES_MOST - 1;                     /* (and one more zombie) */
+    int hx = 0, hz = 0;
+    const int hold = w->realm == REALM_EMBER && !w->hand_built && worldgen_ember_place(w->seed, px, pz, &hx, &hz) == EMBER_HOLD;
+    const int most = hold ? FOES_MOST + 2 : FOES_MOST - 1;                     /* (and one more zombie) */
     /* a few places a try (in caves most of them are rock): on the land behind or beside you */
     for (int k = 0; k < (below ? 10 : 3) && foes_count(z) < most; k++) {
         const int ang = below || hollow ? (int)(rnd(z) & ANGLE_MASK) : you->yaw + DEG(80) + rnd_in(z, 0, DEG(200));
-        const int d = below ? rnd_in(z, 8, 20) : rnd_in(z, 15, 28);
+        const int d = below || hold ? rnd_in(z, 8, 20) : rnd_in(z, 15, 28);
         const int x = FLOOR(you->x + fsin(ang) * d), zz = FLOOR(you->z + fcos(ang) * d);
-        const int up = below ? rnd_in(z, -6, 6) : 9;
+        const int up = below ? rnd_in(z, -6, 6) : hold ? rnd_in(z, 0, 1) * 5 + 2 : 9;     /* (in the hold: this floor or the next) */
         const int y = foot_at(w, x, zz, py + up, below ? py + up - 5 : py - 12, 2, 0);
-        if (y < 0 || !wild(world_get(w, x, y - 1, zz)))
+        const int in_hold = hold && abs(x - hx) <= 22 && abs(zz - hz) <= 22;
+        if (y < 0 || (!in_hold && !wild(world_get(w, x, y - 1, zz))))
             continue;
         const int under = !hollow && world_underground(w, x, y + 1, zz);
         if (under != below)
             continue;
         if (w->realm == REALM_DEEPS && !w->hand_built && y - DEEP_UP < DARK_TOP && worldgen_under(w->seed, x, zz) == UNDER_DARK)
             continue;                                   /* (nobody lives in the dark but what the horns call) */
-        const int kind = kind_for(w, world_get(w, x, y - 1, zz), under, y, rnd(z) >> 8);
+        const Block on = world_get(w, x, y - 1, zz);
+        const int slimes = z->full_moon && !under && (on == B_MUD || on == B_PEAT) && rnd(z) >> 9 & 3;     /* (a full moon calls them) */
+        const int kind = in_hold ? kind_in_hold(z, x - hx, zz - hz, rnd(z) >> 8) : slimes ? F_SLIME : kind_for(w, on, under, y, rnd(z) >> 8);
         const fix fx = FIX(x) + FIX_ONE / 2, fz = FIX(zz) + FIX_ONE / 2;
         if (kind == F_DRIFTER) {                        /* up where there is room for it */
             int room = 1;
@@ -969,10 +1260,12 @@ static void try_spawn(Foes *z, const World *w, const Prey *you)
         if ((below || hollow || d < 20) && in_view(w, fx, FIX(y) + FIX_FRAC(3, 2), fz, you) &&
             size_of(turn_to(you->yaw, heading(fx - you->x, fz - you->z))) < DEG(75))
             continue;                                   /* it would come out of nothing before your eyes */
-        if (world_lit_near(w, x, y, zz, LAMP_NEAR) || in_a_village(w, x, zz))
+        if ((!in_hold && world_lit_near(w, x, y, zz, LAMP_NEAR)) || in_a_village(w, x, zz))
             continue;
-        foes_put(z, kind, fx, FIX(y), fz, (int)(rnd(z) & ANGLE_MASK));
-        if ((kind == F_ZOMBIE || kind == F_CAVE_SPIDER || kind == F_TUSKER) && foes_count(z) < FOES_MOST && rnd(z) & 1) {   /* two of them */
+        const int at = foes_put(z, kind, fx, FIX(y), fz, (int)(rnd(z) & ANGLE_MASK));
+        if (you->hard && at >= 0 && (kind == F_ZOMBIE || kind == F_SKELETON || kind == F_FROST || kind == F_MUMMY) && rnd(z) % 3 == 0)
+            z->f[at].clad = 1;
+        if ((kind == F_ZOMBIE || kind == F_CAVE_SPIDER || (kind == F_TUSKER && !in_hold)) && foes_count(z) < FOES_MOST && rnd(z) & 1) {   /* two of them */
             const int y2 = foot_at(w, x + 2, zz + 1, y + 1, y - 2, 2, 0);
             if (y2 > 0)
                 foes_put(z, kind, fx + FIX(2), FIX(y2), fz + FIX_ONE, (int)(rnd(z) & ANGLE_MASK));
@@ -998,6 +1291,17 @@ int foes_near(Foes *z, const World *w, int kind, int x, int y, int zz, int r, Ch
     return -1;
 }
 
+int foes_band(Foes *z, const World *w, int kind, int x, int zz, int y_hi, int y_lo, Chips *chips)
+{
+    const int tall = (KINDS[kind].tall * KINDS[kind].size + 255) >> 8, y = foot_at(w, x, zz, y_hi, y_lo, tall, 0);
+    if (y < 0 || block_liquid(world_get(w, x, y - 1, zz)) || world_underground(w, x, y + 1, zz))
+        return -1;
+    const int i = foes_put(z, kind, FIX(x) + FIX_ONE / 2, FIX(y), FIX(zz) + FIX_ONE / 2, (int)(rnd(z) & ANGLE_MASK));
+    if (i >= 0)
+        z->f[i].band = 1, puff(&z->f[i], chips, 4);
+    return i;
+}
+
 void foes_wake(Foes *z, int i)
 {
     z->f[i].cross = 1, z->f[i].hp = foe_health(&z->f[i]);
@@ -1006,12 +1310,14 @@ void foes_wake(Foes *z, int i)
 
 void foes_update(Foes *z, const World *w, const Prey *you, Chips *chips, int dt)
 {
-    z->blow = (Blow){0}, z->blast = 0;
+    z->blow = (Blow){0}, z->blast = 0, z->warns = 0;
     if (!you->prey) {
         for (int i = 0; i < FOES_MAX; i++)
             z->f[i].alive = 0;
         for (int i = 0; i < SHOTS_MAX; i++)
             z->s[i].ms = 0;
+        for (int i = 0; i < JAWS_MAX; i++)
+            z->jaw[i].ms = -JAW_MS;
         return;
     }
     dt = dt > 100 ? 100 : dt;
@@ -1020,7 +1326,8 @@ void foes_update(Foes *z, const World *w, const Prey *you, Chips *chips, int dt)
         if (!f->alive)
             continue;
         const fix dx = size_of(f->x - you->x), dz = size_of(f->z - you->z);
-        if (dx > FAR_OFF || dz > FAR_OFF || (w->realm == REALM_END && f->y < FIX(2)) || !world_loaded(w, FLOOR(f->x), FLOOR(f->z))) {
+        const fix far = f->band ? BAND_OFF : FAR_OFF;
+        if (dx > far || dz > far || (w->realm == REALM_END && f->y < FIX(2)) || !world_loaded(w, FLOOR(f->x), FLOOR(f->z))) {
             f->alive = 0;
             continue;
         }
@@ -1034,7 +1341,13 @@ void foes_update(Foes *z, const World *w, const Prey *you, Chips *chips, int dt)
             continue;
         }
         ails(f, chips, dt);
+        if (f->life_ms && (f->life_ms -= dt) <= 0) {
+            f->life_ms = 0, f->dying_ms = DYING_MS, puff(f, chips, 4);
+            continue;
+        }
         f->age_ms += dt;
+        if (f->age_ms > 1000 && f->band)
+            f->age_ms = 0;
         if (f->age_ms > 1000) {                         /* once a second: day under the open sky, or long lost */
             f->age_ms = 0;
             const int x = FLOOR(f->x), y = FLOOR(f->y), zz = FLOOR(f->z);
@@ -1050,9 +1363,12 @@ void foes_update(Foes *z, const World *w, const Prey *you, Chips *chips, int dt)
         }
         step(z, f, w, you, chips, dt);
     }
-    shots_update(z, w, you, chips, dt);
+    z->ax = you->x, z->ay = you->y + you->eye * 2 / 3, z->az = you->z;
+    shots_update(z, w, you, chips, dt), jaws_update(z, you, chips, dt);
     z->spawn_ms += dt;
-    if (z->spawn_ms >= TRY_EVERY_MS) {
+    int hx, hz;                                         /* (the hold is full of them: they are there as you come) */
+    if (z->spawn_ms >= (w->realm == REALM_EMBER && z->spawn_ms >= TRY_EVERY_MS / 4 && !w->hand_built &&
+                        worldgen_ember_place(w->seed, FLOOR(you->x), FLOOR(you->z), &hx, &hz) == EMBER_HOLD ? TRY_EVERY_MS / 4 : TRY_EVERY_MS)) {
         z->spawn_ms = 0;
         try_spawn(z, w, you);
     }
@@ -1065,7 +1381,7 @@ int foes_strike(Foes *z, int i, int points, fix px, fix pz, Chips *chips, int *i
     if (!f->alive || f->dying_ms)
         return 0;
     const int from = heading(f->x - px, f->z - pz), weight = KINDS[f->kind].weight, style = KINDS[f->kind].style;
-    f->hp -= points, f->hit_ms = HIT_MS;
+    f->hp -= shut(f) ? (points + 2) / 5 : f->clad ? points - points / 3 : points, f->hit_ms = HIT_MS;
     f->seen = 1, f->lost_ms = 0, f->look_ms = 300;
     puff(f, chips, 3);
     f->cross |= f->kind == F_WRAITH;
@@ -1080,7 +1396,9 @@ int foes_strike(Foes *z, int i, int points, fix px, fix pz, Chips *chips, int *i
         f->ms = f->ms + 250 < KINDS[f->kind].wind ? f->ms + 250 : KINDS[f->kind].wind;      /* only put off */
     else if (f->mood == M_WIND && style == S_BURSTS)
         f->ms = f->ms + 350 < KINDS[f->kind].wind ? f->ms + 350 : KINDS[f->kind].wind;
-    if (style == S_SWIMS || floats(style)) {
+    if (style == S_LURKS) {
+        f->vx = f->vy = f->vz = 0;
+    } else if (style == S_SWIMS || floats(style)) {
         f->vx = fmul(fsin(from), FIX(6)), f->vz = fmul(fcos(from), FIX(6));
         if (f->mood == M_ACT)
             f->mood = M_REST, f->ms = KINDS[f->kind].rest;
@@ -1107,6 +1425,8 @@ int foes_strike(Foes *z, int i, int points, fix px, fix pz, Chips *chips, int *i
     if (style == S_HOPS && rnd(z) & 1)
         return 1;                                       /* (two of them: half as often each) */
     *item = rnd(z) % 5u == 0 ? KINDS[f->kind].rare : KINDS[f->kind].drop;
+    if (f->kind == F_ZOMBIE && *item == I_IRON)          /* or what it had with it out of some field */
+        *item = (Item)(rnd(z) % 3u == 0 ? I_CARROT : rnd(z) % 2u ? I_POTATO : I_IRON);
     *n = *item == KINDS[f->kind].drop ? rnd_in(z, KINDS[f->kind].least, KINDS[f->kind].most) : 1;
     return 1;
 }
@@ -1147,8 +1467,9 @@ int foes_pick(const Foes *z, fix ox, fix oy, fix oz, fix dx, fix dy, fix dz, fix
 
 /* ---- shapes: art/make_creatures.py's, or a texture pack's (textures.h) ---- */
 
-enum { P_BODY, P_HEAD, P_LEG_L, P_LEG_R, P_ARM_L, P_ARM_R, P_SIDE_L, P_SIDE_R, P_WING, P_TAIL, P_SPLAY, P_LOAD, P_SPIN };
-/* P_SPLAY: a spider's leg, from its root out and down; P_LOAD: only while it draws back; P_SPIN: goes round it */
+enum { P_BODY, P_HEAD, P_LEG_L, P_LEG_R, P_ARM_L, P_ARM_R, P_SIDE_L, P_SIDE_R, P_WING, P_TAIL, P_SPLAY, P_LOAD, P_SPIN, P_SPIKE, P_LID };
+/* P_SPLAY: a spider's leg, from its root out and down; P_LOAD: only while it draws back; P_SPIN: goes round it;
+ * P_SPIKE: out and in from its middle; P_LID: up and round as it opens */
 
 /* (y, z) turned by `tilt` round (py, pz); forward ends go up */
 static void tip(fix *y, fix *z, fix py, fix pz, int tilt)
@@ -1196,11 +1517,13 @@ static int one_foe(const Foe *f, int group, RBox *out, int max)
     /* a slime is stretched by its hop, and flat for a moment after it */
     const fix wide = style != S_HOPS ? FIX_ONE : f->air ? FIX_FRAC(15, 16) : f->beat > 60 ? FIX_FRAC(17, 16) : FIX_ONE;
     const fix high = style != S_HOPS ? FIX_ONE : f->air ? FIX_FRAC(18, 16) : f->beat > 60 ? FIX_FRAC(13, 16) : FIX_ONE;
-    int tint = 0, tr = 255, tg = 40, tb = 30;
+    int tint = 0, tr = 255, tg = 40, tb = 30, worn = 0;
     if (f->hit_ms || f->dying_ms)
         tint = 130;
     else if (f->puff && f->mood == M_WIND && (f->ms / 130 & 1))
         tint = 110, tg = 236, tb = 190;                      /* about to burst: it flickers pale */
+    else if (f->charged && f->age_ms / 125 & 1)
+        tint = 90, tr = 90, tg = 170, tb = 255;
     for (int k = 0; k < pm->n && n < max; k++) {
         const PicPart *q = &pm->p[k];
         if (q->part == P_LOAD && f->mood != M_WIND)
@@ -1250,6 +1573,14 @@ static int one_foe(const Foe *f, int group, RBox *out, int max)
             lx = fmul(lx, sc) + fmul(lz, ss), lz = fmul(lz, sc) - fmul(was, ss);
             break;
         }
+        case P_SPIKE:
+            lx = fmul(lx, FIX_FRAC(7, 8) + fsin(f->beat) / 6), lz = fmul(lz, FIX_FRAC(7, 8) + fsin(f->beat) / 6);
+            ly = FIX(8) + fmul(ly - FIX(8), FIX_FRAC(7, 8) + fsin(f->beat) / 6);
+            break;
+        case P_LID:
+            ly += fmul(FIX(8), FIX_FRAC(f->arm, DEG(90)));
+            yaw += f->arm * 2;
+            break;
         case P_TAIL:
             lx += fmul(wave, size_of(q->z) * (FIX_ONE / 128));
             break;
@@ -1278,6 +1609,24 @@ static int one_foe(const Foe *f, int group, RBox *out, int max)
         b->skin = b->front = 0, b->pic = q;
         b->tint = (uint8_t)tint, b->tr = (uint8_t)tr, b->tg = (uint8_t)tg, b->tb = (uint8_t)tb;
         b->group = (uint8_t)group, b->same = 0;
+        const int part = q->part == P_HEAD ? 1 : q->part == P_BODY ? 2 : 0;
+        if (f->clad && part & ~worn && n < max) {            /* its helmet, its breastplate */
+            RBox *const iron = &out[n++];
+            *iron = *b, iron->pic = 0, worn |= part;
+            iron->hx += FIX_ONE / 28, iron->hz += FIX_ONE / 28;
+            if (part == 1)
+                iron->hy = b->hy / 2 + FIX_ONE / 50, iron->y += b->hy - iron->hy + FIX_ONE / 28;
+            iron->r = iron->g = (uint8_t)(part == 1 ? 196 : 176), iron->b = (uint8_t)(part == 1 ? 202 : 184), iron->glow = 0;
+        }
+    }
+    if (f->captain && !f->dying_ms && n + 3 <= max) {       /* a banner on its back */
+        static const struct { int8_t y, hx, hy, hz; uint8_t r, g, b; } FLAG[3] = {{34, 6, 36, 6, 104, 74, 44}, {42, 72, 84, 5, 222, 220, 212}, {44, 36, 34, 8, 70, 74, 82}};
+        for (int k = 0; k < 3; k++) {
+            RBox *b = &out[n++];
+            *b = (RBox){.x = f->x - fsin(f->yaw) * 5 / 16, .y = f->y + f->rise + FLAG[k].y * (FIX_ONE / 16), .z = f->z - fcos(f->yaw) * 5 / 16, .hx = FLAG[k].hx * (FIX_ONE / 256) * 3 / 2,
+                        .hy = FLAG[k].hy * (FIX_ONE / 256) * (k ? 3 : 8) / 2, .hz = FLAG[k].hz * (FIX_ONE / 256), .yaw = f->yaw, .r = FLAG[k].r, .g = FLAG[k].g, .b = FLAG[k].b,
+                        .tint = (uint8_t)tint, .tr = 255, .tg = 40, .tb = 30, .group = (uint8_t)group};
+        }
     }
     return n;
 }
@@ -1288,6 +1637,33 @@ int foes_boxes(const Foes *z, int group, RBox *out, int max)
     for (int i = 0; i < FOES_MAX; i++)
         if (z->f[i].alive)
             n += one_foe(&z->f[i], group + i, out + n, max - n);
+    for (int i = 0; i < FOES_MAX && n < max; i++) {         /* a beam: thin and dark, then broad and bright */
+        const Foe *f = &z->f[i];
+        if (!f->alive || f->dying_ms || !beams(f->kind) || f->mood != M_WIND)
+            continue;
+        const int of = KINDS[f->kind].wind, k = (of - f->ms) * 256 / of;
+        const fix ex = f->x + fmul(fsin(f->yaw), half_of(f)), ey = f->y + tall_of(f) * 5 / 8, ez = f->z + fmul(fcos(f->yaw), half_of(f));
+        fix dx = z->ax - ex, dy = z->ay - ey, dz = z->az - ez, flat = fsqrt(fmul(dx, dx) + fmul(dz, dz)), len = fsqrt(fmul(flat, flat) + fmul(dy, dy));
+        if (len > FIX_ONE * 3 / 2) {                        /* (it ends before your eyes: a box that reached behind them would not be drawn) */
+            const int part = (int)(((int64_t)(len - FIX_ONE) << 8) / len);
+            dx = dx / 256 * part, dy = dy / 256 * part, dz = dz / 256 * part, flat = flat / 256 * part, len -= FIX_ONE;
+        }
+        out[n++] = (RBox){.x = ex + dx / 2, .y = ey + dy / 2, .z = ez + dz / 2, .hx = FIX_ONE / 32 + k * 12, .hy = FIX_ONE / 32 + k * 12, .hz = len / 2,
+                          .yaw = heading(dx, dz) & ANGLE_MASK, .tilt = heading(dy, flat), .r = (uint8_t)(110 + k / 2), .g = (uint8_t)(60 + k * 180 / 256), .b = (uint8_t)(150 - k / 4), .glow = 1};
+    }
+    for (int i = 0; i < JAWS_MAX && n + 2 <= max; i++) {     /* two rows of teeth: up out of the ground, shut, and down again */
+        const int ms = z->jaw[i].ms;
+        if (ms <= -JAW_MS || ms > 320)
+            continue;
+        const int up = ms > 0 ? 320 - ms : ms < -450 ? (ms + JAW_MS) * 320 / 250 : 320;
+        const int open = ms > 90 ? DEG(38) : ms > 0 ? DEG(38) * ms / 90 : 0;
+        for (int k = 0; k < 2; k++) {
+            const int a = z->jaw[i].yaw + (k ? DEG(180) : 0);
+            const fix lean = fmul(fsin(open), FIX_FRAC(3, 8)) + FIX_ONE / 12;
+            out[n++] = (RBox){.x = z->jaw[i].x + fmul(fsin(a), lean), .y = z->jaw[i].y + FIX_FRAC(up, 320) * 11 / 16 - FIX_FRAC(3, 8), .z = z->jaw[i].z + fmul(fcos(a), lean),
+                              .hx = FIX_FRAC(5, 16), .hy = FIX_FRAC(3, 8), .hz = FIX_ONE / 14, .yaw = a & ANGLE_MASK, .tilt = open, .r = 206, .g = 196, .b = 172};
+        }
+    }
     for (int i = 0; i < SHOTS_MAX && n < max; i++) {
         const Shot *s = &z->s[i];
         if (!s->ms)

@@ -38,12 +38,13 @@ static void ring_tile(const FarLevel *v, int i, int *tx, int *tz)
 static inline int is_leaf(Block b)
 {
     return b == B_LEAVES || b == B_NEEDLES || b == B_PALE_LEAVES || b == B_SAVANNA_LEAVES ||
-           b == B_RAIN_LEAVES || b == B_AMBER_LEAVES || b == B_RUST_LEAVES;
+           b == B_RAIN_LEAVES || b == B_AMBER_LEAVES || b == B_RUST_LEAVES || b == B_DARK_LEAVES ||
+           b == B_BLOSSOM_LEAVES || b == B_TOAD_CAP;
 }
 
 static inline int is_log(Block b)
 {
-    return b == B_LOG || b == B_PALE_LOG || b == B_SAVANNA_LOG || b == B_RAIN_LOG;
+    return b == B_LOG || b == B_PALE_LOG || b == B_SAVANNA_LOG || b == B_RAIN_LOG || b == B_DARK_LOG || b == B_TOAD_STEM;
 }
 
 /* One column of the world, as seen from far off. */
@@ -75,18 +76,44 @@ static uint32_t scan_column(const uint8_t *col, int *top)
     return FAR_CROWNED(c, hi - y, lo - y > 15 ? 15 : lo - y, leaf, trunk);
 }
 
+void far_lie(uint32_t *cell, int stride, int n, int j0, int j1, int reach)
+{
+    static int8_t y[CHUNK][CHUNK];
+    for (int j = j0; j < j1; j++)
+        for (int i = 0; i < n; i++)
+            y[j][i] = (int8_t)FAR_Y(cell[j * stride + i]);
+    for (int j = j0; j < j1; j++)
+        for (int i = 0; i < n; i++) {
+            uint32_t *const c = &cell[j * stride + i];
+            if (FAR_LO(*c) || FAR_BLOCK(*c) == B_WATER)
+                continue;
+            const int a = i < reach ? 0 : i - reach, b = i + reach >= n ? n - 1 : i + reach;
+            const int e = j - reach < j0 ? j0 : j - reach, f = j + reach >= j1 ? j1 - 1 : j + reach;
+            /* the light comes from the south-west: rising to the north and the east faces it */
+            const int up = (y[j][b] - y[j][a]) * 2 * reach / (b - a) + (y[e][i] - y[f][i]) * 2 * reach / (f - e);
+            const uint32_t lie = up > reach ? 0 : up >= -reach ? FAR_LEVEL : up >= -3 * reach ? 2 : 3;
+            *c = (*c & ~(3u << 17)) | lie << 17;
+        }
+}
+
 /* Level 0's tile (tx, tz): the world's chunk of the same place. */
 static int scan_tile(uint32_t *cell, const World *w, int tx, int tz)
 {
     int high = 1;
-    for (int z = 0; z < CHUNK; z++) {
+    static uint32_t t[CHUNK * CHUNK];
+    for (int z = 0; z < CHUNK; z++)
         for (int x = 0; x < CHUNK; x++) {
             int top;
-            cell[far_slot(tx * CHUNK + x, tz * CHUNK + z)] =
-                scan_column(w->blocks + WIDX(tx * CHUNK + x, 0, tz * CHUNK + z), &top);
+            t[z * CHUNK + x] = scan_column(w->blocks + WIDX(tx * CHUNK + x, 0, tz * CHUNK + z), &top);
             high = top > high ? top : high;
         }
-    }
+    far_lie(t, CHUNK, CHUNK, 0, CHUNK, 3);
+    for (int i = 0; i < CHUNK * CHUNK; i++)            /* (gentler: the land before it shows none) */
+        if (!FAR_LO(t[i]) && FAR_LIE(t[i]) == 3)
+            t[i] -= 1u << 17;
+    for (int z = 0; z < CHUNK; z++)
+        for (int x = 0; x < CHUNK; x++)
+            cell[far_slot(tx * CHUNK + x, tz * CHUNK + z)] = t[z * CHUNK + x];
     return high;
 }
 
@@ -129,6 +156,10 @@ int far_update(FarMap *m, const World *w, int x, int z, int budget)
                     static uint32_t t[8 * 8];
                     const int whole = l < 3, j0 = v->half ? 4 : 0, j1 = whole || v->half ? 8 : 4;
                     top = worldgen_far_rows(m->seed, tx, tz, l, t, 8, j0, j1);
+                    if (whole)
+                        far_lie(t, 8, 8, 0, 8, l == 1 ? 2 : 1);
+                    else
+                        far_lie(t, 8, 8, j0, j1, 1);
                     for (int i = j0 * 8; i < j1 * 8; i++)
                         v->cell[far_slot(tx * 8 + (i & 7), tz * 8 + (i >> 3))] = t[i];
                     budget -= FAR_COST[l], did = 1;

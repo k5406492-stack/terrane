@@ -664,6 +664,569 @@ def brewer(bottles):
 SPRITES.update({**{f"WART_{k}": wart(k) for k in range(3)}, "BREWER": brewer(0), "BREWER_FULL": brewer(1)})
 
 
+def trapdoor():
+    """Boards in a frame with four square holes, and iron at its hinges."""
+    px, rnd = blank(), random.Random(300)
+    pal = [(96, 72, 38), (124, 94, 52), (148, 114, 66), (174, 138, 84)]
+    for y in range(16):
+        for x in range(16):
+            edge = x in (0, 15) or y in (0, 15)
+            hole = x in (3, 4, 5, 10, 11, 12) and y in (3, 4, 5, 10, 11, 12)
+            if not hole:
+                px[y][x] = pal[0 if edge and (x == 15 or y == 15) else 3 if edge else rnd.choice((1, 2, 2))]
+    for x in (2, 13):
+        px[1][x], px[14][x] = (150, 150, 156), (104, 104, 110)
+    return px
+
+
+def sign_board():
+    """Pale boards with a few strokes on them, as writing looks from afar (rows 4 to 11 show on a wall)."""
+    px, rnd = blank(), random.Random(301)
+    pal = [(116, 90, 50), (146, 114, 66), (166, 132, 80), (186, 152, 96)]
+    for y in range(16):
+        for x in range(16):
+            px[y][x] = pal[0 if y in (0, 7, 15) or x == 15 else 3 if x == 0 or y in (1, 8) else rnd.choice((1, 2, 2))]
+    return px
+
+
+def anvil_top(worn):
+    px, rnd = blank(), random.Random(302)
+    pal = [(52, 52, 56), (68, 68, 72), (82, 82, 87), (104, 104, 110)]
+    for y in range(16):
+        for x in range(16):
+            px[y][x] = pal[3 if x == 3 or y == 0 else 0 if x == 12 or y == 15 else rnd.choice((1, 2, 2))]
+    for k in range(worn * 9):
+        x, y = rnd.randrange(4, 12), rnd.randrange(1, 15)
+        px[y][x] = (34, 34, 38)
+        if k % 2:
+            px[y][min(12, x + 1)] = (44, 44, 48)
+    return px
+
+
+def root_crop(kind, stage):
+    """Leaves in four tufts, taller each time; ripe: the roots push up out of the soil."""
+    px, rnd = blank(), random.Random(310 + kind * 8 + stage)
+    pal = [(34, 96, 26), (52, 128, 36), (78, 160, 50), (116, 192, 74)] if kind == 0 else [(40, 88, 34), (58, 116, 46), (80, 142, 58), (112, 172, 82)]
+    tall = (3, 5, 8, 10)[stage]
+    for n, x0 in enumerate((1, 5, 9, 13)):
+        top = 15 - tall + (n * 3 + stage) % 3
+        for y in range(top, 16):
+            far = 15 - y
+            px[y][x0 + 1] = pal[1 if far % 3 else 0]
+            if kind == 0:
+                for d in (-1, 1):
+                    if (y + n + d) % 2 and y < 14 and 0 <= x0 + 1 + d < 16:
+                        px[y][x0 + 1 + d] = pal[3 if y < top + 2 else rnd.choice((1, 2))]
+            elif y < 14:
+                for d in (-1, 1):
+                    if rnd.random() < .75 and 0 <= x0 + 1 + d < 16:
+                        px[y][x0 + 1 + d] = pal[3 if d < 0 and y < top + 3 else rnd.choice((0, 1, 2))]
+    if stage == 3:
+        root = [(196, 84, 16), (240, 128, 32), (255, 170, 76)] if kind == 0 else [(150, 108, 50), (196, 150, 78), (224, 184, 112)]
+        for x0 in (1, 5, 9, 13):
+            px[14][x0], px[14][x0 + 1], px[15][x0], px[15][x0 + 1] = root[2], root[1], root[1], root[0]
+    return px
+
+
+def stem(stage):
+    px = blank()
+    pal = [(70, 118, 34), (98, 146, 44), (132, 170, 58)]
+    top = (12, 9, 6, 3)[stage]
+    for y in range(top, 16):
+        x = 7 + (y // 3 % 2)
+        px[y][x], px[y][x + 1] = pal[1 if y % 3 else 2], pal[0]
+        if y % 4 == 1 and stage:
+            for d in (-2, -1, 2, 3):
+                px[y][x + d] = pal[2 if d in (-2, 3) else 1]
+    return px
+
+
+def stem_bent(east):
+    """A ripe stem lying over to its fruit."""
+    px = blank()
+    pal = [(116, 98, 34), (150, 128, 48), (182, 158, 70)]
+    for x in range(8):
+        y = 9 - (1 if 1 < x < 5 else 0) + (x // 7)
+        for k in range(2):
+            px[y + k][8 + x if east else 7 - x] = pal[2 - k if x % 3 else 1]
+    for y in range(10, 16):
+        px[y][7], px[y][8] = pal[1 if y % 3 else 2], pal[0]
+    return px
+
+
+def stony(seed, pal=((92, 92, 94), (112, 112, 114), (128, 128, 130), (146, 146, 148))):
+    px, rnd = blank(), random.Random(seed)
+    for y in range(16):
+        for x in range(16):
+            px[y][x] = pal[3 if x == 0 or y == 0 else 0 if x == 15 or y == 15 else rnd.choice((1, 2, 2))]
+    return px
+
+
+def watcher(which):
+    """The observer: a face that looks, and a back with a point of light, dull or lit."""
+    px = stony(330)
+    if which == 0:
+        for x0 in (2, 10):
+            for y in range(4, 8):
+                for x in range(x0, x0 + 4):
+                    px[y][x] = (30, 30, 34) if (x - x0) in (1, 2) and y in (5, 6) else (70, 70, 74)
+        for x in range(4, 12):
+            px[11][x], px[12][x] = (52, 52, 56), (160, 160, 162)
+    else:
+        a, b = ((255, 150, 120), (238, 40, 26)) if which == 2 else ((104, 26, 20), (70, 16, 12))
+        for y in range(5, 11):
+            for x in range(5, 11):
+                px[y][x] = (48, 48, 52) if x in (5, 10) or y in (5, 10) else a if x < 8 and y < 8 else b
+    return px
+
+
+def spout(drops):
+    """A dispenser's round mouth; a dropper's is a plain slit."""
+    px = stony(331)
+    for y in range(16):
+        for x in range(16):
+            if drops:
+                if 4 <= x < 12 and 6 <= y < 11:
+                    px[y][x] = (62, 62, 66) if y == 6 or x == 4 else (24, 24, 27)
+            else:
+                d = (x - 7.5) ** 2 + (y - 7.5) ** 2
+                if d < 21:
+                    px[y][x] = (20, 20, 23) if d < 10 else (70, 70, 74) if x + y < 15 else (158, 158, 160)
+    return px
+
+
+def seaweed(kind):
+    """0 short seagrass, 1 and 2 the tall one and its top, 3 kelp, 4 the tip of it."""
+    px, rnd = blank(), random.Random(340 + kind)
+    if kind < 3:
+        pal = [(24, 84, 32), (38, 112, 40), (56, 140, 50), (88, 172, 70)]
+        for n in range(6):
+            x, top = 1 + n * 5 // 2, 0 if kind == 1 else rnd.randrange(3, 9)
+            for y in range(15, top - 1, -1):
+                if y % 4 == n % 4 and 0 < x < 14:
+                    x += rnd.choice((-1, 1))
+                px[y][x] = pal[3 if y < top + 2 and kind != 1 else 1 + (y + n) % 2]
+                if y > top + 1 and x < 15:
+                    px[y][x + 1] = pal[0]
+    else:
+        pal = [(62, 82, 24), (86, 112, 34), (116, 144, 48), (150, 176, 72)]
+        first = 4 if kind == 4 else 0
+        for y in range(first, 16):
+            px[y][7], px[y][8] = pal[2], pal[0]
+        for n, y0 in enumerate(range(first, 16, 4)):
+            for side in (0, 1):
+                y = y0 + 2 * side
+                for k in range(5):
+                    x = 9 + k if (n + side) % 2 else 6 - k
+                    for dy in range(2 if k < 4 else 1):
+                        if 0 <= y - k // 2 + dy < 16:
+                            px[y - k // 2 + dy][x] = pal[3 if dy == 0 and k > 1 else 2 - dy]
+    return px
+
+
+def coral_fan(kind):
+    px, rnd = blank(), random.Random(350 + kind)
+    pal = (((28, 52, 150), (48, 84, 206), (92, 134, 240)), ((160, 48, 110), (214, 86, 158), (246, 142, 198)), ((104, 24, 112), (154, 44, 162), (204, 92, 210)),
+           ((130, 18, 28), (188, 34, 44), (232, 84, 84)), ((168, 134, 20), (220, 188, 40), (250, 230, 98)))[kind]
+    def branch(x, y, dx, n):
+        for k in range(n):
+            if 0 <= int(x) < 15 and 0 <= y < 16:
+                px[y][int(x)], px[y][int(x) + 1] = pal[2 if k > n - 3 else 1], pal[0 if k < n - 2 else 1]
+            if n > 5 and k in (3, 6):
+                branch(x, y, dx + (.9 if k == 3 else -.9), n - k - 1)
+            x, y = x + dx, y - 1
+    for x, dx, n in ((7, 0, 13), (6, -.55, 10), (8, .55, 10)):
+        branch(x, 15, dx + rnd.uniform(-.12, .12), n - rnd.randrange(2))
+    return px
+
+
+SPRITES.update({"TRAPDOOR": trapdoor(), "SIGN": sign_board(), **{f"ANVIL_TOP_{k}" if k else "ANVIL_TOP": anvil_top(k) for k in range(3)},
+                **{f"CARROT_{k}": root_crop(0, k) for k in range(4)}, **{f"POTATO_{k}": root_crop(1, k) for k in range(4)},
+                **{f"STEM_{k}": stem(k) for k in range(4)}, "STEM_WEST": stem_bent(False), "STEM_EAST": stem_bent(True),
+                "OBSERVER_FACE": watcher(0), "OBSERVER_BACK": watcher(1), "OBSERVER_ON": watcher(2), "DISPENSER": spout(False), "DROPPER": spout(True),
+                "SEAGRASS": seaweed(0), "SEA_TALL": seaweed(1), "SEA_TALL_TOP": seaweed(2), "KELP": seaweed(3), "KELP_TOP": seaweed(4),
+                **{f"CORAL_{k}": coral_fan(k) for k in range(5)}})
+
+
+# ---- 3.0's five parts: to work at, to live with, and from the World's End and the Deeps ----
+def boards(seed, pal, seam=4):
+    """Planks across, each run a little different, a dark line under it."""
+    px, rnd = blank(), random.Random(seed)
+    for y in range(16):
+        for x in range(16):
+            px[y][x] = pal[0 if y % seam == seam - 1 or x == (5 * (y // seam) + 3) % 16 else 3 if y % seam == 0 and rnd.random() < .5 else rnd.choice((1, 2, 2))]
+    return px
+
+
+OAK = [(96, 74, 40), (142, 112, 64), (162, 130, 78), (184, 150, 94)]
+DARK = [(38, 24, 12), (58, 38, 20), (70, 47, 25), (86, 60, 34)]
+PALE = [(150, 134, 92), (184, 168, 118), (198, 182, 132), (212, 198, 150)]
+STEEL = [(38, 40, 46), (56, 59, 66), (70, 73, 81), (98, 102, 112)]
+
+
+def put(px, rows, x0, y0, pal):
+    for y, r in enumerate(rows):
+        for x, c in enumerate(r):
+            if c != ".":
+                px[y0 + y][x0 + x] = pal[c]
+    return px
+
+
+def framed(px, dark, light):
+    for k in range(16):
+        px[0][k], px[k][0] = light, light
+        px[15][k], px[k][15] = dark, dark
+    return px
+
+
+def composter(top):
+    px, rnd = blank(), random.Random(401)
+    pal = [(74, 46, 20), (108, 70, 32), (130, 86, 42), (156, 108, 58)]
+    for y in range(16):
+        for x in range(16):
+            slat = x % 4
+            px[y][x] = pal[0 if slat == 3 else 3 if slat == 0 else rnd.choice((1, 2))]
+    if not top:
+        for x in range(16):
+            px[2][x], px[3][x], px[12][x], px[13][x] = pal[3], pal[1], pal[3], pal[1]
+            px[4][x] = px[14][x] = pal[0]
+    return px
+
+
+def compost(ready):
+    px, rnd = blank(), random.Random(402)
+    for y in range(16):
+        for x in range(16):
+            px[y][x] = rnd.choice(((62, 44, 24), (78, 56, 30), (92, 68, 36), (58, 82, 30), (74, 100, 38)))
+            if ready and rnd.random() < .2:
+                px[y][x] = rnd.choice(((236, 236, 224), (206, 206, 196)))
+    return px
+
+
+def lectern():
+    px = boards(403, OAK, 5)
+    page = {"p": (238, 230, 206), "s": (206, 194, 162), "t": (120, 106, 84), "l": (120, 62, 34)}
+    return put(px, ["llllllllllll", "lppppsspppll", "lpttpssttppl", "lppppsspppll", "lptttssttppl", "lppppsspppll", "llllllllllll"], 2, 5, page)
+
+
+def smithing(top):
+    px = boards(404, DARK) if not top else blank()
+    if top:
+        rnd = random.Random(405)
+        for y in range(16):
+            for x in range(16):
+                px[y][x] = STEEL[rnd.choice((1, 2, 2))]
+        framed(px, STEEL[0], STEEL[3])
+        put(px, ["hhhh....", "hhhhw...", "....www.", "......ww"], 3, 3, {"h": (150, 154, 164), "w": (140, 104, 58)})
+        put(px, ["....aa", "aaaaaa", ".aaa..", ".aaa.."], 7, 9, {"a": STEEL[0]})
+        return px
+    for x in range(16):
+        for y in range(4):
+            px[y][x] = STEEL[3 if y == 0 else 0 if y == 3 else 2]
+    return put(px, ["nn......", "nn..ssss", "...ss..s", "........"], 4, 6, {"n": (150, 154, 164), "s": (112, 116, 126)})
+
+
+def mapping(top):
+    px = boards(406, DARK)
+    if top:
+        put(px, ["pppppppppp", "pgggpbbbbp", "pggggpbbbp", "pgggppbbgp", "pbgpppbggp", "pbbbprrpgp", "pbbppprpgp", "pppppppppp"], 3, 4,
+            {"p": (226, 214, 176), "g": (126, 160, 84), "b": (96, 140, 186), "r": (196, 60, 48)})
+        return framed(px, DARK[0], DARK[3])
+    for x in range(16):
+        px[0][x], px[1][x] = OAK[3], OAK[2]
+    return put(px, ["pppppp", "pbbggp", "pbbggp", "pprrpp", "pppppp"], 5, 5, {"p": (226, 214, 176), "g": (126, 160, 84), "b": (96, 140, 186), "r": (196, 60, 48)})
+
+
+def fletching(top):
+    px = boards(407, PALE)
+    if top:
+        framed(px, PALE[0], PALE[3])
+        return put(px, ["ww......", ".ws.....", "..s.....", "...s....", "....s...", ".....sk.", "......kk"], 4, 4, {"w": (240, 240, 244), "s": (120, 88, 46), "k": (92, 92, 98)})
+    put(px, ["..k..", ".kkk.", "..s..", "..s..", "..s..", ".wsw.", ".wsw."], 3, 5, {"k": (92, 92, 98), "s": (120, 88, 46), "w": (232, 232, 238)})
+    return put(px, ["rrrrr", "rwwwr", "rwrwr", "rwwwr", "rrrrr"], 9, 6, {"r": (188, 48, 44), "w": (240, 236, 228)})
+
+
+def smoker(which):
+    """0 its top, 1 its front, 2 the front with a fire in it."""
+    rnd = random.Random(408)
+    px = blank()
+    for y in range(16):
+        for x in range(16):
+            px[y][x] = rnd.choice(((92, 88, 84), (106, 102, 97), (120, 116, 110)))
+    if which == 0:
+        framed(px, (58, 54, 50), (138, 132, 124))
+        for y in range(5, 11):
+            for x in range(4, 12):
+                px[y][x] = (40, 36, 34) if (x + y) % 3 else (88, 80, 74)
+        return px
+    for y in range(16):
+        for x in range(16):
+            if y < 5 or x in (0, 1, 14, 15):
+                px[y][x] = DARK[0 if y in (0, 4) or x in (1, 14) else 2 if (x + y) % 3 else 3]
+    for y in range(8, 14):
+        for x in range(4, 12):
+            px[y][x] = (24, 20, 18) if y > 8 else (60, 56, 52)
+    if which == 2:
+        put(px, ["...o....", ".o.oo.o.", "ooyoyoyo", "oyyyyyyo", "yywyywyy"], 4, 9, {"o": (232, 116, 32), "y": (252, 190, 70), "w": (255, 244, 190)})
+    return px
+
+
+def cutter(top):
+    rnd = random.Random(409)
+    px = blank()
+    for y in range(16):
+        for x in range(16):
+            px[y][x] = rnd.choice(((118, 116, 116), (130, 128, 128), (140, 138, 138)))
+    if top:
+        for x in range(1, 15):
+            px[7][x], px[8][x] = (44, 42, 44), (30, 28, 30)
+        return framed(px, (84, 82, 82), (164, 162, 160))
+    for x in range(16):
+        px[7][x], px[15][x] = (166, 164, 162), (80, 78, 78)
+        px[10][x] = (92, 72, 44)
+        px[11][x] = (122, 96, 58)
+    return px
+
+
+def saw():
+    px = blank()
+    for y in range(9, 16):
+        for x in range(1, 15):
+            d = ((x - 7.5) ** 2 + (y - 16) ** 2) ** .5
+            if d < 7.2:
+                px[y][x] = (230, 232, 238) if d > 6 and (x + y) % 2 else (196, 200, 208) if d > 5 else (164, 168, 178) if d > 2 else (112, 116, 126)
+    # it stands on the block's top, nine up: move it there
+    return [[px[y + 9][x] if y < 7 else None for x in range(16)] for y in range(16)]
+
+
+def terracotta():
+    px, rnd = blank(), random.Random(410)
+    for y in range(16):
+        for x in range(16):
+            px[y][x] = (156, 84, 58) if y == 11 else rnd.choice(((118, 60, 42), (128, 66, 46), (138, 74, 52)))
+            if y > 11 and x in (5, 10):
+                px[y][x] = (98, 48, 34)
+    for y in range(6, 10):
+        for x in range(6, 10):
+            px[y][x] = (70, 50, 34)
+    return px
+
+
+def hang():
+    px, rnd = blank(), random.Random(411)
+    for y in range(16):
+        for x in range(16):
+            edge = x in (0, 15) or y in (0, 15)
+            px[y][x] = PALE[3 if edge and (x == 0 or y == 0) else 1] if edge else rnd.choice(((132, 88, 56), (144, 98, 62), (152, 106, 70)))
+    return px
+
+
+def picture(which, w, h):
+    """Seven pictures of our own: moonrise, a lantern; far hills, two boats; a tower; the red mountain, a wood in autumn."""
+    wide, high, rnd = 16 * w, 16 * h, random.Random(420 + which)
+    px = [[None] * wide for _ in range(high)]
+    def mix(a, b, t):
+        return tuple(int(a[k] + (b[k] - a[k]) * t) for k in range(3))
+    for y in range(high):
+        for x in range(wide):
+            t, r = y / high, rnd.random() * .12
+            if which == 0:
+                c = mix((22, 26, 64), (92, 70, 130), t + r)
+                if (x - 10) ** 2 + (y - 5) ** 2 < 8:
+                    c = (248, 240, 200)
+                if y > 11 + (x // 3) % 2:
+                    c = mix((16, 40, 36), (30, 66, 48), r * 8)
+            elif which == 1:
+                d = ((x - 7.5) ** 2 + (y - 8) ** 2) ** .5
+                c = mix((250, 208, 104), (58, 30, 26), min(1, d / 8 + r))
+                if 5 < x < 10 and 5 < y < 12:
+                    c = (255, 246, 190) if 6 < x < 9 and 6 < y < 11 else (84, 60, 40)
+                if x in (7, 8) and y < 5:
+                    c = (60, 44, 34)
+            elif which == 2:
+                c = mix((130, 186, 230), (236, 226, 190), t * 1.6 + r)
+                for k, (at, col) in enumerate(((7, (124, 158, 176)), (10, (92, 140, 104)), (12, (62, 108, 60)))):
+                    if y > at + 2.2 * math.sin(x / (5 - k) + k * 2):
+                        c = mix(col, (255, 255, 255), r)
+            elif which == 3:
+                c = mix((238, 170, 110), (250, 220, 160), t * 2 + r) if y < 8 else mix((60, 110, 150), (36, 74, 112), (t - .5) * 2 + r)
+                for bx in (8, 22):
+                    if bx - 4 <= x <= bx + 4 and y in (9, 10) and abs(x - bx) < 5 - (y - 9):
+                        c = (96, 54, 30)
+                    if 3 <= y <= 8 and 0 <= x - bx <= (y - 2) * .8:
+                        c = (244, 238, 222)
+                    if x == bx - 1 and 2 <= y <= 8:
+                        c = (70, 44, 28)
+            elif which == 4:
+                c = mix((94, 150, 206), (214, 226, 226), t * 1.2 + r)
+                if y > 25:
+                    c = mix((70, 116, 54), (92, 140, 66), r * 8)
+                if 5 <= x <= 10 and 9 <= y <= 27:
+                    c = mix((146, 142, 138), (108, 104, 104), (x - 5) / 6 + r)
+                if 4 <= x <= 11 and 7 <= y <= 9:
+                    c = (120, 116, 114) if x % 2 or y > 7 else c
+                if x in (7, 8) and y in (13, 14, 18, 19):
+                    c = (244, 206, 96)
+                if x in (7, 8) and 24 <= y <= 27:
+                    c = (70, 46, 28)
+            elif which == 5:
+                c = mix((246, 214, 160), (252, 238, 206), t + r)
+                top = 6 + abs(x - 17) * (1.05 if x < 17 else .85)
+                if y > top:
+                    c = mix((192, 74, 48), (96, 34, 40), (y - top) / 26 + r) if x < 17 + (y - 6) * .2 else mix((126, 44, 44), (70, 26, 36), (y - top) / 26 + r)
+                    if y < 11 + (x % 3):
+                        c = (250, 244, 236)
+                if y > 26 + math.sin(x / 3):
+                    c = mix((46, 66, 44), (70, 92, 56), r * 8)
+            else:
+                c = mix((232, 206, 150), (240, 228, 190), t + r)
+                for k, tx in enumerate((4, 13, 21, 28)):
+                    if abs(x - tx - math.sin(y / 5 + k)) < 1.4:
+                        c = (232, 226, 214) if (y * 3 + k) % 7 else (60, 48, 42)
+                    if ((x - tx) / 5.4) ** 2 + ((y - 7 - k % 2 * 3) / 6) ** 2 < 1 - r * 3:
+                        c = ((226, 120, 34), (204, 72, 36), (240, 172, 48))[(k + (x + y) // 3) % 3]
+                if y > 26:
+                    c = ((196, 112, 40), (168, 84, 34), (120, 98, 44))[rnd.randrange(3)]
+            if x == 0 or y == 0 or x == wide - 1 or y == high - 1:
+                c = (92, 62, 34) if x == 0 or y == 0 else (62, 40, 22)
+            px[y][x] = tuple(max(0, min(255, v)) for v in c)
+    return [[[px[16 * j + y][16 * i + x] for x in range(16)] for y in range(16)] for j in range(h) for i in range(w)]
+
+
+def clad(kind):
+    """Plates of what armour is of: leather, copper, iron, umbrite, gold, emberite; and wings."""
+    pal = (((74, 42, 24), (118, 70, 42), (136, 84, 52), (166, 108, 70)), ((116, 54, 32), (178, 96, 66), (200, 112, 78), (232, 150, 112)),
+           ((104, 108, 116), (170, 174, 182), (192, 196, 204), (232, 234, 238)), ((56, 38, 74), (104, 74, 132), (124, 90, 154), (166, 128, 196)),
+           ((150, 100, 20), (222, 170, 50), (240, 194, 72), (255, 230, 136)), ((30, 24, 28), (58, 48, 52), (72, 60, 64), (106, 90, 92)),
+           ((70, 70, 92), (120, 120, 148), (142, 142, 170), (180, 180, 204)))[kind]
+    px, rnd = blank(), random.Random(440 + kind)
+    for y in range(16):
+        for x in range(16):
+            px[y][x] = pal[3 if x % 8 == 0 or y % 8 == 0 else 0 if x % 8 == 7 or y % 8 == 7 else rnd.choice((1, 2, 2))]
+    return px
+
+
+def fire_log(lit):
+    px, rnd = blank(), random.Random(450)
+    for y in range(16):
+        for x in range(16):
+            px[y][x] = rnd.choice(((44, 32, 24), (58, 42, 30), (34, 26, 22)))
+            if lit and rnd.random() < .34:
+                px[y][x] = rnd.choice(((250, 160, 50), (236, 104, 30), (255, 214, 110)))
+    return px
+
+
+def fire():
+    px = blank()
+    rows = ["................", "................", "................", ".......r........", "......rr..r.....", "...r..ro.rr.....", "...rr.roorr..r..", "..rorrroorr.rr..",
+            "..rooroyyorrro..", "..royooyyooroo..", ".rroyyyyyyoyor..", ".royyywwyyyyor..", ".royywwwwyyyor..", "..oyywwwwwyyo...", "..royywwwyyor...", "...rooyyyoor...."]
+    return put(px, rows, 0, 0, {"r": (218, 78, 24), "o": (246, 138, 38), "y": (255, 202, 84), "w": (255, 244, 188)})
+
+
+def bed_dyed(px, colour):
+    """The blue-green bed in another colour: what is that in it is the other, as light as it was."""
+    out = blank()
+    for y in range(16):
+        for x in range(16):
+            c = px[y][x]
+            if c and c[2] > 1.5 * c[0]:
+                k = (c[0] + c[1] + c[2]) / 300
+                c = tuple(max(0, min(255, int(v * k))) for v in colour)
+            out[y][x] = c
+    return out
+
+
+BED_DYES = ((214, 218, 218), (172, 42, 36), (232, 188, 44), (52, 66, 164), (36, 36, 42))
+
+
+def stalk(bloom):
+    px, rnd = blank(), random.Random(460 + bloom)
+    pal = [(78, 54, 80), (102, 72, 104), (122, 88, 122), (148, 112, 146)] if not bloom else [(120, 92, 120), (156, 128, 156), (184, 158, 182), (222, 204, 218)]
+    for y in range(16):
+        for x in range(16):
+            px[y][x] = pal[rnd.choice((0, 1, 1, 2, 2, 3))]
+    if bloom:
+        for y in range(16):
+            for x in range(16):
+                if abs(x - 7.5) < 2 or abs(y - 7.5) < 2:
+                    px[y][x] = pal[3 if (x + y) % 3 else 2]
+    return px
+
+
+def void_rod():
+    px = blank()
+    for y in range(16):
+        for x in range(16):
+            px[y][x] = (255, 252, 244) if (x + y) % 5 else (244, 226, 240)
+        if y > 13:
+            px[y] = [(170, 150, 170)] * 16
+    return px
+
+
+BOX_DYES = ((146, 104, 146), (160, 44, 40), (236, 190, 48), (54, 62, 158), (88, 112, 34), (34, 34, 40))
+
+
+def lurker_box(colour, top):
+    px, rnd = blank(), random.Random(470)
+    def lit(k):
+        return tuple(max(0, min(255, int(v * k + (8 if k > 1 else 0)))) for v in colour)
+    for y in range(16):
+        for x in range(16):
+            px[y][x] = lit(rnd.choice((.92, 1, 1.05)))
+    framed(px, lit(.66), lit(1.28))
+    if top:
+        for k in range(4, 12):
+            px[4][k] = px[k][4] = lit(.7)
+            px[11][k] = px[k][11] = lit(1.25)
+    else:
+        for x in range(1, 15):
+            px[7][x], px[8][x] = lit(.55), lit(1.24)
+        for x in (3, 4, 11, 12):
+            px[6][x], px[9][x] = lit(.6), lit(.6)
+    return px
+
+
+def sensor(which):
+    """0 its side, 1 its top, 2 the same as it hears; 3 and 4 the feelers on it."""
+    px, rnd = blank(), random.Random(480)
+    if which > 2:
+        c = ((36, 150, 158), (20, 96, 108)) if which == 3 else ((178, 255, 250), (64, 220, 222))
+        for x0, lean in ((2, -1), (6, 1), (9, -1), (13, 1)):
+            for k in range(7):
+                x = x0 + (lean if k > 3 else 0)
+                px[7 - k + 0][x] = c[k < 4]
+        # they stand on it, eight up
+        return [[px[y][x] for x in range(16)] for y in range(16)]
+    for y in range(16):
+        for x in range(16):
+            px[y][x] = rnd.choice(((10, 28, 36), (14, 38, 46), (8, 22, 30)))
+            if rnd.random() < .1:
+                px[y][x] = (28, 122, 130)
+    if which:
+        framed(px, (92, 100, 96), (196, 200, 180))
+        for x, y in ((4, 4), (11, 4), (4, 11), (11, 11), (7, 7), (8, 8)):
+            px[y][x] = (170, 255, 248) if which == 2 else (40, 160, 166)
+    return px
+
+
+NEW = {"COMPOSTER": composter(False), "COMPOSTER_TOP": composter(True), "COMPOST": compost(False), "COMPOST_READY": compost(True), "LECTERN": lectern(),
+       "SMITHING_TOP": smithing(True), "SMITHING": smithing(False), "MAPPING_TOP": mapping(True), "MAPPING": mapping(False), "FLETCHING_TOP": fletching(True), "FLETCHING": fletching(False),
+       "SMOKER_TOP": smoker(0), "SMOKER": smoker(1), "SMOKER_LIT": smoker(2), "CUTTER_TOP": cutter(True), "CUTTER": cutter(False), "SAW": saw(), "POT": terracotta(), "HANG": hang()}
+for which, (w, h) in enumerate(((1, 1), (1, 1), (2, 1), (2, 1), (1, 2), (2, 2), (2, 2))):
+    for cell in picture(which, w, h):
+        NEW[f"PAINT_{sum(k.startswith('PAINT_') for k in NEW)}"] = cell
+NEW.update({f"CLAD_{k}": clad(k) for k in range(7)})
+NEW.update({"FIRE_LOG": fire_log(False), "FIRE_LOG_LIT": fire_log(True), "FIRE": fire()})
+for k, dye in enumerate(BED_DYES):
+    for part, of in (("HEAD", "BED_HEAD"), ("FOOT", "BED_FOOT"), ("SIDE_HEAD", "BED_SIDE_HEAD"), ("SIDE", "BED_SIDE")):
+        NEW[f"BED_{k}_{part}"] = bed_dyed(SPRITES[of], dye)
+NEW.update({"STALK": stalk(0), "BLOOM": stalk(1), "VOID_ROD": void_rod()})
+for k, dye in enumerate(BOX_DYES):
+    NEW[f"BOX_{k}"], NEW[f"BOX_{k}_SIDE"] = lurker_box(dye, True), lurker_box(dye, False)
+NEW.update({"SENSOR": sensor(0), "SENSOR_TOP": sensor(1), "SENSOR_TOP_ON": sensor(2), "FEELER": sensor(3), "FEELER_ON": sensor(4)})
+SPRITES.update(NEW)
+
+
 def rgb565(c):
     return (c[0] >> 3) << 11 | (c[1] >> 2) << 5 | (c[2] >> 3)
 

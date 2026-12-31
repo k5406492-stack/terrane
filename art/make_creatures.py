@@ -257,11 +257,19 @@ for name, eye in (("wolf/wolf", "c8a040"), ("wolf/wolf_tame", "4a3a34")):
           ((0, 10), "front", 0, 0, "kk. ... ...", letters("k 241f20")), ((0, 10), "front", 0, 0, ".k. ... mmm", letters("k 1e1a1c m 5c5250")),
           ((0, 10), "top", 0, 3, ".k.", letters("k 2a2426"))])
 skin("wolf/wolf_collar", (64, 32), nothing, {(21, 0): lambda side, x, y, w, h, u, v: (232, 232, 232) if side in ("left", "right", "front", "back") and y == 1 else None}, over="wolf/wolf_tame")
-CAT = bands(fur((214, 142, 66), 81, .07), fur((170, 100, 40), 82, .07), 83, 3)
-PAW = fur((236, 224, 206), 84, .04)
-skin("cat/red", (64, 32), CAT, {(0, 24): PAW, (8, 13): rows((4, CAT), (6, PAW)), (40, 0): rows((7, CAT), (10, PAW)), (4, 15): rows((6, CAT), (8, PAW)), (20, 0): sides(CAT, front=PAW)},
-     [((0, 0), "front", 0, 0, "d.d.d .d.d. gk.kg .www.", letters("d a86428 g 8cb04c k 1f2214 w efe2cc")), ((0, 24), "front", 0, 0, ".p. w.w", letters("p cc7c78 w fbf4ea")),
-      ((0, 10), "front", 0, 0, "p", letters("p d99a90")), ((6, 10), "front", 0, 0, "p", letters("p d99a90"))])
+def cat(name, a, b, paw, dark, eye):
+    CAT = bands(fur(a, 81, .07), fur(b, 82, .07), 83, 3)
+    PAW = fur(paw, 84, .04)
+    skin(name, (64, 32), CAT, {(0, 24): PAW, (8, 13): rows((4, CAT), (6, PAW)), (40, 0): rows((7, CAT), (10, PAW)), (4, 15): rows((6, CAT), (8, PAW)), (20, 0): sides(CAT, front=PAW)},
+         [((0, 0), "front", 0, 0, "d.d.d .d.d. gk.kg .www.", letters("d %02x%02x%02x g %s k 1f2214 w %02x%02x%02x" % (*dark, eye, *(max(0, q - 8) for q in paw)))),
+          ((0, 24), "front", 0, 0, ".p. w.w", letters("p cc7c78 w %02x%02x%02x" % tuple(min(255, q + 12) for q in paw))),
+          ((0, 10), "front", 0, 0, "p", letters("p d99a90")), ((6, 10), "front", 0, 0, "p", letters("p d99a90"))])
+
+
+cat("cat/red", (214, 142, 66), (170, 100, 40), (236, 224, 206), (168, 100, 40), "8cb04c")
+cat("cat/tabby", (132, 112, 88), (84, 68, 52), (206, 194, 174), (70, 56, 44), "b8c050")
+cat("cat/all_black", (40, 38, 44), (30, 28, 34), (46, 44, 50), (26, 24, 30), "e0b83c")
+cat("cat/siamese", (232, 220, 198), (222, 206, 180), (104, 78, 64), (120, 92, 76), "58a4d8")
 skin("cat/cat_collar", (64, 32), nothing, {(20, 0): lambda side, x, y, w, h, u, v: (236, 236, 236) if side in ("left", "right", "front", "back") and y == 0 else None}, over="cat/red")
 GOAT = tones(hexes("cfc7b8 dbd4c7 e5e0d4 eeeae1"), 91, 4, .3)
 HORN = bands(fur((122, 112, 104), 92, .08), fur((82, 74, 70), 93, .06), 94, 2)
@@ -269,12 +277,110 @@ skin("goat/goat", (64, 64), GOAT, {(12, 55): HORN, (23, 52): ragged(fur((190, 17
                                    **{uv: rows((h - 2, GOAT), (h, HOOF)) for uv, h in (((36, 29), 6), ((49, 29), 6), ((49, 2), 10), ((35, 2), 10))}},
      [((34, 46), "front", 0, 1, "..... ..... .ddd. .kpk. ..d..", letters("d b4a690 k 3a302c p d4a49a")), ((34, 46), "right", 5, 1, "ky", letters("k 2a2422 y d8b060")),
       ((34, 46), "left", 3, 1, "yk", letters("k 2a2422 y d8b060"))])
+# a fox, red or white: bib and tail's tip pale, stockings dark; on its box lying down, "back" is above
+for name, c, bib, dark in (("fox/fox", (222, 120, 44), (240, 232, 222), (66, 44, 36)), ("fox/snow_fox", (226, 232, 238), (246, 248, 250), (158, 166, 178))):
+    FOX, BIB, SOCK = fur(c, 921, .07), fur(bib, 922, .04), fur(dark, 923, .08)
+    skin(name, (48, 32), FOX, {(24, 15): sides(FOX, front=BIB), (1, 5): sides(rows((4, FOX), (6, BIB)), top=FOX, back=FOX, bottom=BIB), (6, 18): sides(BIB, top=FOX), (30, 0): rows((6, FOX), (9, BIB)),
+                               (4, 24): rows((2, FOX), (6, SOCK)), (13, 24): rows((2, FOX), (6, SOCK))},
+         [((1, 5), "front", 0, 0, "........ ........ .k....k. .w....w.", letters("k 231a18 w %02x%02x%02x" % bib)), ((6, 18), "front", 0, 0, ".kk.", letters("k 1e1818")),
+          ((6, 18), "top", 1, 2, "kk", letters("k 1e1818")), ((8, 1), "front", 0, 0, "dd dp", letters("d %02x%02x%02x p d8a08c" % dark)), ((15, 1), "front", 0, 0, "dd pd", letters("d %02x%02x%02x p d8a08c" % dark)),
+          ((8, 1), "back", 0, 0, "dd", letters("d %02x%02x%02x" % dark)), ((15, 1), "back", 0, 0, "dd", letters("d %02x%02x%02x" % dark))])
+def crest(p):
+    comb = "x..x", "x.x.", "xxx.", ".xxx", ".xx."
+    return lambda side, x, y, w, h, u, v: p(side, x, y, w, h, u, v) if side in ("left", "right") and comb[y][x if side == "left" else w - 1 - x] == "x" else None
+
+
+# parrots: a body, wings with two more colours below, a pale cheek, a dark beak, a crest
+for name, c, w1, w2, cheek in (("red_blue", (206, 36, 34), (240, 196, 52), (44, 92, 204), (240, 226, 214)), ("blue", (38, 96, 206), (32, 74, 178), (22, 50, 128), (232, 238, 244)),
+                               ("green", (92, 184, 44), (58, 150, 40), (206, 54, 40), (214, 234, 176)), ("yellow_blue", (248, 190, 44), (46, 140, 220), (30, 96, 184), (244, 240, 224)),
+                               ("grey", (164, 168, 174), (128, 132, 140), (92, 96, 104), (228, 230, 232))):
+    P, W1, W2 = fur(c, 931, .07), fur(w1, 932, .07), fur(w2, 933, .08)
+    skin("parrot/parrot_" + name, (32, 32), P, {(19, 8): rows((2, P), (3, W1), (5, W2)), (22, 1): rows((2, P), (4, W2)), (14, 18): fur((92, 84, 80), 934, .06), (11, 7): fur((58, 54, 58), 935, .06),
+                                                (16, 7): fur((44, 40, 44), 936, .06), (2, 18): crest(P)},
+         [((2, 2), "right", 0, 0, "wk ww .w", letters("w %02x%02x%02x k 16161a" % cheek)), ((2, 2), "left", 0, 0, "kw ww w.", letters("w %02x%02x%02x k 16161a" % cheek))])
+PLATE = tones(hexes("8a5a4a a06c58 b47e68 c69480"), 941, 2)
+
+
+def plates(side, x, y, w, h, u, v):
+    c = PLATE(side, x, y, w, h, u, v)
+    return tuple(round(q * (.62 if y % 3 == 2 or (x + y // 3 * 2) % 4 == 3 else 1.08 if y % 3 == 0 else 1)) for q in c)
+
+
+skin("equipment/wolf_body/armadillo_scute", (64, 32), nothing, {(18, 14): sides(plates, front=nothing), (21, 0): sides(plates, front=nothing), (0, 0): sides(rows((2, plates), (6, None)), top=plates, back=plates)})
+# horses: a coat, a darker (or paler) mane and tail, lower legs like the mane, and the saddle on the same sheet
+LEATHER, STRAP = fur((126, 74, 38), 641, .08), fur((92, 54, 30), 642, .06)
+DARK_HOOF = fur((54, 48, 46), 643, .1)
+
+
+def saddled(side, x, y, w, h, u, v):
+    """The seat over the back, a flap down each side with a stirrup, the girth under."""
+    if side == "top":
+        return (LEATHER if 1 <= y <= h - 2 else STRAP)(side, x, y, w, h, u, v)
+    if side in ("left", "right"):
+        if y < 5 and 1 <= x <= w - 2:
+            return (STRAP if y == 4 or x in (1, w - 2) else LEATHER)(side, x, y, w, h, u, v)
+        if x == w // 2:
+            return (176, 178, 186) if y == h - 1 else STRAP(side, x, y, w, h, u, v)
+        return (176, 178, 186) if y == h - 2 and abs(x - w // 2) == 1 else None
+    return STRAP(side, x, y, w, h, u, v) if side == "bottom" and y == h // 2 else None
+
+
+def horse(name, coat, mane, seed, low=None, nose=None, ears=(19, 16)):
+    C, M = fur(coat, seed, .06), fur(mane, seed + 1, .1)
+    L, N = fur(low or mane, seed + 2, .08), fur(nose or tuple(q * 7 // 10 for q in coat), seed + 3, .06)
+    skin(name, (64, 64), C, {(48, 21): rows((6, C), (9, L), (11, DARK_HOOF)), (56, 36): ragged(M, seed, .5), (42, 36): ragged(M, seed + 5, .3), (26, 0): saddled,
+                             (0, 25): rows((3, C), (5, N)), (0, 35): C, ears: C, (26, 21): box_of_wood},
+         [((0, 13), "right", 1, 1, "wk", letters("k 1c1614 w e8e0d8")), ((0, 13), "left", 4, 1, "kw", letters("k 1c1614 w e8e0d8")),
+          ((0, 25), "front", 0, 3, "n..n", letters("n 2e2422"))] +
+         ([(ears, "front", 0, 1, ".p .p .p .p .p", letters("p c4a090"))] if ears != (19, 16) else []))
+
+
+def box_of_wood(side, x, y, w, h, u, v):
+    if side == "back" and y == 3 and x in (3, 4):
+        return (182, 180, 172)
+    rim = x in (0, w - 1) or y in (0, h - 1)
+    return (STRAP if rim or y == 3 else fur((158, 106, 58), 644, .07))(side, x, y, w, h, u, v)
+
+
+for name, coat, mane, seed, low, nose in (("white", (226, 222, 214), (246, 244, 238), 651, (206, 198, 188), (178, 158, 150)), ("creamy", (204, 164, 104), (238, 222, 186), 656, (186, 146, 92), None),
+                                          ("chestnut", (150, 84, 44), (176, 104, 56), 661, None, None), ("brown", (112, 72, 44), (44, 32, 28), 666, None, None),
+                                          ("black", (44, 40, 44), (28, 26, 30), 671, None, (70, 62, 62)), ("gray", (132, 132, 138), (84, 84, 92), 676, None, None),
+                                          ("darkbrown", (74, 48, 34), (34, 26, 24), 681, None, None)):
+    horse("horse/horse_" + name, coat, mane, seed, low, nose)
+SOCKS = fur((238, 234, 226), 645, .04)
+_splash = patches(nothing, SOCKS, 646, .34, 6)
+skin("horse/horse_markings_white", (64, 64), nothing, {(48, 21): rows((5, nothing), (9, SOCKS), (11, nothing)),
+                                                     (0, 13): sides(nothing, front=lambda s, x, y, w, h, u, v: SOCKS(s, x, y, w, h, u, v) if x in (2, 3) else None),
+                                                     (0, 25): sides(nothing, top=lambda s, x, y, w, h, u, v: SOCKS(s, x, y, w, h, u, v) if x in (1, 2) else None)}, over="horse/horse_white")
+skin("horse/horse_markings_whitefield", (64, 64), nothing, {(0, 32): _splash, (0, 35): _splash, (48, 21): rows((3, nothing), (9, SOCKS), (11, nothing)),
+                                                          (0, 13): sides(nothing, front=SOCKS)}, over="horse/horse_white")
+horse("horse/donkey", (134, 118, 106), (70, 60, 56), 691, (196, 186, 174), (212, 204, 194), ears=(0, 12))
+for metal, a, b in (("iron", "8f9299 a9adb4 c3c7cd dfe2e6", "5a3c28"), ("gold", "b07c1e d8a42c f0c848 fbe689", "7a2a24"), ("netherite", "4a2c5e 63407c 80579c a67cc0", "2c2434")):
+    plate, cloth = tones(hexes(a), 647, 3, .35), fur(hexes(b)[0], 648, .08)
+
+    def barding(side, x, y, w, h, u, v, plate=plate, cloth=cloth):
+        """Plates over the chest, back and rump on a cloth. (No holes in it: the coat under it is never drawn.)"""
+        if side == "left" or side == "right":       # (lying: across it is up and down)
+            up = x if side == "right" else w - 1 - x
+            return cloth(side, x, y, w, h, u, v) if up < 2 else cloth(side, x, y, w, h, u, v) if up == 2 or y % 7 == 6 else plate(side, x, y, w, h, u, v)
+        return plate(side, x, y, w, h, u, v)
+    skin("equipment/horse_body/" + metal, (64, 64), nothing, {(0, 32): barding, (0, 35): sides(plate, back=cloth, left=rows((8, plate), (12, cloth)), right=rows((8, plate), (12, cloth))),
+                                                              (0, 13): sides(plate, back=cloth, bottom=cloth)},
+         [((0, 13), "right", 1, 1, "wk", letters("k 1c1614 w e8e0d8")), ((0, 13), "left", 4, 1, "kw", letters("k 1c1614 w e8e0d8"))])
 SQUID = fur((58, 82, 104), 101, .1)
 skin("squid/squid", (64, 32), SQUID, {(48, 0): rows((14, SQUID), (18, fur((92, 116, 136), 102, .08)))},
      [((0, 0), "front", 0, 8, "............ .bbb....bbb. .bwk....kwb. .bkk....kkb. ............ ....dddd....", letters("b 7e9cb4 w eef4f6 k 141c26 d 2c4058")), ((0, 0), "back", 3, 3, "..aaaa.. .aaaaaa. .aaaaaa. ..aaaa..", letters("a 4a6a88"))])
 GLOW = tones(hexes("1f7f86 2fa39e 58cfb8 a6f2d2"), 105, 3, .35)
 skin("squid/glow_squid", (64, 32), GLOW, {(48, 0): rows((14, GLOW), (18, fur((190, 246, 220), 106, .06)))},
      [((0, 0), "front", 0, 8, "............ .bbb....bbb. .bwk....kwb. .bkk....kkb. ............ ....dddd....", letters("b 1c6a72 w f4fff8 k 10282c d 1c6a72")), ((0, 0), "back", 3, 3, "..aaaa.. .aaaaaa. .aaaaaa. ..aaaa..", letters("a c8ffe6"))])
+COD = rows((1, fur((150, 122, 84), 121, .1)), (3, fur((190, 164, 120), 122, .08)), (7, fur((226, 212, 184), 123, .05)))
+FIN = fur((168, 138, 92), 124, .1)
+skin("fish/cod", (32, 32), COD, {(22, 1): FIN, (22, 4): FIN, (22, 3): ragged(FIN, 125, .3), (20, -6): FIN},
+     [((11, 0), "right", 1, 1, "k", letters("k 1c1a1c")), ((11, 0), "left", 1, 1, "k", letters("k 1c1a1c")), ((11, 0), "right", 2, 1, "w", letters("w f0ead8")), ((11, 0), "left", 0, 1, "w", letters("w f0ead8"))])
+RED = rows((1, fur((96, 104, 74), 131, .1)), (4, fur((188, 62, 54), 132, .09)), (8, fur((214, 150, 132), 133, .06)))
+SNOUT, REDFIN = rows((2, fur((86, 106, 76), 134, .09)), (4, fur((168, 176, 140), 135, .06))), fur((150, 66, 54), 136, .1)
+skin("fish/salmon", (32, 32), RED, {(22, 0): SNOUT, (20, 10): ragged(REDFIN, 137, .3), (2, 1): REDFIN, (0, 2): REDFIN, (-4, 0): REDFIN, (0, 0): RED},
+     [((22, 0), "right", 1, 1, "k", letters("k 1a181a")), ((22, 0), "left", 1, 1, "k", letters("k 1a181a"))])
 ROSE, GILL = fur((240, 176, 192), 107, .05), fur((206, 74, 112), 108, .1)
 skin("axolotl/axolotl_lucy", (64, 64), ROSE, {(2, 17): ragged(GILL, 109, .4), (3, 37): GILL, (0, 40): GILL, (11, 40): GILL, (2, 19): GILL},
      [((0, 1), "front", 0, 1, "k......k ........ ..mmmm..", letters("k 2a1c28 m c8748c"))])
@@ -343,6 +449,21 @@ skin("villager/profession/weaponsmith", (64, 64), nothing, {(0, 38): front(APRON
      [((0, 0), "front", 0, 6, "s......s .s....s.", letters("s 8a6450"))], over="villager/villager")
 skin("villager/profession/butcher", (64, 64), nothing, {(0, 38): front(LINEN, 2, 17, 0, 7), (32, 0): hat(LINEN, 3)},
      [((0, 38), "front", 2, 11, "r.. .r.", letters("r b04a42"))], over="villager/villager")
+# who wanders: a blue robe with golden hems, a red hood and scarf
+ROBE = fur((46, 84, 148), 259, .09)
+HEM = fur((214, 172, 74), 260, .06)
+HOOD = fur((150, 50, 62), 261, .08)
+skin("wandering_trader", (64, 64), nothing, {(32, 0): lambda side, x, y, w, h, u, v: None if side == "bottom" or (side == "front" and 2 <= y and 1 <= x <= 6) else HOOD(side, x, y, w, h, u, v),
+                                             (16, 20): ROBE, (44, 22): rows((6, ROBE), (7, HEM), (8, fur((236, 226, 204), 262, .05))), (40, 38): ROBE,
+                                             (0, 38): lambda side, x, y, w, h, u, v: (HOOD if y < 3 else HEM if y in (10, 18) else ROBE)(side, x, y, w, h, u, v)
+                                             if y < 19 and not (side == "front" and x in (3, 4) and y > 10) else None}, over="villager/villager")
+# the cartographer's round eyeglass, the fletcher's feathered hat, the mason's black apron
+skin("villager/profession/cartographer", (64, 64), nothing, {(32, 0): hat(fur((62, 88, 74), 252, .08), 2), (0, 38): front(fur((214, 196, 150), 253, .08), 3, 11, 2, 5)},
+     [((0, 0), "front", 4, 3, "yyy. y.y. yyy.", letters("y d8b04a"))], over="villager/villager")
+skin("villager/profession/fletcher", (64, 64), nothing, {(32, 0): hat(fur((84, 62, 40), 254, .1), 3, fur((196, 60, 48), 255, .06)), (30, 47): fur((84, 62, 40), 256, .1),
+                                                          (0, 38): front(fur((126, 92, 56), 257, .1), 5, 15)}, over="villager/villager")
+skin("villager/profession/mason", (64, 64), nothing, {(0, 38): front(fur((44, 42, 46), 258, .12), 1, 18, 0, 7)},
+     [((0, 38), "front", 2, 9, "gggg g..g", letters("g 8c8a90"))], over="villager/villager")
 
 
 # --- on two legs ---
@@ -403,6 +524,43 @@ skin("illager/pillager", (64, 64), GREYSKIN, {(32, 0): hat(fur((84, 40, 42), 374
                                               (16, 20): BLACK, (40, 46): rows((9, NAVY), (12, BLACK)), (0, 22): rows((8, fur((84, 76, 72), 375, .08)), (12, BLACK))},
      [((0, 0), "front", 0, 3, "bbb..bbb wk....kw ........ mmmmmmmm mmmmmmmm .mmmmmm.", letters("b 34363a w e8ecea k 24262a m 6c2c30")), ((24, 0), "front", 0, 0, ".. .. mm mm", letters("m 7c343a")),
       ((0, 38), "front", 0, 9, "yyyyyyyy", letters("y b89048"))])
+STEELY, UMBER = fur((78, 98, 110), 376, .1), fur((58, 48, 44), 377, .12)
+def coat(p, under, clasp=None):
+    """an open coat: p over what is worn under it, which shows down the front"""
+    return lambda side, x, y, w, h, u, v: (clasp if clasp and side == "front" and x in (3, 4) and y in (2, 6, 10) else under if side == "front" and x in (3, 4) else p)(side, x, y, w, h, u, v)
+skin("illager/vindicator", (64, 64), GREYSKIN, {(32, 0): nothing, (0, 38): lambda side, x, y, w, h, u, v: STEELY(side, x, y, w, h, u, v) if y < 13 and not (side == "front" and 2 <= x <= 5) else None,
+                                                (16, 20): fur((186, 178, 160), 378, .07), (40, 46): rows((8, STEELY), (12, GREYSKIN)), (0, 22): rows((7, UMBER), (12, BLACK))},
+     [((0, 0), "front", 0, 3, "bb....bb .bb..bb. wk....kw ........ ........ .mmmmmm. .mttttm.", letters("b 2c2e32 w e8ecea k 24262a m 4c3434 t d8d0c0")), ((24, 0), "front", 0, 0, ".. .. mm mm", letters("m 7e8886")),
+      ((16, 20), "front", 0, 10, "bbbbbbbb", letters("b 3a3028"))])
+SABLE, GILDED = fur((40, 38, 50), 379, .12), fur((214, 178, 78), 380, .08)
+skin("illager/evoker", (64, 64), GREYSKIN, {(32, 0): nothing, (0, 38): coat(SABLE, fur((98, 94, 104), 384, .07), GILDED), (16, 20): fur((98, 94, 104), 384, .07),
+                                            (40, 46): rows((8, SABLE), (9, GILDED), (12, GREYSKIN)), (0, 22): BLACK},
+     [((0, 0), "front", 0, 2, "bbb..bbb .bb..bb. wk....kw ........ ........ ..mmmm.. .m....m.", letters("b 3e4044 w e8ecea k 2c4a36 m 5c4a4a")), ((24, 0), "front", 0, 0, ".. .. mm mm", letters("m 7e8886")),
+      ((0, 38), "front", 0, 16, "yyyyyyyy", letters("y d8b04e"))])
+MIST, VEIL = fur((132, 156, 176), 385, .09), fur((168, 190, 206), 386, .06)
+for charging, eye in (("", "2a3a4c"), ("_charging", "d04038")):
+    skin("illager/vex" + charging, (32, 32), MIST, {(16, 14): lambda side, x, y, w, h, u, v: None if x + 2 * y > 13 else VEIL(side, x, y, w, h, u, v), (0, 16): ragged(MIST, 387)},
+         [((0, 0), "front", 0, 1, "..... ee.ee .e.e. ..... .mmm.", letters("e %s m 5a7086" % eye))])
+SLATY, CRAG = fur((98, 98, 96), 388, .11), fur((66, 64, 62), 389, .13)
+STRAP = fur((104, 68, 40), 390, .1)
+skin("illager/ravager", (128, 128), SLATY, {(74, 55): fur((196, 190, 172), 391, .07), (0, 55): rows((5, SLATY), (8, STRAP), (13, SLATY), (16, STRAP), (20, SLATY)), (64, 0): rows((30, SLATY), (37, CRAG)), (96, 0): rows((30, SLATY), (37, CRAG)),
+                                            (0, 36): CRAG, (68, 73): CRAG},
+     [((0, 0), "front", 0, 4, "................ .bbbb......bbbb. ..bbbb....bbbb.. ..wkk......kkw.. ................ ................ ................ ................ ................ ................ ................ ..tt.tt..tt.tt.. ..tt.tt..tt.tt..",
+       letters("b 3c3a38 w e4e0d6 k 3a5a78 t dcd4c0"))])
+BRISTLE, SNOUT = fur((178, 102, 82), 392, .1), fur((214, 142, 116), 393, .07)
+skin("hoglin/hoglin", (128, 64), BRISTLE, {(90, 33): ragged(fur((214, 186, 130), 394, .1), 395), (10, 13): fur((228, 216, 190), 396, .06), (1, 13): fur((228, 216, 190), 396, .06),
+                                           (66, 42): rows((11, BRISTLE), (14, HOOF)), (41, 42): rows((11, BRISTLE), (14, HOOF)), (21, 45): rows((9, BRISTLE), (11, HOOF)), (0, 45): rows((9, BRISTLE), (11, HOOF))},
+     [((61, 1), "front", 0, 1, "..ssssssssss.. ..snnssssnns.. ..snnssssnns.. ..ssssssssss..", letters("s d69274 n 4a2620")), ((61, 1), "top", 1, 6, "wk........kw", letters("w f2e6d4 k 2c1a16"))])
+skin("piglin/piglin_brute", (64, 64), SWINE, {(16, 32): lambda side, x, y, w, h, u, v: (GILT if y in (3, 4) or y == 9 else BLACK)(side, x, y, w, h, u, v) if y != 0 or side in ("top",) else SWINE(side, x, y, w, h, u, v),
+                                        (0, 32): rows((5, BLACK), (12, nothing)), (0, 48): rows((5, BLACK), (12, nothing)), (40, 32): rows((3, GILT), (9, nothing), (11, GILT), (12, nothing)),
+                                        (48, 48): rows((3, BLACK), (12, nothing)), (0, 16): rows((10, SWINE), (12, HOOF)), (16, 48): rows((10, SWINE), (12, HOOF)),
+                                        (2, 4): fur((240, 230, 204), 364, .04), (2, 0): fur((240, 230, 204), 364, .04), (0, 0): rows((2, fur((60, 48, 46), 397, .09)), (8, SWINE))},
+     [((0, 0), "front", 0, 3, "bbb....bbb wk......kr", letters("b 3a2420 w f6ead8 k 2a1a14 r a84038")), ((31, 1), "front", 0, 0, ".... .... nddn dddd", letters("d b86c58 n 5c2a22")),
+      ((39, 6), "right", 1, 1, "pp pp", letters("p e8a48e")), ((51, 6), "left", 1, 1, "pp pp", letters("p e8a48e"))])
+for old, shell, spine, iris in (("", (92, 142, 128), (206, 122, 72), "c44a38"), ("_elder", (176, 170, 146), (132, 122, 150), "a04858")):
+    PLATE, SPINE = patches(fur(shell, 398 + len(old), .1), fur(tuple(int(q * .8) for q in shell), 405 + len(old), .1), 412, .35, 4), fur(spine, 413 + len(old), .09)
+    skin("guardian" + old, (64, 64), PLATE, {(0, 0): PLATE, (25, 19): ragged(SPINE, 414), (40, 0): PLATE, (0, 54): PLATE, (41, 32): SPINE, (8, 0): fur((60, 20, 24), 415, .1)},
+         [((16, 16), None, 2, 3, ".wwwwww. wwwrrwww wwrrrrww wwrrrrww wwwrrwww .wwwwww.", letters("w eee6d6 r %s" % iris))], under=True)
 WART, GOWN = fur((176, 160, 132), 381, .06), fur((74, 54, 92), 382, .1)
 FELT = fur((44, 38, 54), 383, .12)
 BUCKLE = fur((92, 148, 76), 384, .07)
@@ -495,6 +653,26 @@ skin("enderdragon/dragon", (128, 128), COAL,
       (56, 15): SHADE, (88, 22): SHADE, (88, 32): sides(SHADE, top=fur((92, 40, 66), 606, .1)), (56, 0): rows((1, SHADE), (3, CREST)), (72, 52): rows((1, SHADE), (2, CREST))},
      [((56, 15), "front", 0, 3, "PPp..pPP .PP..PP.", letters("P e07cfa p 9a34c8")), ((56, 15), "right", 5, 3, "pPP .pP", letters("P e07cfa p 9a34c8")), ((56, 15), "left", 0, 3, "PPp Pp.", letters("P e07cfa p 9a34c8")),
       ((88, 22), "front", 0, 0, ".n..n. t.tt.t", letters("n 0c0a10 t d8d4c8")), ((88, 22), "right", 0, 1, "t.t.t.t.", letters("t c4c0b4")), ((88, 22), "left", 0, 1, ".t.t.t.t", letters("t c4c0b4"))], light=.7)
+
+
+SHELL, RIM, DEEP = fur((150, 104, 156), 621, .07), fur((186, 142, 188), 622, .06), fur((74, 46, 84), 623, .08)
+
+
+def shell(side, x, y, w, h, u, v):
+    """Plates with a pale rim, a seam down the middle of each side; the lid's last rows are teeth over the lower half."""
+    if side in ("top", "bottom"):
+        if side == "bottom":
+            return DEEP(side, x, y, w, h, u, v)
+        ring = min(x, y, w - 1 - x, h - 1 - y)
+        return (RIM if ring in (0, 4) else DEEP if ring == 5 and (x + y) % 3 == 0 else SHELL)(side, x, y, w, h, u, v)
+    if h == 12 and y >= 8:
+        return None if (x // 2 % 2) or y > 9 else DEEP(side, x, y, w, h, u, v) if y == 9 else RIM(side, x, y, w, h, u, v)
+    if x in (0, w - 1) or y == 0 or (h == 8 and y == h - 1):
+        return RIM(side, x, y, w, h, u, v)
+    return (DEEP if x in (7, 8) and 2 <= y <= 5 or (y == 6 and h == 12 and 3 <= x <= 12) else SHELL)(side, x, y, w, h, u, v)
+
+
+skin("shulker/shulker", (64, 64), shell, {(0, 52): fur((214, 206, 160), 624, .07)}, [((0, 52), "front", 0, 1, "kw..wk kw..wk ...... ..mm..", letters("k 2a2030 w f6f2dc m 9a8c62"))])
 
 
 def pane(side, x, y, w, h, u, v):

@@ -10,7 +10,7 @@ void weather_update(Weather *z, const World *w, int *raining, int *left_ms, uint
 {
     *left_ms -= dt_ms;
     if (*left_ms <= 0) {
-        *raining = !*raining;
+        *raining = *raining ? 0 : 1 + (rnd >> 12 & 3 ? 0 : 1);      /* (2: with thunder, storm.h) */
         *left_ms = *raining ? 600000 + (int)(rnd % 600000u) : 600000 + (int)(rnd % 8400000u);
     }
     const int on = *raining && w->realm == REALM_SURFACE, by = dt_ms * 256 / WEATHER_TURN_MS + 1;
@@ -48,7 +48,7 @@ static fix nearest(fix v, fix mid, int size)
 }
 
 /* Nothing in the way from the eye to it? (looked at every half block: they are near) */
-static int clear(const World *w, const Camera *c, fix dx, fix dy, fix dz)
+int sight_clear(const World *w, const Camera *c, fix dx, fix dy, fix dz)
 {
     const fix ax = dx < 0 ? -dx : dx, ay = dy < 0 ? -dy : dy, az = dz < 0 ? -dz : dz;
     const fix most = ax > ay ? (ax > az ? ax : az) : ay > az ? ay : az;
@@ -100,7 +100,7 @@ int weather_draw(const Weather *z, uint16_t *fb, const World *w, const Camera *c
         const int size = snow ? per / 3584 : per * 3 / 1024;
         if (px < 1 || px >= SCREEN_W - 2 || py + size < 0 || py - size >= SCREEN_H)
             continue;
-        if (!world_open_sky(w, FLOOR(x), FLOOR(y), FLOOR(zz)) || !clear(w, c, dx, dy, dz))
+        if (!world_open_sky(w, FLOOR(x), FLOOR(y), FLOOR(zz)) || !sight_clear(w, c, dx, dy, dz))
             continue;
         drawn++;
         const int wide = snow ? size < 1 ? 1 : size > 4 ? 4 : size : a < FIX(5) ? 2 : 1;

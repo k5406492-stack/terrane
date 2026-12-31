@@ -72,6 +72,11 @@ BLOCKS = {
     "SLATE GOLD": ("deepslate_gold_ore", None), "SLATE SPARK": ("deepslate_redstone_ore", None), "SLATE AMBER": ("deepslate_emerald_ore", None),
     "DRIPSTONE": ("dripstone_block", None), "MOSS": ("moss_block", None), "GEODE": ("amethyst_block", None), "TUFF": ("tuff", None),
     "CAGE": ("spawner", None), "MURK": ("sculk", None), "MURK HORN": ("sculk_shrieker_side", None), "MURK HORN TOP": ("sculk_shrieker_top", None), "SLIME": ("slime_block slime", None), "STONE BRICKS": ("stone_bricks stonebrick", None), "PALE STONE": ("end_stone", None), "VIOLET": ("purpur_block", None),
+    "ANVIL": ("anvil anvil_base", None), "HOPPER": ("hopper_outside", None), "OBSERVER": ("observer_side", None),
+    "CORAL 0": ("tube_coral_block", None), "CORAL 1": ("brain_coral_block", None), "CORAL 2": ("bubble_coral_block", None),
+    "CORAL 3": ("fire_coral_block", None), "CORAL 4": ("horn_coral_block", None),
+    "EMBERITE ORE": ("ancient_debris_side", None), "SEA STONE": ("prismarine prismarine_rough", None), "SEA BRICKS": ("prismarine_bricks", None),
+    "SEA DARK": ("dark_prismarine prismarine_dark", None), "SEA LAMP": ("sea_lantern", None),
 }
 SPRITES = {
     "TORCH": ("torch torch_on", None), "LADDER": ("ladder", None), "WHEAT_0": ("wheat_stage1 wheat_stage_1", None), "WHEAT_1": ("wheat_stage4 wheat_stage_4", None),
@@ -92,9 +97,23 @@ SPRITES = {
     "EGG": ("dragon_egg", None),
     "WART_0": ("nether_wart_stage0 nether_wart_stage_0", None), "WART_1": ("nether_wart_stage1 nether_wart_stage_1", None), "WART_2": ("nether_wart_stage2 nether_wart_stage_2", None),
     "BREWER": ("brewing_stand", None), "BREWER_FULL": ("brewing_stand", None),
+    "TRAPDOOR": ("oak_trapdoor trapdoor", None), "ANVIL_TOP": ("anvil_top anvil_top_damaged_0", None), "ANVIL_TOP_1": ("chipped_anvil_top anvil_top_damaged_1", None),
+    "ANVIL_TOP_2": ("damaged_anvil_top anvil_top_damaged_2", None),
+    "OBSERVER_FACE": ("observer_front", None), "OBSERVER_BACK": ("observer_back", None), "OBSERVER_ON": ("observer_back_on observer_back_lit", None),
+    "DISPENSER": ("dispenser_front dispenser_front_horizontal", None), "DROPPER": ("dropper_front dropper_front_horizontal", None),
+    **{f"{ours}_{k}": (f"{theirs}_stage{k} {theirs}_stage_{k}", None) for ours, theirs in (("CARROT", "carrots"), ("POTATO", "potatoes")) for k in range(4)},
+    "SEAGRASS": ("seagrass", None), "SEA_TALL": ("tall_seagrass_bottom", None), "SEA_TALL_TOP": ("tall_seagrass_top", None), "KELP": ("kelp_plant", None), "KELP_TOP": ("kelp", None),
+    "COMPOSTER": ("composter_side", None), "COMPOSTER_TOP": ("composter_top", None), "COMPOST": ("composter_compost", None), "COMPOST_READY": ("composter_ready", None),
+    "SMITHING_TOP": ("smithing_table_top", None), "SMITHING": ("smithing_table_front", None), "MAPPING_TOP": ("cartography_table_top", None), "MAPPING": ("cartography_table_side3", None),
+    "FLETCHING_TOP": ("fletching_table_top", None), "FLETCHING": ("fletching_table_front", None), "SMOKER_TOP": ("smoker_top", None), "SMOKER": ("smoker_front", None), "SMOKER_LIT": ("smoker_front_on", None),
+    "CUTTER_TOP": ("stonecutter_top", None), "CUTTER": ("stonecutter_side", None), "SAW": ("stonecutter_saw", None), "HANG": ("item_frame", None),
+    "FIRE_LOG": ("campfire_log", None), "FIRE_LOG_LIT": ("campfire_log_lit", None), "FIRE": ("campfire_fire", None), "STALK": ("chorus_plant", None), "BLOOM": ("chorus_flower", None),
+    "SENSOR": ("sculk_sensor_side", None), "SENSOR_TOP": ("sculk_sensor_top", None), "SENSOR_TOP_ON": ("sculk_sensor_top", None),
+    "FEELER": ("sculk_sensor_tendril_inactive", None), "FEELER_ON": ("sculk_sensor_tendril_active", None),
+    "CORAL_0": ("tube_coral", None), "CORAL_1": ("brain_coral", None), "CORAL_2": ("bubble_coral", None), "CORAL_3": ("fire_coral", None), "CORAL_4": ("horn_coral", None),
 }
 ITEMS = {
-    "STICK": "stick", "COAL": "coal", "AMBER": "emerald", "IRON": "iron_ingot", "COPPER": "copper_ingot", "CRYSTAL": "diamond", "UMBRITE": "netherite_ingot",
+    "STICK": "stick", "COAL": "coal", "AMBER": "emerald", "IRON": "iron_ingot", "COPPER": "copper_ingot", "CRYSTAL": "diamond", "UMBRITE": "echo_shard netherite_ingot", "EMBERITE": "netherite_ingot", "EMBERITE SCRAP": "netherite_scrap", "EMBERITE PATTERN": "netherite_upgrade_smithing_template",
     "SEEDS": "wheat_seeds seeds_wheat", "RAW IRON": "raw_iron", "RAW COPPER": "raw_copper", "RAW BEEF": "beef beef_raw", "STEAK": "cooked_beef beef_cooked",
     "RAW PORK": "porkchop porkchop_raw", "COOKED PORK": "cooked_porkchop porkchop_cooked", "RAW MUTTON": "mutton mutton_raw", "COOKED MUTTON": "cooked_mutton mutton_cooked",
     "RAW CHICKEN": "chicken chicken_raw", "COOKED CHICKEN": "cooked_chicken chicken_cooked", "BREAD": "bread", "BERRIES": "sweet_berries", "LEATHER": "leather",
@@ -108,11 +127,19 @@ ITEMS = {
     "SPIDER EYE": "spider_eye", "FERMENTED EYE": "fermented_spider_eye spider_eye_fermented", "SUGAR": "sugar", "GLINT MELON": "glistering_melon_slice melon_speckled",
     "GLOW DUST": "glowstone_dust", "PUFFERFISH": "pufferfish fish_pufferfish_raw", "TUMBLER'S FOOT": "rabbit_foot", "WING MEMBRANE": "phantom_membrane",
     "BREWING STAND": "brewing_stand", "CROSSBOW": "crossbow_standby", "LOADED CROSSBOW": "crossbow_arrow",
+    "BOOK": "book book_normal", "RUNE BOOK": "enchanted_book book_enchanted", "SIGN": "oak_sign sign", "CARROT": "carrot", "POTATO": "potato", "BAKED POTATO": "baked_potato potato_baked",
+    "MELON SEEDS": "melon_seeds seeds_melon", "PUMPKIN SEEDS": "pumpkin_seeds seeds_pumpkin", "HOPPER": "hopper", "COMPARATOR": "comparator", "KELP": "kelp", "DRIED KELP": "dried_kelp",
+    "RAW FISH": "cod fish_cod_raw", "COOKED FISH": "cooked_cod fish_cod_cooked", "RAW SALMON": "salmon fish_salmon_raw", "COOKED SALMON": "cooked_salmon fish_salmon_cooked",
+    "SADDLE": "saddle", "IRON HORSE ARMOUR": "iron_horse_armor", "GOLDEN HORSE ARMOUR": "golden_horse_armor gold_horse_armor", "UMBRITE HORSE ARMOUR": "diamond_horse_armor", "LEAD": "lead", "LIFE CHARM": "totem_of_undying",
+    "TRIDENT": "trident", "SEA SHARD": "prismarine_shard", "SEA CRYSTALS": "prismarine_crystals", "GOLDEN HELMET": "golden_helmet gold_helmet", "TEMPLE MAP": "filled_map map_filled",
+    "SCUTE": "armadillo_scute turtle_scute", "WOLF ARMOUR": "wolf_armor",
+    "ITEM FRAME": "item_frame", "PAINTING": "painting", "ARMOUR STAND": "armor_stand", "CAMPFIRE": "campfire", "FLOWER POT": "flower_pot", "VOID FRUIT": "chorus_fruit",
+    "POPPED VOID FRUIT": "popped_chorus_fruit", "LURKER SHELL": "shulker_shell", "LAST COMPASS": "recovery_compass_00",
 }
-for ours, theirs in (("WOOD", "wooden wood"), ("STONE", "stone"), ("IRON", "iron"), ("UMBRITE", "netherite diamond")):
+for ours, theirs in (("WOOD", "wooden wood"), ("STONE", "stone"), ("IRON", "iron"), ("UMBRITE", "diamond"), ("EMBERITE", "netherite")):
     for tool, name in (("PICK", "pickaxe"), ("AXE", "axe"), ("SPADE", "shovel"), ("SWORD", "sword"), ("HOE", "hoe")):
         ITEMS[ours + " " + tool] = " ".join(t + "_" + name for t in theirs.split())
-for ours, theirs in (("LEATHER", "leather"), ("COPPER", "copper chainmail"), ("IRON", "iron"), ("UMBRITE", "netherite diamond")):
+for ours, theirs in (("LEATHER", "leather"), ("COPPER", "copper chainmail"), ("IRON", "iron"), ("UMBRITE", "diamond"), ("EMBERITE", "netherite")):
     for part, name in (("HELMET", "helmet"), ("COAT", "chestplate"), ("LEGGINGS", "leggings"), ("BOOTS", "boots")):
         ITEMS[ours + " " + part] = " ".join(t + "_" + name for t in theirs.split())
 # potions: the flask's own picture over what is in it, in its colour
@@ -129,7 +156,8 @@ FLAT = {"TORCH": "TORCH", "LADDER": "LADDER", "SAPLING": "SAPLING_BROAD", "PINE 
         "RED FLOWER": "FLOWER_RED", "YELLOW FLOWER": "FLOWER_YELLOW", "GRASS TUFT": "TUFT", "BROWN TOADSTOOL": "TOAD_BROWN", "RED TOADSTOOL": "TOAD_RED",
         "DEAD BUSH": "DEAD_BUSH", "SPARK TORCH": "SPARK_TORCH",
         "POINTED DRIPSTONE": "DRIP_TIP", "CRYSTAL CLUSTER": "CLUSTER", "COBWEB": "WEB", "RAIL": "RAIL", "POWERED RAIL": "RAIL_POWER", "BROADLEAF": "BROADLEAF", "GLOW LICHEN": "LICHEN",
-        "HANGING ROOTS": "ROOTS"}
+        "HANGING ROOTS": "ROOTS",
+        "SEAGRASS": "SEAGRASS", "BLUE CORAL": "CORAL_0", "PINK CORAL": "CORAL_1", "PURPLE CORAL": "CORAL_2", "RED CORAL": "CORAL_3", "YELLOW CORAL": "CORAL_4"}
 
 
 def ours():
@@ -267,6 +295,9 @@ def make(pack):
         elif im is None and kind == SPRITE and name in SPRITES:
             im = pack.find("b", SPRITES[name][0])
             im = im and tinted(im, SPRITES[name][1])
+            if im and name.startswith("FEELER"):       # (theirs: one of the four; ours: two side by side, in the upper half)
+                one, im = im.crop((5, 8, 11, 16)), Image.new("RGBA", (16, 16))
+                im.paste(one, (1, 0)), im.paste(one, (9, 0))
             if im and name == "PORTAL":
                 im.putalpha(255)
             if im and name.startswith("BREWER"):         # (its picture has a bottle on one side only: that side twice, or the other)

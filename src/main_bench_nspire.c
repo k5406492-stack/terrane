@@ -91,7 +91,9 @@ static const struct {
 
 static uint16_t fb_own[SCREEN_W * SCREEN_H];
 static uint16_t *fb = fb_own;
-static Game game;
+/* 1.2 MB: in a piece of its own (3.0), so that the program leaves one large enough for the world */
+static Game *game_at;
+#define game (*game_at)
 static GameLog glog;
 
 static void message(const char *line1, const char *line2)
@@ -391,7 +393,9 @@ static void finish(const char *why)
     onchip_end();
     glog_close(&glog, clock_ms(), why);
     clock_restore();
-    game_free(&game);
+    if (game_at)
+        game_free(&game);
+    free(game_at), game_at = 0;
     render_room_free();
     lcd_init(SCR_TYPE_INVALID);
     wait_release();
@@ -565,6 +569,29 @@ static void ponds(void)
     glog_flush(&glog);
 }
 
+/* Under the sea (3.0): the thickest reef, kelp and meadow within 1300 blocks, with their plants and without. */
+static void seas(void)
+{
+    static const struct { int16_t x, z, y, yaw, pitch; const char *what; } SEA[] = {
+        {728, 959, 21, 0, -8, "a reef"}, {-952, 1023, 18, 0, -8, "kelp"}, {248, -497, 13, 0, -8, "a meadow"}};
+    enum { ALL = (int)(sizeof SEA / sizeof *SEA) };
+    message("BENCHMARK", "THE SEA");
+    for (int v = 0; v < ALL && !esc(); v++) {
+        World *const w = &game.world;
+        world_stream(w, SEA[v].x, SEA[v].z, SLOTS * SLOTS);
+        far_update(&game.far, w, SEA[v].x, SEA[v].z, FAR_ALL);
+        render_set_far(&game.far);
+        const Camera c = look(FIX(SEA[v].x) + FIX_ONE / 2, FIX(SEA[v].y), FIX(SEA[v].z) + FIX_ONE / 2, SEA[v].yaw, SEA[v].pitch);
+        const uint32_t with = time_view(&c, 2, 0, 0);
+        for (int i = 0; i < SLOTS; i++)
+            for (int k = 0; k < SLOTS; k++)
+                w->shapes[i][k].n = 0;
+        const uint32_t without = time_view(&c, 2, 0, 0);
+        glog_line(&glog, clock_ms(), "pond-like, under the sea, %s: game %u.%u ms, without its plants %u.%u", SEA[v].what, MS(with), MS(without));
+    }
+    glog_flush(&glog);
+}
+
 /* What moves (2.6): a yard with nothing in it, then a stream of 40 cells, the same as whole blocks, and 24 loose
  * blocks in the air. */
 static uint32_t moving_view(const Camera *c, const RFall *falls, int n)
@@ -659,8 +686,10 @@ extern const char *const WATCH_NAME[WATCHES];
 #endif
 /* make ... PLAY=1: the whole game as it is played, every frame gone through as the main loop does: the update, the
  * picture and showing it, 40 ms of the game each. `sum` is of all the pictures: two builds that draw the same say the same. */
-static void playing(void)
+__attribute__((unused)) static void playing(int alive)             /* with what moves by itself in 3.0 (water, plants, particles), or without: as 2.9 was */
 {
+    render_waves = render_wind = render_soft = alive, motes_level = 2 * alive;
+    glog_line(&glog, clock_ms(), "playing: %s", alive ? "with all that moves" : "water, plants and air still");
     enum { WALK, FOREST, VILLAGE, CAVE, EMBER, RAIN, HIGH, SCENES, SHOTS = 90 };
     static const char *const NAME[SCENES] = {"walking into new land", "a rainforest, looking about", "a village at night, monsters", "a cave",
                                              "the Ember", "rain, dusk", "flying fast, high up"};
@@ -671,6 +700,8 @@ static void playing(void)
         uint32_t t = clock_us();
         if (game_init(&game, SEED, k == HIGH ? MODE_CREATIVE : MODE_SURVIVAL))
             return;
+        render_arrived(&game.world);                  /* (as the game does behind its loading screen) */
+        game.deeds[0] = game.deeds[1] = ~0u;          /* (no sign of an advancement over the picture) */
         World *const w = &game.world;
         int x = FLOOR(game.player.x), z = FLOOR(game.player.z), y = -1;
         if (k == FOREST)
@@ -735,6 +766,145 @@ static void playing(void)
         glog_flush(&glog);
     }
     glog_line(&glog, clock_ms(), "playing: average %u.%u ms a frame", MS(all / SCENES));
+}
+
+/* make ... PLAY=2: what 3.0 brought, each by itself, gone through in the same way */
+__attribute__((unused)) static void playing_new(void)
+{
+    enum { PLAIN, COWS, BARE, HORSES, GALLOP, THUNDER, NORTH, BOW, HAMLET, RAIDERS, HOLD, QUARTERS, GATE, HALL, OLDER, FAR_ISLE, FAR_TOWER, FAR_SHIP, BURIED, BURIED_DARK, SCENES, SHOTS = 90 };
+    const int first = BENCH_PLAY == 6 ? FAR_ISLE : BENCH_PLAY == 5 ? HAMLET : BENCH_PLAY == 4 ? OLDER : BENCH_PLAY == 3 ? HAMLET : 0, last = BENCH_PLAY == 5 ? HOLD : BENCH_PLAY == 6 ? SCENES : BENCH_PLAY == 4 ? FAR_ISLE : BENCH_PLAY == 3 ? OLDER : HAMLET;       /* (a minute each) */
+    static const char *const NAME[SCENES] = {"a meadow, looking about", "the same with three cows", "the same with three horses", "the same, saddled and in armour", "a gallop into new land", "a thunderstorm by night",
+                                             "northern lights", "a rainbow", "a village by day", "the same, eight raiders in view", "the hold's court, six in it", "the hold's quarters",
+                                             "the sea temple's gate", "the elder's hall", "the village as it was before 3.0",
+                                             "an End city from its gateway", "among its towers", "on the ship's deck", "the buried city", "the same, dark, the hunter near"};
+    for (int k = first; k < last && !esc(); k++) {
+        message("BENCHMARK", NAME[k]);
+        game_free(&game);
+        if (game_init(&game, SEED, MODE_SURVIVAL))
+            return;
+        render_arrived(&game.world);
+        game.deeds[0] = game.deeds[1] = ~0u;
+        World *const w = &game.world;
+        int x = FLOOR(game.player.x), z = FLOOR(game.player.z);
+        for (int i = 0, found = 0; i < 6400 && !found && k == NORTH; i++) {
+            const int cx = (i % 80 - 40) * 40, cz = (i / 80 - 40) * 40;
+            if (worldgen_region(SEED, cx, cz) == REGION_COLD && worldgen_region(SEED, cx + 16, cz + 16) == REGION_COLD)
+                x = cx, z = cz, found = 1;
+        }
+        game.day_ms = k == THUNDER || k == NORTH ? NIGHT_MS + 60000u : k == BOW ? 70000u : 300000u;
+        int y = -1;
+        if (k == OLDER)
+            worldgen_set_land(LAND_DEEP), worldgen_at(w, SEED, x, z);
+        if (k == HAMLET || k == RAIDERS || k == OLDER) {
+            const Village *const v = village_near(SEED, 0, 0, 0);
+            x = v->x0 + 24, z = v->z0 + 24;
+        } else if (k == HOLD || k == QUARTERS) {
+            int mx = 0, mz = 0;
+            for (int i = 0, found = 0; i < 400 && !found; i++) {
+                int fx, fz;
+                worldgen_fortress(SEED, i % 20 - 10, i / 20 - 10, &fx, &fz);
+                found = worldgen_ember_place(SEED, fx, fz, &mx, &mz) == EMBER_HOLD;
+            }
+            world_to_realm(w, REALM_EMBER), render_set_realm(REALM_EMBER);
+            x = mx + (k == HOLD ? 0 : 14), z = mz + (k == HOLD ? -12 : 14), y = 23;
+            worldgen_at(w, SEED, x, z);
+        } else if (k == GATE || k == HALL) {
+            int mx = 0, mz = 0;
+            worldgen_temple_near(SEED, 0, 0, &mx, &mz);
+            x = mx, z = k == GATE ? mz - 21 : mz, y = TEMPLE_FLOOR + (k == GATE ? 3 : 7);
+            fx_add(&game.fx, FX_GILLS, 1, 10000000);
+        }
+        if (k >= FAR_ISLE && k <= FAR_SHIP) {
+            City c;
+            worldgen_city_nearest(SEED, &c);
+            world_to_realm(w, REALM_END), render_set_realm(REALM_END), game.dragon.beaten = 1, game.dragon.hp = 0;
+            city_spot(&c, k == FAR_SHIP ? -17 : 0, k == FAR_ISLE ? -17 : k == FAR_TOWER ? 14 : 20, &x, &z), y = c.y + (k == FAR_SHIP ? 12 : k == FAR_TOWER ? 6 : 0);
+            worldgen_at(w, SEED, x, z);
+        } else if (k >= BURIED) {
+            for (int i = 0, found = 0; i < 10000 && !found; i++) {
+                const int cx = (i % 100 - 50) * 20, cz = (i / 100 - 50) * 20;
+                if (worldgen_under_place(SEED, cx, -38, cz) == LOOT_CITY)
+                    x = cx, z = cz, found = 1;
+            }
+            world_to_realm(w, REALM_DEEPS), render_set_realm(REALM_DEEPS), y = DEEP_UP - 37;
+            worldgen_at(w, SEED, x, z);
+        }
+        world_stream(w, x, z, SLOTS * SLOTS);
+        while (w->realm == REALM_SURFACE && far_update(&game.far, w, x, z, 500))
+            clock_us();
+        player_place(&game.player, w, FIX(x) + FIX_ONE / 2, FIX(y < 0 ? world_ground(w, x, z) + 1 : y), FIX(z) + FIX_ONE / 2);
+        game.player.yaw = k > BOW ? 0 : DEG(k == BOW ? 270 : 45), game.player.pitch = k == NORTH || k == BOW ? DEG(6) : -DEG(8);
+        animals_reset(&game.animals, 7);
+        if (k == THUNDER)
+            game.raining = 2, game.weather_ms = 1000000, game.weather.level = 256, game.storm.level = 256;
+        for (int i = 0; i < 3 && k > PLAIN && k <= HORSES; i++) {
+            const int hx = x + 4 + i, hz = z + 6 - i, at = animals_put(&game.animals, k == COWS ? A_COW : A_HORSE, FIX(hx), FIX(world_ground(w, hx, hz) + 1), FIX(hz), DEG(100 * i));
+            Animal *const a = &game.animals.a[at];
+            a->look = k == COWS ? 0 : (uint8_t)(3 * i + 7 * (i % 3)), a->saddle = k == HORSES, a->clad = k == HORSES ? (uint8_t)i : 0, a->hp = 20;
+        }
+        if (k == GALLOP) {
+            const int at = animals_put(&game.animals, A_HORSE, game.player.x, game.player.y, game.player.z, DEG(45));
+            const char *say;
+            Animal *const a = &game.animals.a[at];
+            a->tame = a->saddle = a->kept = 1, a->pace = 120, a->leap = 40, a->hp = a->whole = 25;
+            horse_use(&game, at, 0, &say);
+        }
+        static const uint8_t THEM[][8] = {{F_RAIDER, F_RAIDER, F_RAIDER, F_AXER, F_AXER, F_CALLER, F_WITCH, F_RAM}, {F_TUSKER, F_TUSKER, F_TUSKER, F_BRUTE, F_BOAR, F_BOAR}};
+        for (int i = 0; i < (k == RAIDERS ? 8 : k == HOLD ? 6 : 0); i++) {
+            const int fx = x - 5 + 3 * (i % 4), fz = z + 7 + 4 * (i / 4), at = foes_put(&game.foes, THEM[k == HOLD][i], FIX(fx), y < 0 ? FIX(world_ground(w, fx, fz) + 1) : FIX(y), FIX(fz), DEG(180));
+            game.foes.f[at].band = 1;
+        }
+        if (k == BURIED_DARK)
+            foes_wake(&game.foes, foes_put(&game.foes, F_STONEGRIM, FIX(x + 5), FIX(y), FIX(z + 7), DEG(200))), game.dark = RENDER_DARKS, game.dark_ms = 1000000;
+        uint32_t up = 0, draw = 0, show = 0, worst = 0, slow = 0;
+        const fix x0 = game.player.x, z0 = game.player.z;
+        for (int f = -12; f < SHOTS; f++) {
+            Input in = {0};
+            game.health = HEALTH_MAX, game.food = FOOD_MAX, game.knocked_out = 0, game.animals.spawn_ms = game.foes.spawn_ms = -100000;
+            if (k == GALLOP) {
+                Animal *const a = &game.animals.a[game.horse.riding >= 0 ? game.horse.riding : 0];
+                in.move_z = 1, game.horse.gallop = 1, a->hp = 25;
+                const int g = world_ground(w, FLOOR(a->x + fsin(a->yaw)), FLOOR(a->z + fcos(a->yaw))) + 1;     /* (over whatever is in the way) */
+                if (FIX(g) > a->y)
+                    a->y = FIX(g), game.horse.vy = 0;
+                game.horse.speed = game.horse.speed < FIX(12) && f > -8 ? FIX(12) : game.horse.speed;
+            } else {
+                in.look_dx = k == NORTH || k == BOW ? f & 8 ? 12 : -12 : k <= HORSES ? f & 32 ? 6 : -6 : 34;
+            }
+            if (k == GATE || k == HALL || k == FAR_SHIP || k == FAR_TOWER)
+                game.player.y = FIX(y), game.player.vy = 0;
+            if (k == NORTH)
+                game.storm.north = 256;
+            if (k == BOW)
+                game.storm.bow_ms = 30000;
+            if (k == THUNDER && f % 20 == 5)
+                storm_strike(&game, FLOOR(game.player.x) + 14, FLOOR(game.player.z) + 9);
+#ifdef WATCHES
+            if (!f)
+                memset(watch_us, 0, sizeof watch_us);
+#endif
+            const uint32_t a = clock_us();
+            game_update(&game, &in, 40);
+            uint32_t key[GAME_KEYS];
+            game_picture_keys(&game, 2, key);
+            const uint32_t b = clock_us();
+            game_draw(&game, fb, 2);
+            const uint32_t c = clock_us();
+            screen_show();
+            const uint32_t d = clock_us();
+            if (f < 0)
+                continue;
+            up += b - a, draw += c - b, show += d - c, worst = d - a > worst ? d - a : worst, slow += d - a > 50000u;
+        }
+        glog_line(&glog, clock_ms(), "new: %s: %u.%u ms a frame (worst %u.%u, %u over 50): update %u.%u, picture %u.%u; %d blocks on", NAME[k], MS((up + draw + show) / SHOTS),
+                  MS(worst), (unsigned)slow, MS(up / SHOTS), MS(draw / SHOTS), FLOOR(game.player.x - x0 + game.player.z - z0));
+#ifdef WATCHES
+        for (int i = 0; i < WATCHES; i++)
+            if (watch_us[i] / SHOTS > 40)
+                glog_line(&glog, clock_ms(), "  %6u us %s", (unsigned)(watch_us[i] / SHOTS), WATCH_NAME[i]);
+#endif
+        glog_flush(&glog);
+    }
 }
 #endif
 
@@ -864,7 +1034,8 @@ int main(int argc, char **argv)
     }
     memory_pieces("before the world");
     void *const held = malloc(WORLD_VOLUME + CACHE_WAY);    /* (the world's place, as in the game) */
-    const int no_room = render_room();
+    game_at = calloc(1, sizeof *game_at);
+    const int no_room = render_room() || !game_at;
     memory_pieces(no_room ? "NO ROOM for the renderer" : held ? "the world's place held" : "NO PLACE for the world");
     free(held);
     if (no_room || game_init(&game, SEED, MODE_CREATIVE)) {
@@ -946,13 +1117,19 @@ int main(int argc, char **argv)
     return 0;
 #endif
 #ifdef BENCH_PLAY
-    playing();
+#if BENCH_PLAY >= 2
+    playing_new();
+#else
+    playing(0);
+    playing(1);
+#endif
     finish("done");
     return 0;
 #endif
 #ifdef BENCH_PONDS                         /* make ... PONDS=1: only the ponds and the Netherglow, in about 25 s */
     hollow_trip(&start);
     ponds();
+    seas();
     arrivals();
     finish("done");
     return 0;
@@ -1624,6 +1801,7 @@ int main(int argc, char **argv)
 
     hollow_trip(&start);
     ponds();
+    seas();
     arrivals();
     worlds_end();
     moving();

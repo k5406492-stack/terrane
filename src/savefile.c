@@ -7,7 +7,9 @@
 
 #define READ_MAX (8L << 20)
 
-int savefile_paths(SavePaths *p, const char *self)
+int savefile_paths(SavePaths *p, const char *self) { return savefile_world(p, self, 0); }
+
+int savefile_world(SavePaths *p, const char *self, int n)
 {
     const char *slash = self ? strrchr(self, '/') : 0;
     if (!slash)
@@ -21,6 +23,14 @@ int savefile_paths(SavePaths *p, const char *self)
     for (int i = 0; i < 5; i++) {
         memcpy(out[i], self, dir);
         strcpy(out[i] + dir, names[i]);
+    }
+    if (n > 0) {                        /* terrane_world2.tns, terrane_world2_new.tns; no other name's */
+        const size_t at = dir + sizeof "terrane_world" - 1;
+        for (int i = 0; i < 2; i++) {
+            memmove(out[i] + at + 1, out[i] + at, strlen(out[i] + at) + 1);
+            out[i][at] = (char)('1' + n);
+        }
+        p->strata[0] = 0;
     }
     return 0;
 }
@@ -99,6 +109,22 @@ int savefile_keep_old(const SavePaths *p)
     fclose(f);
     remove(p->old);
     return rename(from, p->old) == 0 ? 0 : -1;
+}
+
+int savefile_delete(const SavePaths *p)
+{
+    int kept = savefile_keep_old(p);
+    if (kept == 1) {                    /* only one that never got to its place */
+        FILE *const f = fopen(p->fresh, "rb");
+        if (!f)
+            return 1;
+        fclose(f);
+        remove(p->old);
+        return rename(p->fresh, p->old) == 0 ? 0 : -1;
+    }
+    if (kept == 0)
+        remove(p->fresh);
+    return kept;
 }
 
 int savefile_find(const SavePaths *p, uint8_t **buf, long *len, int *which)

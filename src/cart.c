@@ -412,7 +412,7 @@ static void carry(Game *g, const Cart *c)
 
 static int can_ride(const Animal *a, int realm)
 {
-    return a->alive && !a->dying_ms && a->realm == realm && !a->rides && !a->air && a->kind != A_SQUID && a->kind != A_BAT && a->kind != A_NEWT && a->kind != A_GUARD;
+    return a->alive && !a->dying_ms && a->realm == realm && !a->rides && !a->air && !animal_drifts(a->kind) && a->kind != A_GUARD;
 }
 
 void carts_loaded(Game *g)
@@ -611,6 +611,19 @@ void carts_aim(Game *g)
         g->target.hit = 0, g->animal_at = g->foe_at = g->boats.at = -1;
 }
 
+int carts_lay(Game *g, int x, int y, int z, int yaw)
+{
+    const Block b = world_get(&g->world, x, y, z);
+    if (!shape_rail(b))
+        return 0;
+    Cart *const c = &g->carts.c[carts_put(&g->carts, g->world.realm, FIX(x) + FIX_ONE / 2, FIX(y) + TOP, FIX(z) + FIX_ONE / 2, yaw)];
+    get_on(c, b, x, y, z);
+    const RailWay a = rail_way(b);
+    set_on(c, &a, 0, 1);
+    g->changes++;
+    return 1;
+}
+
 int carts_use(Game *g, int item)
 {
     Carts *const z = &g->carts;
@@ -630,15 +643,10 @@ int carts_use(Game *g, int item)
     if (item != I_CART)
         return 0;
     const Pick *const t = &g->target;
-    if (!t->hit || !shape_rail(world_get(&g->world, t->x, t->y, t->z))) {
+    if (!t->hit || !carts_lay(g, t->x, t->y, t->z, g->player.yaw)) {
         game_note(g, "A minecart needs rails");
         return 1;
     }
-    Cart *const c = &z->c[carts_put(z, g->world.realm, FIX(t->x) + FIX_ONE / 2, FIX(t->y) + TOP, FIX(t->z) + FIX_ONE / 2, g->player.yaw)];
-    const Block b = world_get(&g->world, t->x, t->y, t->z);
-    get_on(c, b, t->x, t->y, t->z);
-    const RailWay a = rail_way(b);
-    set_on(c, &a, 0, 1);
     game_use_one(g);
     hand_do(&g->hand, HAND_PUT);
     g->changes++;

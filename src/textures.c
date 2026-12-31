@@ -61,6 +61,10 @@ static const PicModel *model_of(const uint16_t *looks, const uint8_t *own, int l
     return m ? &models[m - 1] : &OWN_MODELS[((unsigned)look < PIC_LOOKS && own[look] ? own[look] : own[0]) - 1];
 }
 const PicModel *pic_animal(int kind, int look) { return model_of(of_animal[kind], OWN_OF_ANIMAL[kind], look); }
+const PicModel *pic_animal_only(int kind, int look)
+{
+    return of_animal[kind][look] ? &models[of_animal[kind][look] - 1] : OWN_OF_ANIMAL[kind][look] ? &OWN_MODELS[OWN_OF_ANIMAL[kind][look] - 1] : 0;
+}
 const PicModel *pic_foe(int kind, int look) { return model_of(of_foe[kind], OWN_OF_FOE[kind], look); }
 /* pic_foe, but the game's own if a pack's has too few boxes for who puts them together by number (dragon.c). */
 const PicModel *pic_foe_of(int kind, int look, int boxes)

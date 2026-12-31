@@ -5,7 +5,7 @@
 #include <stdint.h>
 #include "items.h"
 
-#define DROPS_MAX 48
+#define DROPS_MAX 96              /* (a full bag is 41 of them) */
 #define DROP_LIFE_MS 300000
 #define DROP_WAIT_MS 500          /* it can't be picked up before this */
 
@@ -24,6 +24,7 @@ typedef struct {
 } Drops;
 
 void drops_reset(Drops *q, uint32_t seed);
+uint32_t drops_roll(Drops *q);            /* a number out of its dice */
 /* A burst at (x, y, z) throws what lies near. */
 void drops_blast(Drops *q, const World *w, fix x, fix y, fix z);
 /* How a burst at (x, y, z) throws what is at (ax, ay, az): less behind a wall; 0: not at all (game.c). */

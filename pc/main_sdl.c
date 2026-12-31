@@ -29,6 +29,7 @@
 #include "../src/gamelog.h"
 #include "../src/save.h"
 #include "../src/savefile.h"
+#include "../src/worlds.h"
 #include "../src/title.h"
 #include "../src/pause.h"
 
@@ -55,8 +56,8 @@ static void show(void)
     SDL_RenderPresent(ren);
 }
 
-/* TITLE_CONTINUE, TITLE_SURVIVAL, TITLE_CREATIVE or TITLE_QUIT */
-static int title_screen(Title *t)
+/* TITLE_PLAY, TITLE_NEW or TITLE_QUIT */
+static int title_screen(Title *t, const char *self)
 {
     for (;;) {
         title_draw(fb, t);
@@ -68,12 +69,17 @@ static int title_screen(Title *t)
             if (e.type != SDL_KEYDOWN || e.key.repeat)
                 continue;
             const SDL_Keycode k = e.key.keysym.sym;
-            const int key = k == SDLK_UP || k == SDLK_KP_8 || k == SDLK_w ? TK_UP
-                          : k == SDLK_DOWN || k == SDLK_KP_2 || k == SDLK_s ? TK_DOWN
+            const int typing = title_typing(t);
+            const int key = k == SDLK_UP || (!typing && (k == SDLK_KP_8 || k == SDLK_w)) ? TK_UP
+                          : k == SDLK_DOWN || (!typing && (k == SDLK_KP_2 || k == SDLK_s)) ? TK_DOWN
+                          : k == SDLK_LEFT ? TK_LEFT : k == SDLK_RIGHT ? TK_RIGHT
                           : k == SDLK_RETURN || k == SDLK_KP_ENTER ? TK_OK
                           : k == SDLK_ESCAPE ? TK_BACK : 0;
-            const int r = key ? title_key(t, key) : 0;
-            if (r)
+            const int letter = k == SDLK_BACKSPACE ? '\b' : k >= ' ' && k <= '~' ? (int)k - (k >= 'a' && k <= 'z' && (e.key.keysym.mod & KMOD_SHIFT) ? 32 : 0) : 0;
+            const int r = title_key(t, key, key || !typing ? 0 : letter);
+            if (r >= TITLE_RENAME)
+                worlds_do(t, self, r);
+            else if (r)
                 return r;
             break;
         }
@@ -158,13 +164,21 @@ static int pause_menu(int *scale, int saving, unsigned *saved_changes)
             player_bob = !player_bob;
             world = 1;
             break;
+        case PAUSE_MOTES:
+            motes_level = (motes_level + 2) % 3;
+            world = 1;
+            break;
+        case PAUSE_WIND:
+            render_wind = !render_wind;
+            world = 1;
+            break;
         case PAUSE_VIEW:
             game_next_view(&game);
             world = 1;
             break;
-        case PAUSE_MONSTERS:
+        case PAUSE_DIFFICULTY:
             if (game.mode == MODE_SURVIVAL)
-                game.peaceful = !game.peaceful, game.changes++;    /* (worth saving) */
+                game.difficulty = (game.difficulty + 1) % DIFFICULTIES, game.changes++;    /* (worth saving) */
             world = 1;
             break;
         case PAUSE_POSITION:
@@ -232,39 +246,33 @@ int main(int argc, char **argv)
     if (pictures)
         glog_line(&glog, 0, "texture pack: %d pictures", pictures);
     int choice = 0;
+    Title t;
     uint8_t *save = 0;
     long save_len = 0;
     if (saving) {
-        Title t = {.picture = (unsigned)SDL_GetPerformanceCounter() >> 4, .splash = (unsigned)SDL_GetPerformanceCounter() >> 9};
+        t = (Title){.picture = (unsigned)SDL_GetPerformanceCounter() >> 4, .splash = (unsigned)SDL_GetPerformanceCounter() >> 9};
         int which;
-        const int found = have_paths ? savefile_find(&paths, &save, &save_len, &which) : -1;
-        SaveInfo info;
-        if (found == 0 && save_check(save, save_len, &info) == 0)
-            t.have_save = 1, t.changes = info.changes, t.saved_mode = info.mode;
-        t.damaged = found == -2;
-        choice = title_screen(&t);
+        if (have_paths)
+            worlds_look(&t, argv[0]);
+        choice = title_screen(&t, argv[0]);
         if (choice == TITLE_QUIT) {
-            free(save);
             glog_close(&glog, clock_us() / 1000, "esc on the title screen");
             SDL_Quit();
             return 0;
         }
-        if (choice != TITLE_CONTINUE && (t.have_save || t.damaged))
-            savefile_keep_old(&paths);
-        if (choice != TITLE_CONTINUE) {
-            seed = (uint32_t)SDL_GetPerformanceCounter() * 2654435761u;
-            mode = choice == TITLE_CREATIVE ? MODE_CREATIVE : MODE_SURVIVAL;
-        }
+        savefile_world(&paths, argv[0], t.at);
+        if (choice == TITLE_PLAY)
+            savefile_find(&paths, &save, &save_len, &which);
     }
     uint32_t gen0 = clock_us();
-    if (choice == TITLE_CONTINUE ? game_load(&game, save, save_len) != 0 : game_init(&game, seed, mode) != 0) {
+    if (choice ? worlds_start(&game, &t, choice, save, save_len, (uint32_t)SDL_GetPerformanceCounter() * 2654435761u) : game_init(&game, seed, mode)) {
         fprintf(stderr, "not enough memory for the world\n");
         glog_close(&glog, clock_us() / 1000, "not enough memory");
         return 1;
     }
     free(save);
     glog_line(&glog, clock_us() / 1000, "world made in %u ms, seed %u%s", (clock_us() - gen0) / 1000,
-              (unsigned)game.world.seed, choice == TITLE_CONTINUE ? " (saved world)" : "");
+              (unsigned)game.world.seed, choice == TITLE_PLAY ? " (saved world)" : "");
     unsigned saved_changes = 0;
     Uint64 saved_at = SDL_GetTicks64();
     uint32_t frame_start = clock_us();

@@ -40,12 +40,11 @@ static void make_lines(Light *l, const World *w, int z0, int n)
         const int there = w->slot_cx[sx][sz] == cx && w->slot_cz[sx][sz] != NO_CHUNK;
         for (int k = 0; k < CHUNK; k++) {
             const int x = sx * CHUNK + (to > 0 ? CHUNK - 1 - k : k);
-            const uint8_t *const cols = &w->cols[COL_IDX(x, z0)];
-            uint8_t *const out = &l->shade[COL_IDX(x, z0)];
+            const uint32_t c0 = COL_IDX(x, z0);
             for (int z = 0; z < n; z++) {
-                const int top = there ? cols[z] << 8 : 0, under = h[z] - down;
+                const int top = there ? w->cols[col_place(c0 + (uint32_t)z)] << 8 : 0, under = h[z] - down;
                 const int v = h[z] = top > under ? top : under;
-                out[z] = (uint8_t)(v < 0 ? 0 : v >= 255 << 6 ? 255 : v >> 6);
+                l->shade[shade_at(c0 + (uint32_t)z)] = (uint8_t)(v < 0 ? 0 : v >= 255 << 6 ? 255 : v >> 6);
             }
         }
     }

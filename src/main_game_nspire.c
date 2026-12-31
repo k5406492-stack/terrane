@@ -1,12 +1,11 @@
 /* Terrane on the calculator: keys and touchpad in, the screen buffer out.
  *
- * Files: the world is saved next to the program as terrane_world.tns (savefile.h: written
- * as terrane_world_new.tns first, and New world keeps the one before as
+ * Files: up to five worlds are saved next to the program as terrane_world.tns, terrane_world2.tns .. (savefile.h:
+ * each written as .._new.tns first; the one deleted last is kept as
  * terrane_world_old.tns). A texture pack, terrane_textures.tns, is read if there is one. When it is run from a folder under /nm-test it also writes
  * terrane_log.txt.tns there (see gamelog.h). It touches no other file.
  *
- * The title screen offers Continue (the saved world) and New world (survival or
- * creative). The world is saved when you quit, and every 5 minutes while you have changed
+ * The title screen offers Continue (the world played last) and the list of worlds. The world is saved when you quit, and every 5 minutes while you have changed
  * blocks since the last save.
  *
  *   touchpad: drag to look, click to break (hold it)     8 / 4 / 6 / 2: walk     5: jump
@@ -29,6 +28,7 @@
 #include "clock_nspire.h"
 #include "save.h"
 #include "savefile.h"
+#include "worlds.h"
 #include "title.h"
 #include "version.h"
 #include "pause.h"
@@ -45,7 +45,9 @@
 
 
 static uint16_t *fb;                    /* where the next picture is drawn (screen_nspire.h) */
-static Game game;
+/* 1.2 MB: in a piece of its own (3.0), so that the program leaves one large enough for the world */
+static Game *game_at;
+#define game (*game_at)
 static GameLog glog;
 static SavePaths paths;
 static int have_paths;
@@ -86,11 +88,35 @@ static int pressed(int key_down, int bit, int *held)
     return key_down && !was;
 }
 
-/* Title screen: TITLE_CONTINUE, TITLE_SURVIVAL, TITLE_CREATIVE or TITLE_QUIT. */
-static int title_screen(Title *t)
+/* The letter pressed since the last look, with shift a capital, '\b' to take one back; 0: none. */
+static char letter_pressed(void)
+{
+    static const struct { const t_key *key; char c; } KEYS[] = {
+        {&KEY_NSPIRE_A, 'a'}, {&KEY_NSPIRE_B, 'b'}, {&KEY_NSPIRE_C, 'c'}, {&KEY_NSPIRE_D, 'd'}, {&KEY_NSPIRE_E, 'e'}, {&KEY_NSPIRE_F, 'f'},
+        {&KEY_NSPIRE_G, 'g'}, {&KEY_NSPIRE_H, 'h'}, {&KEY_NSPIRE_I, 'i'}, {&KEY_NSPIRE_J, 'j'}, {&KEY_NSPIRE_K, 'k'}, {&KEY_NSPIRE_L, 'l'},
+        {&KEY_NSPIRE_M, 'm'}, {&KEY_NSPIRE_N, 'n'}, {&KEY_NSPIRE_O, 'o'}, {&KEY_NSPIRE_P, 'p'}, {&KEY_NSPIRE_Q, 'q'}, {&KEY_NSPIRE_R, 'r'},
+        {&KEY_NSPIRE_S, 's'}, {&KEY_NSPIRE_T, 't'}, {&KEY_NSPIRE_U, 'u'}, {&KEY_NSPIRE_V, 'v'}, {&KEY_NSPIRE_W, 'w'}, {&KEY_NSPIRE_X, 'x'},
+        {&KEY_NSPIRE_Y, 'y'}, {&KEY_NSPIRE_Z, 'z'}, {&KEY_NSPIRE_0, '0'}, {&KEY_NSPIRE_1, '1'}, {&KEY_NSPIRE_2, '2'}, {&KEY_NSPIRE_3, '3'},
+        {&KEY_NSPIRE_4, '4'}, {&KEY_NSPIRE_5, '5'}, {&KEY_NSPIRE_6, '6'}, {&KEY_NSPIRE_7, '7'}, {&KEY_NSPIRE_8, '8'}, {&KEY_NSPIRE_9, '9'},
+        {&KEY_NSPIRE_SPACE, ' '}, {&KEY_NSPIRE_PERIOD, '.'}, {&KEY_NSPIRE_COMMA, ','}, {&KEY_NSPIRE_PLUS, '+'}, {&KEY_NSPIRE_MINUS, '-'},
+        {&KEY_NSPIRE_QUESEXCL, '?'}, {&KEY_NSPIRE_DEL, '\b'}};
+    static int down;                        /* 1 + the key held last */
+    int now = 0;
+    for (int i = 0; i < (int)(sizeof KEYS / sizeof *KEYS) && !now; i++)
+        now = isKeyPressed(*KEYS[i].key) ? i + 1 : 0;
+    const char c = now && now != down ? KEYS[now - 1].c : 0;
+    down = now;
+    if (isKeyPressed(KEY_NSPIRE_SHIFT))
+        return c >= 'a' && c <= 'z' ? (char)(c - 32) : c == '?' ? '!' : c;
+    return c;
+}
+
+/* Title screen: TITLE_PLAY, TITLE_NEW or TITLE_QUIT; what is done to a world's file is done here. */
+static int title_screen(Title *t, const char *self)
 {
     int held = ~0;                      /* keys down on arrival count as already pressed */
     int drawn = 0;                      /* drawn again only after a key */
+    letter_pressed();
     for (;;) {
         if (!drawn) {
             title_draw(fb, t);
@@ -98,23 +124,27 @@ static int title_screen(Title *t)
             drawn = 1;
         }
         msleep(20);
-        const int up = isKeyPressed(KEY_NSPIRE_UP) || isKeyPressed(KEY_NSPIRE_8);
-        const int down = isKeyPressed(KEY_NSPIRE_DOWN) || isKeyPressed(KEY_NSPIRE_2);
-        const int ok = isKeyPressed(KEY_NSPIRE_ENTER) || isKeyPressed(KEY_NSPIRE_CLICK);
-        const int esc = isKeyPressed(KEY_NSPIRE_ESC);
-        int r = 0;
-        if (pressed(up, 1, &held))
-            r = title_key(t, TK_UP);
-        if (pressed(down, 2, &held))
-            r = title_key(t, TK_DOWN);
-        if (pressed(ok, 4, &held))
-            r = title_key(t, TK_OK);
-        if (pressed(esc, 8, &held))
-            r = title_key(t, TK_BACK);
-        if (r)
+        const int typing = title_typing(t);      /* (the digits are digits then) */
+        const int up = pressed(isKeyPressed(KEY_NSPIRE_UP) || (!typing && isKeyPressed(KEY_NSPIRE_8)), 1, &held);
+        const int down = pressed(isKeyPressed(KEY_NSPIRE_DOWN) || (!typing && isKeyPressed(KEY_NSPIRE_2)), 2, &held);
+        const int ok = pressed(isKeyPressed(KEY_NSPIRE_ENTER) || isKeyPressed(KEY_NSPIRE_CLICK), 4, &held);
+        const int esc = pressed(isKeyPressed(KEY_NSPIRE_ESC), 8, &held);
+        const int left = pressed(isKeyPressed(KEY_NSPIRE_LEFT) || (!typing && isKeyPressed(KEY_NSPIRE_4)), 16, &held);
+        const int right = pressed(isKeyPressed(KEY_NSPIRE_RIGHT) || (!typing && isKeyPressed(KEY_NSPIRE_6)), 32, &held);
+        const int key = up ? TK_UP : down ? TK_DOWN : ok ? TK_OK : esc ? TK_BACK : left ? TK_LEFT : right ? TK_RIGHT : 0;
+        const int letter = letter_pressed();
+        if (!key && !(typing && letter))
+            continue;
+        const int r = title_key(t, key, key ? 0 : letter);
+        drawn = 0;
+        if (r >= TITLE_RENAME) {
+            title_notice(fb, "One moment...");
+            screen_show();
+            worlds_do(t, self, r);
+            glog_line(&glog, clock_ms(), "%s world %d: %s", r == TITLE_RENAME ? "renaming" : r == TITLE_COPY ? "copying" : "deleting", t->at + 1, t->say);
+        } else if (r) {
             return r;
-        if ((up || down || ok || esc) && held)
-            drawn = 0;
+        }
     }
 }
 
@@ -130,11 +160,16 @@ static int save_world(const char *why)
     const uint32_t t0 = clock_us();
     const long size = save_size(&game);
     uint8_t *buf = malloc((size_t)size);
-    int rc = buf ? savefile_write(&paths, buf, save_write(&game, buf)) : -4;
+    int rc = -4;
+    if (buf) {                          /* (one that wouldn't be read again must not take the place of a good one) */
+        SaveInfo info;
+        const long len = save_write(&game, buf);
+        rc = save_check(buf, len, &info) ? -5 : savefile_write(&paths, buf, len);
+    }
     free(buf);
     static const char *const how[] = {"", ": couldn't write it", ": it read back wrong",
                                       ": COULDN'T REPLACE THE OLD SAVE (kept as terrane_world_new)",
-                                      ": not enough memory"};
+                                      ": not enough memory", ": IT WOULDN'T BE READ AGAIN (the old save stays)"};
     glog_line(&glog, clock_ms(), "%s: saved %ld bytes, %d blocks changed, in %u ms%s", why,
               size, world_edit_count(&game.world), (unsigned)((clock_us() - t0) / 1000u),
               how[-rc]);
@@ -199,13 +234,21 @@ static int pause_menu(int *scale, unsigned *saved_changes)
             player_bob = !player_bob;
             world = 1;
             break;
+        case PAUSE_MOTES:
+            motes_level = (motes_level + 2) % 3;
+            world = 1;
+            break;
+        case PAUSE_WIND:
+            render_wind = !render_wind;
+            world = 1;
+            break;
         case PAUSE_VIEW:
             game_next_view(&game);
             world = 1;
             break;
-        case PAUSE_MONSTERS:
+        case PAUSE_DIFFICULTY:
             if (game.mode == MODE_SURVIVAL)
-                game.peaceful = !game.peaceful, game.changes++;    /* (worth saving) */
+                game.difficulty = (game.difficulty + 1) % DIFFICULTIES, game.changes++;    /* (worth saving) */
             world = 1;
             break;
         case PAUSE_POSITION:
@@ -238,7 +281,8 @@ static int take_room(void)
 {
     held = malloc(WORLD_VOLUME + CACHE_WAY);
     sharp_room = malloc(2 * SCREEN_W * SCREEN_H * sizeof *sharp_room);
-    return render_room() || !sharp_room ? -1 : 0;
+    game_at = calloc(1, sizeof *game_at);
+    return render_room() || !sharp_room || !game_at ? -1 : 0;
 }
 
 /* The screen's own memory back, and what the on-chip memory held: before every way out (our own memory too: the OS doesn't take it back by itself) */
@@ -246,6 +290,7 @@ static void leave_screen(void)
 {
     free(held), held = 0;
     free(sharp_room), sharp_room = 0;
+    free(game_at), game_at = 0;
     render_room_free();
     screen_stop();
     screen_draw_in(0);
@@ -264,6 +309,15 @@ static int no_room(void)
     lcd_init(SCR_TYPE_INVALID);
     wait_release();
     return 1;
+}
+
+/* Writing on a sign: the letter pressed since the last look, with shift a capital. The keys that
+ * move about elsewhere are digits here; the touchpad's arrows go up and down the lines. */
+static void sign_keys(Input *in)
+{
+    in->typed = letter_pressed();
+    if (in->typed)
+        in->nav_x = in->nav_y = in->view = in->skip_time = 0;
 }
 
 int main(int argc, char **argv)
@@ -299,27 +353,19 @@ int main(int argc, char **argv)
     if (take_room())
         return no_room();
 
-    /* the saved world, if there is one */
+    /* the saved worlds, if there are any */
+    const char *const self = have_paths ? argv[0] : 0;
     Title t = {.picture = picture, .splash = picture / TITLE_PICTURES};
-    uint8_t *save = 0;
-    long save_len = 0;
-    int which = 0, found = have_paths ? savefile_find(&paths, &save, &save_len, &which) : -1;
-    SaveInfo info;
-    if (found == 0 && save_check(save, save_len, &info) == 0) {
-        t.have_save = 1, t.changes = info.changes, t.saved_mode = info.mode;
-        glog_line(&glog, clock_ms(), "save read%s: version %d, %ld bytes, seed %u, %s, "
-                  "%ld blocks changed", which == 2 ? " (from strata_world)"
-                  : which ? " (from terrane_world_new)" : "", info.version,
-                  save_len, (unsigned)info.seed, info.mode ? "creative" : "survival",
-                  info.changes);
-    } else {
-        t.damaged = found == -2;
-        glog_line(&glog, clock_ms(), "%s", !have_paths ? "no folder to save in"
-                  : found == -2 ? "a save is there but DIDN'T READ RIGHT: not used" : "no save yet");
-    }
-    const int choice = title_screen(&t);
+    if (have_paths)
+        worlds_look(&t, self);
+    else
+        glog_line(&glog, clock_ms(), "no folder to save in");
+    for (int i = 0; i < WORLDS; i++)
+        if (t.w[i].state)
+            glog_line(&glog, clock_ms(), "world %d: %s, %ld bytes, day %u", i + 1, t.w[i].state == WORLD_FINE ? "right" : "DIDN'T READ RIGHT: not used",
+                      t.w[i].bytes, (unsigned)t.w[i].day);
+    const int choice = title_screen(&t, self);
     if (choice == TITLE_QUIT) {
-        free(save);
         glog_close(&glog, clock_ms(), "esc on the title screen");
         clock_restore();
         leave_screen();
@@ -327,29 +373,29 @@ int main(int argc, char **argv)
         wait_release();
         return 0;
     }
-    if (choice != TITLE_CONTINUE && (t.have_save || t.damaged)) {
-        const int kept = savefile_keep_old(&paths);
-        glog_line(&glog, clock_ms(), "new world: the saved one %s", kept == 0 ? "kept as terrane_world_old"
-                  : kept == 1 ? "wasn't there" : "COULDN'T BE MOVED (left as it is)");
-    }
-    message(choice == TITLE_CONTINUE ? "Loading your world..." : "Making a new world...",
-            "This takes a few seconds");
+    message(choice == TITLE_PLAY ? "Loading your world..." : "Making a new world...", "This takes a few seconds");
     uint32_t gen0 = clock_us();
     unsigned gen_rtc = clock_rtc();
-    int failed;
-    free(held), held = 0;               /* (the world's blocks go here) */
-    if (choice == TITLE_CONTINUE) {
-        failed = game_load(&game, save, save_len) != 0;
-    } else {
-        uint32_t seed = (uint32_t)clock_rtc() * 2654435761u ^ clock_us();
-        const int mode = choice == TITLE_CREATIVE ? MODE_CREATIVE : MODE_SURVIVAL;
-        glog_line(&glog, clock_ms(), "new %s world, seed %u", mode ? "creative" : "survival",
-                  (unsigned)seed);
-        failed = game_init(&game, seed, mode);
+    uint8_t *save = 0;
+    long save_len = 0;
+    int which = 0;
+    if (have_paths)
+        savefile_world(&paths, self, t.at);
+    if (choice == TITLE_PLAY) {
+        const int found = savefile_find(&paths, &save, &save_len, &which);
+        glog_line(&glog, clock_ms(), "world %d read%s: %ld bytes%s", t.at + 1, which == 2 ? " (from strata_world)" : which ? " (from its _new file)" : "",
+                  save_len, found ? ": COULDN'T BE READ" : "");
     }
+    free(held), held = 0;               /* (the world's blocks go here) */
+    const int failed = worlds_start(&game, &t, choice, save, save_len, (uint32_t)clock_rtc() * 2654435761u ^ clock_us());
     free(save);
+    if (!failed)
+        glog_line(&glog, clock_ms(), "%s world, seed %u, %s, day %u", game.mode ? "creative" : "survival", (unsigned)game.world.seed,
+                  DIFFICULTY_NAMES[game.difficulty], (unsigned)game.days + 1);
     if (!failed)                        /* the far land too, so none of it pops up in play */
         far_update(&game.far, &game.world, FLOOR(game.player.x), FLOOR(game.player.z), FAR_ALL);
+    if (!failed)
+        render_arrived(&game.world);
     uint32_t gen_us = clock_catch_up(clock_us() - gen0, clock_rtc() - gen_rtc);
     glog_line(&glog, clock_ms(), "world made in %u ms%s", (unsigned)(gen_us / 1000u),
               failed ? ": not enough memory" : "");
@@ -407,6 +453,9 @@ int main(int argc, char **argv)
         in.sneak = isKeyPressed(KEY_NSPIRE_SHIFT);
         in.turn_x = isKeyPressed(KEY_NSPIRE_9) - isKeyPressed(KEY_NSPIRE_7);
         in.turn_y = isKeyPressed(KEY_NSPIRE_3) - isKeyPressed(KEY_NSPIRE_1);
+
+        if (game.bag_open && game.sign >= 0)
+            sign_keys(&in);
 
         touchpad_report_t tp;
         if (touchpad_scan(&tp) == 0) {

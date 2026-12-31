@@ -40,9 +40,9 @@ void furnaces_free(Furnaces *f)
 }
 
 /* can what is in it become something, with room for that? */
-static int ready(const Furnace *o)
+static int ready(const Furnace *o, int smoker)
 {
-    const int out = o->s[OVEN_IN].count ? item_smelted(o->s[OVEN_IN].item) : 0;
+    const int in = o->s[OVEN_IN].count ? o->s[OVEN_IN].item : 0, out = in && (!smoker || item_food(in)) ? item_smelted(in) : 0;
     const Slot *t = &o->s[OVEN_OUT];
     return out && (!t->count || (t->item == out && t->count < item_stack(out)));
 }
@@ -53,12 +53,14 @@ static void take_one(Slot *s)
         memset(s, 0, sizeof *s);
 }
 
-static void burn(Furnace *o, int dt)
+/* cooks: how long one thing takes in it. A smoker takes food only, and half as long. */
+static void burn(Furnace *o, int dt, int smoker)
 {
+    const int takes = smoker ? COOK_MS / 2 : COOK_MS;
     while (dt > 0) {
         if (o->burn_ms <= 0) {
             const int ms = o->s[OVEN_FUEL].count ? item_burns(o->s[OVEN_FUEL].item) : 0;
-            if (!ms || !ready(o)) {
+            if (!ms || !ready(o, smoker)) {
                 o->burn_ms = 0, o->cook_ms = 0;
                 return;
             }
@@ -66,15 +68,15 @@ static void burn(Furnace *o, int dt)
             take_one(&o->s[OVEN_FUEL]);
             if (leaves)                 /* the bucket */
                 o->s[OVEN_FUEL].item = (Item)leaves, o->s[OVEN_FUEL].count = 1;
-            o->burn_ms = o->burn_of = ms;
+            o->burn_ms = o->burn_of = smoker ? ms / 2 : ms;
         }
-        const int cooks = ready(o);
+        const int cooks = ready(o, smoker);
         int step = dt < o->burn_ms ? dt : o->burn_ms;
         if (cooks)
-            step = step < COOK_MS - o->cook_ms ? step : COOK_MS - o->cook_ms;
+            step = step < takes - o->cook_ms ? step : takes > o->cook_ms ? takes - o->cook_ms : 0;
         o->burn_ms -= step, dt -= step;
         o->cook_ms = cooks ? o->cook_ms + step : 0;
-        if (o->cook_ms >= COOK_MS) {
+        if (o->cook_ms >= takes) {
             const int out = item_smelted(o->s[OVEN_IN].item);
             take_one(&o->s[OVEN_IN]);
             o->s[OVEN_OUT].item = (Item)out, o->s[OVEN_OUT].count++;
@@ -89,7 +91,7 @@ int furnaces_update(Furnaces *f, World *w, int dt_ms)
     for (int i = 0; i < f->n; i++) {
         Furnace *o = &f->all[i];
         if (o->burn_ms > 0 || o->s[OVEN_FUEL].count)
-            burn(o, dt_ms);
+            burn(o, dt_ms, o->smoker);
         int y = o->y, there = y;
         if (o->realm != w->realm && deep_twin(o->realm, o->y, &there) == w->realm)
             y = there;                  /* (it stands in the layers both have) */
@@ -97,8 +99,9 @@ int furnaces_update(Furnaces *f, World *w, int dt_ms)
             continue;
         if (!world_loaded(w, o->x, o->z))
             continue;
-        const Block is = world_get(w, o->x, y, o->z), be = o->burn_ms > 0 ? B_FURNACE_LIT : B_FURNACE;
-        if (is != be && (is == B_FURNACE || is == B_FURNACE_LIT))
+        const Block is = world_get(w, o->x, y, o->z), smoker = shape_smoker(is), be = (Block)(smoker ? S_SMOKER + (o->burn_ms > 0) : o->burn_ms > 0 ? B_FURNACE_LIT : B_FURNACE);
+        o->smoker = smoker;
+        if (is != be && (smoker || is == B_FURNACE || is == B_FURNACE_LIT))
             world_edit(w, o->x, y, o->z, be), changed++;
     }
     return changed;

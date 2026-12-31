@@ -175,7 +175,7 @@ static int top_dot(const Game *g) { return (g->map_z >> g->map_zoom) - MAP_H / 2
 /* Is any of a tile to be seen? */
 static int tile_shows(const Game *g, int tx, int tz)
 {
-    if (g->map_open == MAP_TREASURE)
+    if (g->map_open >= MAP_TREASURE)
         return 1;
     const int size = 8 << g->map_zoom, step = size < 1 << MAP_CELL_LOG ? size : 1 << MAP_CELL_LOG;
     /* (a piece's ragged edge reaches some dots out of it) */
@@ -189,7 +189,7 @@ static int tile_shows(const Game *g, int tx, int tz)
 /* Make up to n tiles that are missing, from the middle out. Returns how many still are. */
 static int make_tiles(const Game *g, int n)
 {
-    const uint8_t how = (uint8_t)(1 + g->map_zoom + ZOOMS * (g->map_open == MAP_TREASURE));
+    const uint8_t how = (uint8_t)(1 + g->map_zoom + ZOOMS * (g->map_open >= MAP_TREASURE));
     if (made_seed != g->world.seed || made_kind != worldgen_land_kind())
         memset(made, 0, sizeof made), made_seed = g->world.seed, made_kind = worldgen_land_kind();
     const int x0 = left_dot(g) >> 3, z0 = top_dot(g) >> 3, x1 = (left_dot(g) + MAP_W - 1) >> 3, z1 = (top_dot(g) + MAP_H - 1) >> 3;
@@ -207,7 +207,7 @@ static int make_tiles(const Game *g, int n)
                     missing++;
                     continue;
                 }
-                draw_tile(g->world.seed, tx, tz, g->map_zoom, g->map_open == MAP_TREASURE);
+                draw_tile(g->world.seed, tx, tz, g->map_zoom, g->map_open >= MAP_TREASURE);
                 made[b][a] = how, made_x[b][a] = tx, made_z[b][a] = tz;
             }
     return missing;
@@ -343,10 +343,10 @@ static int far_off(int dx, int dz)                         /* in blocks (up to 6
 
 static void marks(const Game *g, uint16_t *fb)
 {
-    const int you_x = FLOOR(g->player.x), you_z = FLOOR(g->player.z), treasure = g->map_open == MAP_TREASURE;
+    const int you_x = FLOOR(g->player.x), you_z = FLOOR(g->player.z), treasure = g->map_open >= MAP_TREASURE;
     int px, py;
     if (treasure) {
-        if (spot(g, g->hunt.x, g->hunt.z, 2, &px, &py))
+        if (spot(g, g->map_open == MAP_TEMPLE ? g->cross_x : g->hunt.x, g->map_open == MAP_TEMPLE ? g->cross_z : g->hunt.z, 2, &px, &py))
             for (int turn = 0; turn < 2; turn++)
                 for (int k = -6; k <= 6; k++)
                     for (int e = turn ? 0 : -1; e <= (turn ? 1 : 2); e++)
@@ -376,6 +376,11 @@ static void marks(const Game *g, uint16_t *fb)
 
 /* ---- the screen ---- */
 
+/* the surface and the Deeps under it are one: the same places, one over the other */
+static int one_land(int realm) { return realm == REALM_DEEPS ? REALM_SURFACE : realm; }
+static int died_here(const Game *g) { return g->died.on && one_land(g->died.realm) == one_land(g->world.realm); }
+static int died_height(const Game *g) { return g->died.y - (g->died.realm == REALM_DEEPS ? DEEP_UP : 0); }
+
 int map_use(Game *g, int item)
 {
     static char line[64];
@@ -387,6 +392,20 @@ int map_use(Game *g, int item)
             snprintf(line, sizeof line, "This is where you started");
         else
             snprintf(line, sizeof line, "You started %d blocks to the %s", far, way_name(dx, dz));
+        game_note(g, line);
+        return 1;
+    }
+    if (item == I_LAST_COMPASS) {
+        const int dx = g->died.x - FLOOR(g->player.x), dz = g->died.z - FLOOR(g->player.z), far = far_off(dx, dz);
+        static const char *const WHERE[REALMS] = {[REALM_HOLLOW] = "in the Netherglow", [REALM_EMBER] = "in the Ember", [REALM_END] = "at the World's End"};
+        if (!g->died.on)
+            snprintf(line, sizeof line, "It trembles. You have not died yet");
+        else if (!died_here(g))
+            snprintf(line, sizeof line, "You died %s", WHERE[g->died.realm] ? WHERE[g->died.realm] : "in the world above");
+        else if (far < 4)
+            snprintf(line, sizeof line, "You died here, at height %d", died_height(g));
+        else
+            snprintf(line, sizeof line, "You died %d blocks to the %s, height %d", far, way_name(dx, dz), died_height(g));
         game_note(g, line);
         return 1;
     }
@@ -438,7 +457,7 @@ static void sheet(uint16_t *fb, uint16_t paper)
 int map_draw(Game *g, uint16_t *fb)
 {
     static const uint8_t AT_ONCE[ZOOMS] = {16, 16, 12, 10};    /* tiles made in a frame: far-off ones take longer */
-    const int treasure = g->map_open == MAP_TREASURE, missing = make_tiles(g, AT_ONCE[g->map_zoom]);
+    const int treasure = g->map_open >= MAP_TREASURE, missing = make_tiles(g, AT_ONCE[g->map_zoom]);
     const int x0 = left_dot(g), z0 = top_dot(g), dots = 1 << g->map_zoom;
     sheet(fb, treasure ? PAPER_OLD : PAPER);
     for (int y = 0; y < MAP_H; y++) {
@@ -469,7 +488,8 @@ int map_draw(Game *g, uint16_t *fb)
     snprintf(line, sizeof line, "%d blocks", 40 * dots);
     ui_text(fb, line, 52, 226, UI_WHITE);
     if (treasure) {
-        const int dx = g->hunt.x - FLOOR(g->player.x), dz = g->hunt.z - FLOOR(g->player.z);
+        const int temple = g->map_open == MAP_TEMPLE;
+        const int dx = (temple ? g->cross_x : g->hunt.x) - FLOOR(g->player.x), dz = (temple ? g->cross_z : g->hunt.z) - FLOOR(g->player.z);
         snprintf(line, sizeof line, "It lies %d blocks to the %s", far_off(dx, dz), way_name(dx, dz));
         ui_text(fb, line, SCREEN_W - 8 - draw_text_width(line, 1), 226, UI_HINT);
     } else {
@@ -495,6 +515,12 @@ uint32_t map_key(const Game *g)
 static int needle(const Game *g)
 {
     const int held = game_held(g);
+    if (held == I_LAST_COMPASS) {
+        if (!died_here(g))
+            return (int)(g->day_ms / 250) & 63;
+        const int to = heading((FIX(g->died.x) - g->player.x) / 4, (FIX(g->died.z) - g->player.z) / 4);
+        return ((to - g->player.yaw + ANGLE_STEPS / 128) & ANGLE_MASK) / (ANGLE_STEPS / 64);
+    }
     int has = held == I_COMPASS;
     if (held == I_MAP || held == I_TREASURE_MAP)
         for (int i = 0; i < HOTBAR_SLOTS; i++)

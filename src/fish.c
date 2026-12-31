@@ -1,6 +1,7 @@
 #include "fish.h"
 #include "gait.h"
 #include "game.h"
+#include "runes.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -73,7 +74,8 @@ static void pull_in(Game *g)
     const Fishing *const f = &g->fishing;
     int n, wear;
     const int item = fish_catch(game_rnd(g), &n, &wear);
-    const Slot s = {.item = (Item)item, .count = (uint8_t)n, .wear = (uint16_t)wear};
+    const Slot s = {.item = (Item)item, .count = (uint8_t)n, .wear = (uint16_t)wear,
+                    .enchant = item == I_RUNE_BOOK ? runes_roll(I_BOOK, 10 + (int)(game_rnd(g) % 20u), 1, game_rnd(g), 0) : 0};
     const fix dx = g->player.x - f->x, dy = g->player.y + FIX_ONE - f->y, dz = g->player.z - f->z;
     drops_toss(&g->drops, &s, f->x, f->y + F(20), f->z, dx, dy, dz);
     drops_xp(&g->drops, 1 + (int)(game_rnd(g) % 6u), g->player.x, g->player.y + FIX_ONE, g->player.z);
@@ -228,7 +230,7 @@ int fish_boxes(const Game *g, const Camera *eye, int outside, RBox *out, int max
     return n;
 }
 
-/* Of a hundred: 72 fish and 13 pufferfish, 10 things nobody wants, 4 good ones, and a treasure map. */
+/* Of a hundred: 52 cod, 20 salmon and 13 pufferfish, 10 things nobody wants, 4 good ones, and a treasure map. */
 int fish_catch(uint32_t r, int *n, int *wear)
 {
     static const Item JUNK[] = {I_STICK, I_STRING, I_LEATHER, I_BONES, I_ROD, I_LEATHER, I_STICK, I_STRING, I_BONES, I_ROD};
@@ -236,10 +238,10 @@ int fish_catch(uint32_t r, int *n, int *wear)
     const unsigned roll = r % 100u, more = r / 100u;
     *n = 1, *wear = 0;
     if (roll < 85)
-        return roll < 72 ? I_FISH : I_PUFFER;
+        return roll < 52 ? I_FISH : roll < 72 ? I_SALMON : I_PUFFER;
     if (roll == 99)
         return I_TREASURE_MAP;
-    const int item = roll < 95 ? JUNK[roll - 85] : GOOD[roll - 95];
+    const int item = roll < 95 ? JUNK[roll - 85] : roll == 95 && more % 2 ? I_RUNE_BOOK : roll == 96 && more % 4 == 0 ? I_SADDLE : GOOD[roll - 95];
     if (item == I_ROD)
         *wear = item_life(I_ROD) - 2 - (int)(more % 20u);             /* nearly worn out */
     else if (item == I_BOW)

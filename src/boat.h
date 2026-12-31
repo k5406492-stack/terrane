@@ -32,6 +32,8 @@ typedef struct {
 void boats_reset(Boats *b);
 int boats_count(const Boats *b);
 /* One put there: its number, or -1. */
+/* One on the water at (x, y, z), nobody using it: 0 if there is none, or no room. */
+int boats_lay(struct Game *g, int x, int y, int z, int yaw);
 int boats_put(Boats *b, int realm, fix x, fix y, fix z, int yaw);
 /* A loaded world: if you were in one, you still are. */
 void boats_loaded(struct Game *g);

@@ -10,17 +10,20 @@
 #include "world.h"
 
 #define ARROWS_MAX 5
+#define ARROW_MS 4000                /* in the air at most */
+#define ARROW_BOXES 5                /* of a trident; an arrow is one */
 
 typedef struct {
     fix x, y, z, vx, vy, vz;
     int ms;                      /* left to fly; 0: none */
     uint8_t points, force;       /* what it does; how hard it throws them back */
+    uint8_t trident;             /* your trident (temple.c): 1 on its way, 2 on its way back, through everything */
 } Arrow;
 
 typedef struct { Arrow a[ARROWS_MAX]; } Arrows;
 
 /* Where one ended: in monster foe, in animal beast, or (both -1) in a block or nowhere. */
-typedef struct { int foe, beast, block; fix x, y, z, from_x, from_z; uint8_t points, force; } ArrowHit;
+typedef struct { int foe, beast, block, at; fix x, y, z, from_x, from_z; uint8_t points, force, trident; } ArrowHit;     /* at: which arrow it was */
 
 void arrows_reset(Arrows *z);
 /* One from (x, y, z) the way yaw and pitch say; draw: how far the bow was drawn, 0 .. 256. */

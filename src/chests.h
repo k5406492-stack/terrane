@@ -6,6 +6,7 @@
 #include <stdint.h>
 #include "items.h"
 
+#define PACK_Y 255                        /* what a donkey carries is one too, at (its number, PACK_Y, 0) of the surface */
 #define CHEST_SLOTS 27                    /* three rows of nine */
 
 typedef struct {
@@ -21,7 +22,7 @@ typedef struct {
 
 /* what kind of place a chest of the land stands in, for what it holds */
 enum { LOOT_WILD, LOOT_HOME, LOOT_STORE, LOOT_FORGE, LOOT_HOLLOW, LOOT_EMBER, LOOT_TREASURE, LOOT_WRECK,
-       LOOT_MINE, LOOT_ROOM, LOOT_CITY /* 2.5: under the ground */, LOOT_STRONGHOLD, LOOT_END /* 2.7 */, LOOTS };
+       LOOT_MINE, LOOT_ROOM, LOOT_CITY /* 2.5: under the ground */, LOOT_STRONGHOLD, LOOT_END /* 2.7 */, LOOT_HOLD, LOOT_VAULT, LOOT_FAR_CITY /* 3.0 */, LOOTS };
 void chest_loot(uint32_t seed, int loot, int x, int y, int z, Slot s[CHEST_SLOTS]);
 
 /* Which one stands there: its number, -1 if none is kept. */

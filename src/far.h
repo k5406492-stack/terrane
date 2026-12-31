@@ -34,7 +34,8 @@ static const int8_t FAR_COST[FAR_LEVELS] = {3, 5, 9, 11};      /* (level 3: half
 /* A cell: bits 0-6 the ground's top block, 7-12 its y, 13-16 how far above it the lowest
  * block of a tree's crown is (0: no crown), 17-23 the crown's block, 24 whether the trunk
  * stands here, 25-31 the highest surface of it all (its top block's y + 1). The surface is
- * at the top so that the drawing's one test of most cells is quick. */
+ * at the top so that the drawing's one test of most cells is quick. With no crown, bits
+ * 17-18 are how the land there lies to the light (FAR_LIE): 0 towards it to 3 away. */
 #define FAR_CELL(block, y) ((uint32_t)(block) | (uint32_t)(y) << 7 | (uint32_t)((y) + 1) << 25)
 /* the crown over a cell of the ground: from lo to hi blocks above it */
 #define FAR_CROWNED(c, hi, lo, leaf, trunk)                                              \
@@ -47,6 +48,8 @@ static const int8_t FAR_COST[FAR_LEVELS] = {3, 5, 9, 11};      /* (level 3: half
 #define FAR_TRUNK(c) ((c) >> 24 & 1u)
 #define FAR_TOP(c) ((int)((c) >> 25))
 #define FAR_HI(c) (FAR_TOP(c) - 1 - FAR_Y(c))           /* 0: no crown */
+#define FAR_LIE(c) ((c) >> 17 & 3u)
+#define FAR_LEVEL 1u                                    /* ... of level ground */
 
 typedef struct {
     int cx, cz;                         /* the tile it is centred on */
@@ -73,16 +76,20 @@ void far_reset(FarMap *m, uint32_t seed);
  * for the world's chunks). Maps of another seed, or never reset, are emptied first. */
 int far_update(FarMap *m, const World *w, int x, int z, int budget);
 
-/* Where a level holds cell (cx, cz). Not row after row: rows 1 KB apart fall on the same few
- * lines of the calculator's 16 KB cache, so a walk north or south lost each cell before the
- * column beside it came by (the far land's reads from memory: 8600 a frame, 1000 so). Eight
- * cells along x share a line, 32 along z follow each other, then 4 along x, then the rest. */
+/* Work out how the land lies in rows j0 to j1 - 1 of n x n cells, in rows of stride, from
+ * each cell's neighbours across: reach cells off, those of the same rows and columns only. */
+void far_lie(uint32_t *cell, int stride, int n, int j0, int j1, int reach);
+
+/* Where a level holds cell (cx, cz). Not row after row: rows 1 KB apart fall on the same few lines of the calculator's
+ * 8 KB cache, so a walk north or south lost each cell before the column beside it came by. Four cells along x and two
+ * along z share a line, 64 along z follow each other, then the rest of x, then of z. (With one part fewer it is less to
+ * work out, but more is read from memory: no quicker on the calculator) */
 static inline int far_slot(int cx, int cz)
 {
-    return (cx & 7) | (cz & 31) << 3 | (cx & 0xF8) << 5 | (cz & 0xE0) << 8;
+    return (cx & 3) | (cz & 63) << 2 | (cx & 0xFC) << 6 | (cz & 0xC0) << 8;
 }
 /* ... for x in the low byte and z in the third of one word */
-#define FAR_AT(at) (((at) & 7) | ((at) >> 13 & 0xF8) | ((at) & 0xF8) << 5 | ((at) >> 8 & 0xE000))
+#define FAR_AT(at) (((at) & 3) | ((at) >> 14 & 0xFC) | ((at) & 0xFC) << 6 | ((at) >> 8 & 0xC000))
 static inline int far_tile(int l, int tx, int tz)       /* ... and level l's tile (tx, tz) */
 {
     const int m = (FAR_N >> FAR_TLOG[l]) - 1;

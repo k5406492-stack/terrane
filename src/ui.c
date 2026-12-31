@@ -179,9 +179,9 @@ void ui_hearts(uint16_t *fb, int x, int y, int n, int look)
         "krrrrrrrk"
         ".krrrrrk."
         "..kkkkk.."};
-    static const uint16_t FULL[] = {RGB(232, 24, 24), RGB(60, 120, 230), RGB(250, 70, 60), RGB(150, 206, 236), RGB(120, 178, 72)};
-    static const uint16_t SHINE[] = {RGB(255, 178, 168), RGB(220, 240, 255), RGB(255, 226, 220), RGB(240, 252, 255), RGB(214, 244, 160)};
-    static const uint16_t EDGE[] = {RGB(0, 0, 0), RGB(24, 40, 110), RGB(255, 255, 255), RGB(34, 54, 84), RGB(24, 40, 18)};
+    static const uint16_t FULL[] = {RGB(232, 24, 24), RGB(60, 120, 230), RGB(250, 70, 60), RGB(150, 206, 236), RGB(120, 178, 72), RGB(206, 96, 44)};
+    static const uint16_t SHINE[] = {RGB(255, 178, 168), RGB(220, 240, 255), RGB(255, 226, 220), RGB(240, 252, 255), RGB(214, 244, 160), RGB(250, 184, 120)};
+    static const uint16_t EDGE[] = {RGB(0, 0, 0), RGB(24, 40, 110), RGB(255, 255, 255), RGB(34, 54, 84), RGB(24, 40, 18), RGB(40, 18, 8)};
     const uint16_t full = FULL[look], light = SHINE[look], edge = EDGE[look], empty = RGB(56, 44, 44);
     for (int i = 0; i < 10; i++, x += 8) {
         const int left = n - 2 * i;

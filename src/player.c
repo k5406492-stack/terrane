@@ -60,7 +60,7 @@ static void grow(Extent *e, const fix lo[3], const fix hi[3])
 /* the parts of shaped block b, in the cell (bx, by, bz), that the body is in */
 static int in_shape(const World *w, Block b, const int c[3], const fix lo[3], const fix hi[3], Extent *ext)
 {
-    ShapeBox box[5];
+    ShapeBox box[SHAPE_BUMPS];
     const int n = shape_bumps(b, world_joins(w, c[0], c[1], c[2], b), box);
     int hit = 0;
     for (int i = 0; i < n; i++) {
@@ -89,8 +89,9 @@ static inline __attribute__((always_inline)) int touches(const World *w, fix x, 
     for (int bx = x0; bx <= x1; bx++)
         for (int bz = z0; bz <= z1; bz++) {
             /* (a fence reaches half way up the cell over it) */
-            if (world_loaded(w, bx, bz) && world_get(w, bx, y0 - 1, bz) == S_FENCE)
-                hit |= in_shape(w, S_FENCE, (const int[3]){bx, y0 - 1, bz}, lo, hi, ext);
+            const Block low = world_loaded(w, bx, bz) ? world_get(w, bx, y0 - 1, bz) : B_AIR;
+            if (shape_tall(low))
+                hit |= in_shape(w, low, (const int[3]){bx, y0 - 1, bz}, lo, hi, ext);
             for (int by = y0; by <= y1; by++) {
                 const Block b = world_get(w, bx, by, bz);
                 if (block_shaped(b)) {
@@ -136,7 +137,7 @@ void player_place(Player *p, const World *w, fix x, fix y, fix z)
     p->running = p->tap_ms = p->fwd_was = p->off_ms = 0;
     p->turn_v[0] = p->turn_v[1] = p->turn_rem[0] = p->turn_rem[1] = 0;
     p->step_phase = 0, p->step_amp = p->dip = p->dip_v = 0;
-    p->flying = p->up_ms = p->up_was = p->on_ladder = p->slowed = p->sneaking = p->jumped = p->gliding = 0, p->duck = 0;
+    p->lift_ms = p->flying = p->up_ms = p->up_was = p->on_ladder = p->slowed = p->sneaking = p->jumped = p->gliding = 0, p->duck = 0;
     while (box_hits(w, p->x, p->y, p->z) && p->y < FIX(WORLD_H))
         p->y += FIX_ONE;
     p->fall_top = p->y;
@@ -322,8 +323,9 @@ static void step(Player *p, const World *w, const Input *in, int ms)
     const int web = !p->flying && (at_feet == S_WEB || at_knee == S_WEB || world_get(w, FLOOR(p->x), FLOOR(p->y + P_EYE), FLOOR(p->z)) == S_WEB);
     const fix brewed = p->flying || p->in_water ? 256 : 256 + p->pace;
     const fix speed = (p->flying ? p->running ? 2 * FLY_SPEED : FLY_SPEED : p->in_water ? SWIM_SPEED : p->slowed ? WALK_SPEED / 4
-                       : p->sneaking ? SNEAK_SPEED : p->running ? RUN_SPEED : WALK_SPEED) * (web ? 2 : p->chill_ms || p->in_lava ? 5 : 8) / 8 * brewed / 256;
+                       : p->sneaking ? SNEAK_SPEED + WALK_SPEED * p->hush * 3 / 20 : p->running ? RUN_SPEED : WALK_SPEED) * (web ? 2 : p->chill_ms || p->in_lava ? 5 : 8) / 8 * brewed / 256;
     p->chill_ms = p->chill_ms > ms ? p->chill_ms - ms : 0;
+    p->lift_ms = p->lift_ms > ms ? p->lift_ms - ms : 0;
     const Block on = p->on_ground ? under_feet(p, w) : B_AIR;
     const fix acc = fmul(p->flying ? ACC_START : p->in_water ? ACC_SWIM : !p->on_ground ? ACC_AIR : on == B_ICE || on == B_PACKED_ICE ? ACC_ICE
                          : in->move_x || in->move_z ? ACC_START : ACC_STOP, dt);
@@ -352,6 +354,8 @@ static void step(Player *p, const World *w, const Input *in, int ms)
             const int under = water_at(w, p->x, p->y + FIX_FRAC(3, 4), p->z);
             p->vy = toward(p->vy, under ? FIX(3) : FIX_FRAC(12, 10), 40 * dt);
         }
+    } else if (p->lift_ms) {
+        p->vy = toward(p->vy, FIX_FRAC(9, 10), 14 * dt), p->fall_top = p->y;
     } else {
         const int soft = p->feather && p->vy <= 0;
         p->vy -= fmul(soft ? GRAVITY / 8 : GRAVITY, dt);

@@ -14,10 +14,12 @@ int lamp_of(Block b)
 {
     if (block_liquid(b))
         return liquid_kind(b) == LIQUID_LAVA ? 15 : liquid_kind(b) == LIQUID_GLOW ? 10 : 0;
+    if (b >= S_HOME)
+        return b == S_CAMPFIRE ? 15 : b == S_SMOKER + 1 ? 13 : shape_rod(b) ? 14 : b == S_SENSOR + 1 ? 3 : 0;
     if (shape_only(b))
         return shape_torch(b) ? 14 : shape_spark_torch(b) && b < S_SPARK_TORCH + 5 ? 7 : shape_portal(b) ? 11 : b == S_GATE ? 15 : shape_frame(b) ? 1 : b == S_VINE + 1 ? 14 : shape_lichen(b) ? 7 : shape_cluster(b) ? 5 : 0;
     switch (b) {
-    case B_LANTERN: case B_GLOWROCK: case B_LAMP_LIT: case B_JACK: case B_LAVA: return 15;
+    case B_LANTERN: case B_GLOWROCK: case B_LAMP_LIT: case B_JACK: case B_LAVA: case B_SEA_LAMP: return 15;
     case B_FURNACE_LIT: return 13;
     case B_GLOWCAP: return 12;
     case B_GLOWWATER: case B_RIFT_STONE: return 10;
@@ -25,6 +27,22 @@ int lamp_of(Block b)
     default: return 0;
     }
 }
+
+int lamp_whose(Block b)
+{
+    if (block_liquid(b))
+        return liquid_kind(b) == LIQUID_LAVA ? LAMP_ORANGE : LAMP_GREEN;
+    if (shape_only(b))
+        return shape_portal(b) || b == S_GATE || shape_cluster(b) ? LAMP_VIOLET : shape_lichen(b) ? LAMP_GREEN : LAMP_WARM;
+    switch (b) {
+    case B_LAVA: return LAMP_ORANGE;
+    case B_RUNE_TABLE: return LAMP_VIOLET;
+    case B_GLOWCAP: case B_GLOWWATER: case B_RIFT_STONE: case B_GLOW_MOSS: return LAMP_GREEN;
+    default: return LAMP_WARM;
+    }
+}
+
+#define LEVEL(cell) ((cell) & 15)
 
 void lamps_reset(Lamps *l)
 {
@@ -37,6 +55,7 @@ void lamps_reset(Lamps *l)
             l->cx[i][k] = l->cz[i][k] = NO_CHUNK;
     for (int b = 0; b < S_END; b++) {
         shines[b] = (uint8_t)lamp_of((Block)b);
+        shines[b] |= (uint8_t)(shines[b] ? lamp_whose((Block)b) << 4 : 0);
         /* light goes through what isn't a whole block, water, glass and leaves */
         stops[b] = block_firm((Block)b) && !block_shaped((Block)b) && !(b == B_GLASS || b == B_ICE ||
                    (block_plant((Block)b) && b != B_LOG && b != B_PALE_LOG && b != B_SAVANNA_LOG &&
@@ -109,15 +128,33 @@ static int spread(Lamps *l, const World *w, int n)
     while (l->head != l->tail && n-- > 0) {
         const uint32_t i = l->queue[l->head++ % LAMP_QUEUE];
         const uint32_t s = LAMP_SLOT(LAMP_AT(i));
-        const int v = l->cell[LAMP_AT(i)] - 1;
+        const int from = l->cell[LAMP_AT(i)], v = LEVEL(from) - 1;
         uint32_t near[6];
         if (v < 1 || !here(l, i, s))   /* (a chunk that has gone since) */
             continue;
+        const uint8_t now = (uint8_t)(v | (from & 0x30));
+        const uint32_t x = i >> (WORLD_XZ_LOG + WORLD_H_LOG) & (CHUNK - 1), z = i >> WORLD_H_LOG & (CHUNK - 1), y = i & (WORLD_H - 1);
+        if (x - 1 < CHUNK - 2 && z - 1 < CHUNK - 2 && y - 1 < WORLD_H - 2) {
+            /* (well inside its chunk, as most are: the six lie the same way in both maps, in the order `around` has them) */
+            static const int32_t BY[6][2] = {{STEP_X, CHUNK * LAMP_SLOTS * WORLD_H}, {-(int32_t)STEP_X, -CHUNK * LAMP_SLOTS * WORLD_H},
+                                             {STEP_Z, WORLD_H}, {-(int32_t)STEP_Z, -WORLD_H}, {1, 1}, {-1, -1}};
+            uint8_t *const c = &l->cell[LAMP_AT(i)];
+            const uint8_t *const b = &w->blocks[i];
+            for (int k = 0; k < 6; k++) {
+                if (LEVEL(c[BY[k][1]]) >= v || stops[b[BY[k][0]]])
+                    continue;
+                c[BY[k][1]] = now;
+                if (v > 1 && l->tail - l->head < LAMP_QUEUE)
+                    l->queue[l->tail++ % LAMP_QUEUE] = i + (uint32_t)BY[k][0];
+            }
+            l->any[s] = 1;
+            continue;
+        }
         for (int k = around(l, i, near) - 1; k >= 0; k--) {
             const uint32_t j = near[k], at = LAMP_AT(j);
-            if (l->cell[at] >= v || stops[w->blocks[j]])
+            if (LEVEL(l->cell[at]) >= v || stops[w->blocks[j]])
                 continue;
-            l->cell[at] = (uint8_t)v;
+            l->cell[at] = now;
             l->any[LAMP_SLOT(at)] = 1;
             /* (a full queue: six at most for the one taken out; what is left waits its turn) */
             if (v > 1 && l->tail - l->head < LAMP_QUEUE)
@@ -130,7 +167,7 @@ static int spread(Lamps *l, const World *w, int n)
 static void source(Lamps *l, const World *w, uint32_t i, int v)
 {
     const uint32_t at = LAMP_AT(i);
-    if (l->cell[at] >= v)
+    if (LEVEL(l->cell[at]) >= LEVEL(v))
         return;
     l->cell[at] = (uint8_t)v;
     l->any[LAMP_SLOT(at)] = 1;
@@ -150,7 +187,7 @@ static void light_chunk(Lamps *l, const World *w, int cx, int cz)
         for (int z = 0; z < CHUNK; z++) {
             const uint32_t c = WIDX(sx * CHUNK + x, 0, sz * CHUNK + z);
             const uint8_t *const b = &w->blocks[c];
-            const int top = w->cols[c >> WORLD_H_LOG];
+            const int top = w->cols[col_place(c >> WORLD_H_LOG)];
             for (int y = 0; y < top; y++)
                 if (shines[b[y]])
                     source(l, w, c + (uint32_t)y, shines[b[y]]);
@@ -170,7 +207,7 @@ static void light_chunk(Lamps *l, const World *w, int cx, int cz)
             for (int y = 0; y < WORLD_H; y++) {
                 const uint32_t i = WIDX(wx * CHUNK + (dx ? dx > 0 ? 0 : CHUNK - 1 : a), y,
                                         wz * CHUNK + (dz ? dz > 0 ? 0 : CHUNK - 1 : a));
-                if (l->cell[LAMP_AT(i)] > 1)
+                if (LEVEL(l->cell[LAMP_AT(i)]) > 1)
                     push(l, w, i);
             }
     }
@@ -183,7 +220,7 @@ static void block_changed(Lamps *l, const World *w, uint32_t i)
     static struct { uint32_t i; uint8_t v; } gone[LAMP_QUEUE];
     uint32_t near[6];
     int head = 0, tail = 0;
-    const int was = l->cell[LAMP_AT(i)];
+    const int was = LEVEL(l->cell[LAMP_AT(i)]);
     l->cell[LAMP_AT(i)] = 0;
     if (was)
         gone[tail].i = i, gone[tail++].v = (uint8_t)was;
@@ -192,7 +229,7 @@ static void block_changed(Lamps *l, const World *w, uint32_t i)
         const uint32_t from = gone[head++].i;
         for (int k = around(l, from, near) - 1; k >= 0; k--) {
             const uint32_t j = near[k];
-            const int u = l->cell[LAMP_AT(j)];
+            const int u = LEVEL(l->cell[LAMP_AT(j)]);
             if (!u)
                 continue;
             if (u < v && tail < LAMP_QUEUE) {
@@ -214,7 +251,7 @@ static void block_changed(Lamps *l, const World *w, uint32_t i)
             source(l, w, i, own);
         if (!stops[w->blocks[i]])
             for (int k = around(l, i, near) - 1; k >= 0; k--)
-                if (l->cell[LAMP_AT(near[k])] > 1)
+                if (LEVEL(l->cell[LAMP_AT(near[k])]) > 1)
                     push(l, w, near[k]);
     }
 }
@@ -282,5 +319,5 @@ int lamps_at(const Lamps *l, const World *w, int x, int y, int z)
     if (!l->cell || (unsigned)y >= WORLD_H || !world_loaded(w, x, z))
         return 0;
     const uint32_t i = WIDX(x, y, z);
-    return here(l, i, LAMP_SLOT(LAMP_AT(i))) ? l->cell[LAMP_AT(i)] : 0;
+    return here(l, i, LAMP_SLOT(LAMP_AT(i))) ? LEVEL(l->cell[LAMP_AT(i)]) : 0;
 }

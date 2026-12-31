@@ -80,7 +80,7 @@ void water_shift(Water *wt, int up)
 static int washes(Block b)
 {
     return b == B_BERRY_BUSH || b == B_WHEAT ||
-           (shape_only(b) && !shape_solid(b) && !shape_flow(b) && !shape_ladder(b) && !shape_door(b) && !shape_portal(b) && b != S_GATE);
+           (shape_only(b) && !shape_solid(b) && !shape_flow(b) && !shape_ladder(b) && !shape_door(b) && !shape_portal(b) && b != S_GATE && !shape_sign(b));
 }
 static int enters(Block b) { return b == B_AIR || washes(b); }
 
