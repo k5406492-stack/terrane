@@ -106,6 +106,9 @@ static const struct {
                   PACE(0, 0), DEG(0), I_SHELL, 0, 1, I_SHELL},
     [F_DRAGON] = {"Dragon", S_SWOOPS, 200, 10, 70, 24, 24, 0, 16, 9, 0, 0, 0, 0, 0, 0, PACE(110, 170), DEG(100), 0, 0, 0, 0},
     [F_CRYSTAL] = {"Crystal", S_SWOOPS, 1, 0, 0, 32, 13, 0, 16, 9, 0, 0, 0, 0, 0, 0, PACE(0, 0), 0, 0, 0, 0, 0},
+    [F_BLIGHT] = {"Blight", S_SWOOPS, 255, 8, 70, 56, 10, 0, 16, 9, 0, 0, 0, 1, 0, 0, PACE(70, 80), DEG(160), 0, 0, 0, 0},
+    [F_GALE] = {"Gale", S_THROWS, 30, 1, 20, 28, 5, 0, 16, 1, 1, 0, 0, 0, 500, 1500,
+                PACE(12, 26), DEG(360), I_GALE_ROD, 1, 2, I_GALE_ROD},
 #undef PACE
 };
 
@@ -345,8 +348,8 @@ static void hit_you(Foes *z, const Foe *f, int points, fix push, fix up)
 
 /* what each shoots or throws: how fast, how much it falls */
 static int burns(int kind) { return kind == F_CINDER || kind == F_DRIFTER; }
-static fix shot_speed(int kind) { return kind == F_LURKER ? BOLT_SPEED : FIX(kind == F_DRIFTER ? 10 : kind == F_CINDER || kind == F_WITCH ? 9 : 15); }
-static fix shot_pull(int kind) { return burns(kind) || kind == F_LURKER ? 0 : STONE_PULL; }
+static fix shot_speed(int kind) { return kind == F_LURKER ? BOLT_SPEED : FIX(kind == F_DRIFTER ? 10 : kind == F_CINDER || kind == F_WITCH ? 9 : kind == F_GALE ? 12 : 15); }
+static fix shot_pull(int kind) { return burns(kind) || kind == F_LURKER || kind == F_GALE ? 0 : STONE_PULL; }
 static int shot_bite(int kind) { return KINDS[kind].bite; }
 
 /* one goes from it at your chest */
@@ -378,7 +381,8 @@ static void burst_colour(int kind, int *r, int *g, int *b)
         {188, 226, 244}, {140, 120, 150}, {104, 112, 132}, {226, 190, 110}, {60, 84, 100}, {84, 146, 128},
         {84, 80, 92}, {236, 120, 40}, {92, 86, 102},
         {255, 164, 52}, {240, 214, 206}, {214, 140, 118}, {150, 60, 52},
-        [F_AXER] = {96, 112, 122}, {60, 58, 72}, {160, 184, 202}, {96, 96, 94}, {214, 140, 118}, {178, 102, 82}, {92, 142, 128}, {176, 170, 146}, {214, 196, 226}};
+        [F_AXER] = {96, 112, 122}, {60, 58, 72}, {160, 184, 202}, {96, 96, 94}, {214, 140, 118}, {178, 102, 82}, {92, 142, 128}, {176, 170, 146}, {214, 196, 226},
+        [F_BLIGHT] = {58, 54, 62}, [F_GALE] = {178, 206, 226}};
     *r = C[kind][0], *g = C[kind][1], *b = C[kind][2];
 }
 
@@ -440,6 +444,8 @@ static void shots_update(Foes *z, const World *w, const Prey *you, Chips *chips,
                 z->blow.by = s->kind, z->blow.who = 0;
                 if (s->kind == F_FROST || s->kind == F_WITCH)
                     z->blow.chill_ms = 2500;
+                if (s->kind == F_GALE)
+                    z->blow.vx = s->vx * 2 / 3, z->blow.vz = s->vz * 2 / 3, z->blow.vy = FIX(9);
                 if (s->kind == F_LURKER)
                     z->blow.lift_ms = 10000, z->blow.vy = 0;
             }
@@ -447,6 +453,8 @@ static void shots_update(Foes *z, const World *w, const Prey *you, Chips *chips,
                 block_solid(world_get(w, FLOOR(s->x), FLOOR(s->y), FLOOR(s->z)))) {
                 chips_puff(chips, s->x - fmul(s->vx, t), s->y - fmul(s->vy, t), s->z - fmul(s->vz, t),
                            FIX_ONE / 16, r, g, b, 5);
+                if (s->kind == F_GALE)
+                    z->gust = hits ? 2 : 1, z->gust_x = s->x - fmul(s->vx, t), z->gust_y = s->y - fmul(s->vy, t), z->gust_z = s->z - fmul(s->vz, t);
                 if (s->kind == F_DRIFTER && !z->blast)
                     z->blast = 2, z->blast_x = FLOOR(s->x - fmul(s->vx, t)), z->blast_y = FLOOR(s->y - fmul(s->vy, t)), z->blast_z = FLOOR(s->z - fmul(s->vz, t));
                 s->ms = 0;
@@ -665,6 +673,16 @@ static fix on_foot(Foes *z, Foe *f, const World *w, const Prey *you, const Aim *
             if (!f->dodge_ms)
                 f->want = (a->to + (f->side ? DEG(75) : -DEG(75))) & ANGLE_MASK;
             return KINDS[f->kind].walk * 2;
+        }
+    }
+    if (f->kind == F_GALE) {                        /* it is never long in one place */
+        f->blink_ms = f->blink_ms > dt ? f->blink_ms - dt : 0;
+        if (!f->blink_ms && !f->air) {
+            const int to = (a->to + (a->d < FIX(5) ? DEG(180) : 0) + rnd_in(z, -DEG(100), DEG(100))) & ANGLE_MASK;
+            leap(f, to, FIX(rnd_in(z, 4, 8)), FIX(rnd_in(z, 7, 10)));
+            f->blink_ms = rnd_in(z, 1100, 2600);
+            chips_puff(chips, f->x, f->y + FIX_ONE / 8, f->z, FIX_ONE / 2, 214, 230, 240, 6);
+            return 0;
         }
     }
     if (style == S_THROWS) {
@@ -921,6 +939,22 @@ void foes_shove(Foes *z, int i, int level)
     Foe *f = &z->f[i];
     if (f->alive && KINDS[f->kind].weight < 8)
         f->vx += f->vx / 2 * level, f->vz += f->vz / 2 * level;
+}
+
+int foes_return(Foes *z, int i, fix x, fix y, fix zz)
+{
+    const Foe *const f = &z->f[i];
+    int at = -1;
+    for (int k = 0; k < SHOTS_MAX; k++)
+        if (!z->s[k].ms)
+            at = k;
+    if (at < 0)
+        return 0;
+    const int to = heading(x - f->x, zz - f->z);
+    const fix d = fmul(x - f->x, fsin(to)) + fmul(zz - f->z, fcos(to)), fast = FIX(15), t = fdiv(d < FIX_ONE ? FIX_ONE : d, fast), y0 = f->y + tall_of(f) * 2 / 3;
+    z->s[at] = (Shot){.x = f->x + fsin(to) * 3 / 4, .y = y0, .z = f->z + fcos(to) * 3 / 4, .vx = fmul(fsin(to), fast), .vz = fmul(fcos(to), fast),
+                      .vy = fdiv(y - y0, t) + fmul(STONE_PULL, t) / 2, .ms = 2600, .kind = F_SKELETON};
+    return 1;
 }
 
 void foes_throw(Foes *z, int i, fix vx, fix vy, fix vz)
@@ -1310,7 +1344,7 @@ void foes_wake(Foes *z, int i)
 
 void foes_update(Foes *z, const World *w, const Prey *you, Chips *chips, int dt)
 {
-    z->blow = (Blow){0}, z->blast = 0, z->warns = 0;
+    z->blow = (Blow){0}, z->blast = 0, z->gust = 0, z->warns = 0;
     if (!you->prey) {
         for (int i = 0; i < FOES_MAX; i++)
             z->f[i].alive = 0;
@@ -1671,6 +1705,10 @@ int foes_boxes(const Foes *z, int group, RBox *out, int max)
         RBox *b = &out[n++];
         int r, g, bl;
         burst_colour(s->kind, &r, &g, &bl);
+        if (s->kind == F_GALE) {
+            *b = (RBox){.x = s->x, .y = s->y, .z = s->z, .hx = FIX_ONE / 6, .hy = FIX_ONE / 6, .hz = FIX_ONE / 6, .yaw = s->ms * 4 & ANGLE_MASK, .r = 214, .g = 230, .b = 242, .glow = 1};
+            continue;
+        }
         const int arrow = s->kind == F_SKELETON || s->kind == F_FROST || s->kind == F_RAIDER, ball = s->kind == F_DRIFTER;
         *b = (RBox){.x = s->x, .y = s->y, .z = s->z, .r = (uint8_t)r, .g = (uint8_t)g, .b = (uint8_t)bl, .glow = !arrow};
         const int brew = s->kind == F_WITCH;

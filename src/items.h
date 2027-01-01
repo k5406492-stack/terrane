@@ -88,6 +88,13 @@ enum {
     I_BLOOM = I_RUG + 6, I_VOID_FRUIT, I_POPPED, I_VOID_ROD, I_SHELL,
     I_BOX,                                                       /* + its colour; enchant: which box's things are in it (chests.h, BOX_Y) */
     I_SENSOR = I_BOX + 6, I_ECHO, I_LAST_COMPASS,
+    /* 3.1 */
+    I_TROVE,
+    I_SKULL = I_TROVE, I_STAR, I_BEACON,
+    I_BRUSH, I_VASE,                                             /* (a pot's pictures: its slot's enchant, 4 bits a side) */
+    I_SHERD,                                                     /* SHERDS of them */
+    I_KEY = I_SHERD + 8, I_GALE_ROD, I_CHARGE, I_CORE, I_MACE,   /* out of the trial chambers */
+    I_MANSION_MAP,
     I_NEW_END,
     I_END = I_NEW_END
 };
@@ -127,8 +134,9 @@ typedef struct {
 
 /* What an umbrite thing becomes with emberite and a pattern (0: nothing); is it of emberite? */
 int item_forged(int i);
-/* its Slot.enchant is no rune: a potion's strength, the number of a lurker's box */
-static inline int item_tagged(int i) { return item_potion(i) || (i >= I_BOX && i < I_SENSOR); }
+#define SHERDS 8
+/* its Slot.enchant is no rune: a potion's strength, the number of a lurker's box, the pictures of a pot */
+static inline int item_tagged(int i) { return item_potion(i) || (i >= I_BOX && i < I_SENSOR) || i == I_VASE; }
 static inline int item_emberite(int i) { return i == I_EMBER_SCRAP || i == I_EMBERITE || (i >= I_FORGED && i < I_CLAD + 4) || i == ITEM_OF(B_EMBERITE_ORE); }
 static inline int item_is_block(int i) { return i > B_AIR && item_cube(i) != 0; }
 /* Is this a real item: a block you can hold (not air, water or a door's top half) or one of I_STICK..? */
@@ -215,7 +223,7 @@ int inv_count(const Slot *inv, int want);             /* want may be a group (RG
 void inv_take(Slot *inv, int want, int n);            /* takes from the backpack first */
 
 /* Recipes. An ingredient may be a group: any log, any sand. */
-enum { RG_ANY_LOG = 1000, RG_ANY_SAND, RG_ANY_PLANKS, RG_ANY_WOOL };
+enum { RG_ANY_LOG = 1000, RG_ANY_SAND, RG_ANY_PLANKS, RG_ANY_WOOL, RG_ANY_POTTERY /* in the grid only: a pot of bricks and sherds */ };
 #define NEEDS 4
 typedef struct {
     Item item;                    /* what you get */

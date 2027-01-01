@@ -20,7 +20,7 @@ const uint8_t BLOCK_SHAPED[S_END] = {
     [S_WART ... S_WART + WART_STAGES - 1] = 1, [S_BREWER ... S_BREWER + 7] = 2,
     [S_NEW ... S_SIGN - 1] = 2, [S_SIGN ... S_ANVIL - 1] = 1, [S_ANVIL ... S_CROP - 1] = 2, [S_CROP ... S_HOPPER - 1] = 1, [S_HOPPER ... S_SEA - 1] = 2, [S_SEA ... S_SEA_END - 1] = 1, [S_SNOW ... S_HOME - 1] = 2,
     [S_HOME ... S_HANG - 1] = 2, [S_HANG ... S_STAND - 1] = 1, [S_STAND ... S_RUG - 1] = 2, [S_RUG ... S_STALK - 1] = 1, [S_STALK] = 2, [S_BLOOM] = 2,
-    [S_ROD ... S_END - 1] = 2
+    [S_ROD ... S_TROVE - 1] = 2, [S_SKULL ... S_SKULL + 7] = 1, [S_BEACON ... S_END - 1] = 2
 };
 
 static const uint8_t MAT_BLOCK[MATS] = {B_PLANKS, B_COBBLE, B_BRICKS, B_DARK_PLANKS, B_SAVANNA_PLANKS, B_PALE_PLANKS, B_RAIN_PLANKS, B_STONE,
@@ -74,8 +74,22 @@ static Block home_like(Block b)
          : shape_rod(b) ? B_QUARTZ : shape_sensor(b) ? B_MURK : B_PLANKS;
 }
 
+/* ---- 3.1: what is hidden, and what guards it ---- */
+static const char *trove_name(Block b)
+{
+    return shape_skull(b) ? "Dark Skull" : b == S_BEACON ? "Beacon" : shape_loose(b) ? b < S_LOOSE + LOOSE_STEPS ? "Loose Sand" : "Loose Gravel"
+         : shape_vase(b) ? "Painted Pot" : shape_trial(b) ? "Trial Cage" : "Vault";
+}
+
+static Block trove_like(Block b)
+{
+    return shape_skull(b) ? B_COAL_BLOCK : b == S_BEACON ? B_GLASS : shape_loose(b) ? b < S_LOOSE + LOOSE_STEPS ? B_SAND : B_GRAVEL : shape_vase(b) ? B_BRICKS : B_TUFF_BRICKS;
+}
+
 static const char *new_name(Block b)
 {
+    if (b >= S_TROVE)
+        return trove_name(b);
     if (b >= S_HOME)
         return home_name(b);
     static const char *const SLABS[MATS_2] = {"Dark Slab", "Savanna Slab", "Pale Slab", "Rainforest Slab", "Stone Slab", "Stone Brick Slab", "Mossy Slab",
@@ -127,6 +141,8 @@ const char *shape_name(Block b)
 
 Block shape_like(Block b)
 {
+    if (b >= S_TROVE)
+        return trove_like(b);
     if (b >= S_HOME)
         return home_like(b);
     if (b >= S_NEW && !shape_slab(b) && !shape_stairs(b))
@@ -326,6 +342,15 @@ static int banner_parts(Block b, int joins, ShapePart *out)
     static const uint8_t ON[BANNER_PATTERNS][2][4] = {{{0}}, {{6, 10, 0, 28}}, {{1, 15, 11, 17}}, {{6, 10, 0, 28}, {1, 15, 11, 17}}, {{1, 15, 19, 28}}, {{1, 15, 0, 9}},
                                                       {{8, 15, 0, 28}}, {{4, 12, 10, 18}, {6, 10, 8, 20}}};
     const int low = upper ? 14 : 0, base = upper ? y0 : y1 - 14;
+    if ((joins >> 3 & 63) == RAIDERS_BANNER) {           /* a grim face: brows, eyes, a long nose */
+        static const uint8_t FACE[5][4] = {{4, 12, 19, 20}, {4, 6, 16, 18}, {10, 12, 16, 18}, {7, 9, 9, 18}, {4, 12, 5, 7}};
+        for (int i = 0; i < 5; i++) {
+            const int from = FACE[i][2] - low < 0 ? 0 : FACE[i][2] - low, to = FACE[i][3] - low > 14 ? 14 : FACE[i][3] - low;
+            if (from < to)
+                out[n++] = along(x, FACE[i][0], base + from, front, FACE[i][1], base + to, front + 1, BLOCK_TEX[i == 3 ? B_STONE : B_BLACK_WOOL][1]);
+        }
+        return n;
+    }
     for (int i = 0; i < 2 && pattern; i++) {
         const uint8_t *const o = ON[pattern][i];
         int from = o[2] - low, to = o[3] - low;
@@ -503,10 +528,53 @@ static int home_parts(Block b, int joins, ShapePart *out)
     return n;
 }
 
+static int trove_parts(Block b, int joins, ShapePart *out)
+{
+    int n = 0;
+    if (shape_skull(b)) {
+        const int side = (b - S_SKULL) & 3, wall = (b - S_SKULL) & 4, t = SPRITE + SPR_SKULL, face = SPRITE + SPR_SKULL_FACE;
+        const int dx = wall ? -4 * SIDE_STEP[side][0] : 0, dz = wall ? -4 * SIDE_STEP[side][1] : 0, y = wall ? 4 : 0;
+        out[n++] = box(4 + dx, y, 4 + dz, 12 + dx, y + 8, 12 + dz, t, t, t);
+        const int front = 1 << (2 * (side < SIDE_N ? 0 : 2) + (side & 1));       /* its face has a picture of its own */
+        out[0].shift[0] = (int8_t)-dx, out[0].shift[1] = (int8_t)-y, out[0].shift[2] = (int8_t)-dz, out[0].hide = (uint8_t)front;
+        out[n++] = out[0];
+        out[1].tex[1] = (uint16_t)face, out[1].hide = (uint8_t)(63 & ~front);
+    } else if (b == S_BEACON) {
+        const int g = SPRITE + SPR_GLASS, c = SPRITE + SPR_BEACON;
+        out[n++] = box(2, 0, 2, 14, 3, 14, TEX_OBSIDIAN, TEX_OBSIDIAN, TEX_OBSIDIAN);
+        out[n++] = box(3, 3, 3, 13, 14, 13, c, c, c);
+        out[n++] = box(0, 0, 0, 16, 16, 16, g, g, g);
+    } else if (shape_loose(b)) {
+        const int t = SPRITE + SPR_LOOSE_0 + b - S_LOOSE;
+        out[n++] = box(0, 0, 0, 16, 16, 16, t, t, t);
+    } else if (shape_vase(b)) {
+        const int t = SPRITE + SPR_VASE;
+        out[n++] = box(1, 0, 1, 15, 13, 15, SPRITE + SPR_VASE_TOP, t, t);
+        out[n - 1].hide = 0x33;                       /* (each side has its own picture) */
+        for (int k = 0; k < 4; k++) {                 /* in front, to the left, behind, to the right of the side it looks to */
+            static const uint8_t ROUND[4][4] = {{SIDE_W, SIDE_S, SIDE_E, SIDE_N}, {SIDE_E, SIDE_N, SIDE_W, SIDE_S}, {SIDE_N, SIDE_W, SIDE_S, SIDE_E}, {SIDE_S, SIDE_E, SIDE_N, SIDE_W}};
+            const int side = ROUND[(b - S_VASE) & 3][k], axis = side < SIDE_N ? 0 : 2;
+            out[n] = box(1, 0, 1, 15, 13, 15, t, SPRITE + SPR_VASE + (joins >> (4 * k) & 15) % 9, t);
+            out[n++].hide = (uint8_t)(63 & ~(1 << (2 * axis + (side & 1))));
+        }
+        out[n++] = box(5, 13, 5, 11, 14, 11, t, t, t);
+        out[n++] = box(4, 14, 4, 12, 16, 12, SPRITE + SPR_VASE_TOP, t, t);
+    } else if (shape_trial(b)) {
+        const int k = b - S_TRIAL, t = SPRITE + (k == 1 ? SPR_TRIAL_ON : SPR_TRIAL), top = SPRITE + (k == 1 ? SPR_TRIAL_TOP_ON : k ? SPR_TRIAL_TOP_REST : SPR_TRIAL_TOP);
+        out[n++] = box(0, 0, 0, 16, 16, 16, top, t, TEX_TUFF_BRICKS);
+    } else if (shape_vault(b)) {
+        const int k = b - S_VAULT, t = SPRITE + (k == 1 ? SPR_VAULT_OPEN : k ? SPR_VAULT_DONE : SPR_VAULT);
+        out[n++] = box(0, 0, 0, 16, 16, 16, SPRITE + SPR_VAULT_TOP, t, TEX_TUFF_BRICKS);
+    }
+    return n;
+}
+
 static int new_parts(Block b, int joins, ShapePart *out)
 {
     int n = 0;
-    if (b >= S_HOME) {
+    if (b >= S_TROVE) {
+        return trove_parts(b, joins, out);
+    } else if (b >= S_HOME) {
         return home_parts(b, joins, out);
     } else if (b >= S_SNOW) {
         out[n++] = box(0, 0, 0, 16, 2 * snow_high(b), 16, TEX_SNOW, TEX_SNOW, TEX_SNOW);
@@ -901,6 +969,9 @@ int shape_bumps(Block b, int joins, ShapeBox *out)
     } else if (shape_slab(b)) {
         const int up = slab_up(b) ? 8 : 0;
         out[n++] = sixteenths(0, up, 0, 16, up + 8, 16);
+    } else if (shape_trove(b)) {
+        if (!shape_skull(b))
+            out[n++] = shape_vase(b) ? sixteenths(1, 0, 1, 15, 16, 15) : sixteenths(0, 0, 0, 16, 16, 16);
     } else if (b >= S_HOME && b < S_STAND) {
         if (shape_pot(b))
             out[n++] = sixteenths(5, 0, 5, 11, 6, 11);

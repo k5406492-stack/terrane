@@ -2084,7 +2084,10 @@ static void test_survival(Game *g)
                                    I_WATER_BUCKET, I_LAVA_BUCKET, I_MILK_BUCKET, I_FISH, I_TREASURE_MAP,
                                    I_WEB, I_LICHEN, I_ROOTS /* with shears */,
                                    I_PEARL, I_FRAME /* creative */, I_WINGS, I_EGG, I_WART, I_TEAR, I_SPIDER_EYE, I_PUFFER, I_FOOT, I_MEMBRANE, I_LOADED,
-                                   I_RUNE_BOOK /* chests, fishing */, I_SEAGRASS, I_SALMON, I_CORAL, I_CORAL + 1, I_CORAL + 2, I_CORAL + 3, I_CORAL + 4 /* test_sea */, I_SADDLE, I_BARDING, I_BARDING + 1, I_BARDING + 2 /* chests */, I_SCUTE /* test_pets */, I_CHARM /* a spellcaster's */, I_PATTERN /* the hold */, I_FORGED, I_FORGED + 1, I_FORGED + 2, I_FORGED + 3, I_FORGED + 4, I_CLAD, I_CLAD + 1, I_CLAD + 2, I_CLAD + 3 /* the anvil: test_keeps */, I_TRIDENT, I_SEA_SHARD, I_SEA_CRYSTALS /* a sentinel's */, I_SEA_MAP /* a cartographer's */, I_SHELL, I_BOX + 1, I_BOX + 2, I_BOX + 3, I_BOX + 4, I_BOX + 5 /* dyed: test_home */, I_SENSOR, I_ECHO /* the buried city */};
+                                   I_RUNE_BOOK /* chests, fishing */, I_SEAGRASS, I_SALMON, I_CORAL, I_CORAL + 1, I_CORAL + 2, I_CORAL + 3, I_CORAL + 4 /* test_sea */, I_SADDLE, I_BARDING, I_BARDING + 1, I_BARDING + 2 /* chests */, I_SCUTE /* test_pets */, I_CHARM /* a spellcaster's */, I_PATTERN /* the hold */, I_FORGED, I_FORGED + 1, I_FORGED + 2, I_FORGED + 3, I_FORGED + 4, I_CLAD, I_CLAD + 1, I_CLAD + 2, I_CLAD + 3 /* the anvil: test_keeps */, I_TRIDENT, I_SEA_SHARD, I_SEA_CRYSTALS /* a sentinel's */, I_SEA_MAP /* a cartographer's */, I_SHELL, I_BOX + 1, I_BOX + 2, I_BOX + 3, I_BOX + 4, I_BOX + 5 /* dyed: test_home */, I_SENSOR, I_ECHO /* the buried city */,
+                                   I_STAR, I_KEY, I_GALE_ROD, I_CORE, I_MANSION_MAP /* 3.1, trove_tests.h */};
+    for (int k = 0; k < SHERDS; k++)
+        had[I_SHERD + k] = 1;
     for (int k = 0; k < 2 * BREWS; k++)            /* (test_brewing: from a stand) */
         had[I_POTION + k] = 1;
     for (int i = 0; i < (int)(sizeof ELSE / sizeof *ELSE); i++)
@@ -2766,6 +2769,18 @@ static uint32_t check_again(const uint8_t *b, long len)
 static void save_sum(uint8_t *buf, long len);
 /* how long what version 14 has at a save's end is: a number of parts, each its number, its length and that many bytes */
 static uint32_t le32(const uint8_t *q) { return q[0] | (uint32_t)q[1] << 8 | (uint32_t)q[2] << 16 | (uint32_t)q[3] << 24; }
+static long parts_14(const uint8_t *buf, long len);
+/* where what is in that part of a save starts (0: it isn't there) */
+static long part_from(const uint8_t *buf, long len, uint32_t what)
+{
+    long p = len - parts_14(buf, len);
+    int n = (int)le32(buf + p);
+    for (p += 4; n--; p += 8 + (long)le32(buf + p + 4))
+        if (le32(buf + p) == what)
+            return p + 8;
+    return 0;
+}
+
 static long parts_14(const uint8_t *buf, long len)
 {
     for (long from = len - 12; from > 0; from--) {
@@ -2888,7 +2903,7 @@ static void test_save(void)
           info.x == a.player.x && info.y == a.player.y && info.z == a.player.z &&
           info.yaw == a.player.yaw && info.pitch == a.player.pitch && info.slot == 5 &&
           info.inv[3].item == B_CHEST && info.inv[3].count == 17 && info.mode == MODE_SURVIVAL &&
-          info.health == 13 && info.version == 14 && info.spawn_z == FIX(44) + 77 &&
+          info.health == 13 && info.version == 15 && info.spawn_z == FIX(44) + 77 &&
           info.day_ms == 412345, "save reads back: seed %u, %ld changes in %ld chunks",
           (unsigned)info.seed, info.changes, info.chunks);
     printf("  save: %ld bytes for %ld changed blocks in %ld chunks\n", len, info.changes,
@@ -5017,7 +5032,7 @@ static long as_11(uint8_t *buf, long len)
         at += 12 + 6 * buf[at + 10];
     at += 4 + 4 * buf[at] + 64 + 2 * (BAG_SLOTS - 24) + 4 * BAG_SLOTS + 6 * ARMOUR_SLOTS;
     memmove(buf + at, buf + at + 6, (size_t)(len - at - 6));
-    len -= 6 + 8 * EFFECTS + 4 + 4 + 4;       /* (no stand, no sign, no slot with several runes) */
+    len -= 6 + 8 * EFFECTS_12 + 4 + 4 + 4;       /* (no stand, no sign, no slot with several runes) */
     memcpy(buf, "STRATA WORLD 11\n", 16);
     save_sum(buf, len);
     return len;
@@ -5236,7 +5251,7 @@ static void test_chests(void)
     uint8_t *buf = malloc((size_t)len);
     CHECK(save_write(g, buf) == len, "a save's size with chests");
     SaveInfo info;
-    CHECK(save_check(buf, len, &info) == 0 && info.version == 14 && info.chests == 2 && info.areas == 1, "it checks out");
+    CHECK(save_check(buf, len, &info) == 0 && info.version == 15 && info.chests == 2 && info.areas == 1, "it checks out");
     worldgen_free_land();
     CHECK(game_load(&b, buf, len) == 0, "loaded");
     int ax = 0, az = 0;
@@ -6938,7 +6953,7 @@ static void test_lush_land(void)
     const uint32_t seed = 20261218;
     worldgen_set_land(LAND_LUSH);
     long canes = 0, tall = 0, layers = 0, wild = 0, dry = 0, halves = 0, loose = 0;
-    for (int kind = SITE_PYRAMID; kind < SITE_KINDS; kind++) {
+    for (int kind = SITE_PYRAMID; kind < SITE_BURIED; kind++) {
         int seen = 0, at_x = 0, at_z = 0;
         for (int i = 0; i < 160 * 160 && seen < 3; i++) {
             const int rx = i % 160 - 80, rz = i / 160 - 80;
@@ -8143,7 +8158,7 @@ static void test_exploring(void)
     g.hunt = (Hunt){.on = 1, .y = 28, .x = -300, .z = 411, .found = 2};
     const long len = save_write(&g, buf);
     SaveInfo info;
-    CHECK(len == save_size(&g) && save_check(buf, len, &info) == 0 && info.version == 14 && info.boats == 2 && info.seen == 3, "saved");
+    CHECK(len == save_size(&g) && save_check(buf, len, &info) == 0 && info.version == 15 && info.boats == 2 && info.seen == 3, "saved");
     CHECK(game_load(&b, buf, len) == 0 && boats_count(&b.boats) == 2 && b.boats.b[0].x == FIX(12) + 5 && b.boats.b[0].yaw == DEG(200) &&
           b.boats.b[1].realm == REALM_HOLLOW && b.hunt.on && b.hunt.x == -300 && b.hunt.z == 411 && b.hunt.y == 28 && b.hunt.found == 2 &&
           b.explored.n == 3 && !memcmp(b.explored.t, g.explored.t, 3 * sizeof(MapTile)), "and loaded");
@@ -9801,7 +9816,7 @@ static void test_dragon(void)
     /* saved half way, and read back; and what is wrong is refused */
     d->hp = 63, d->broken = 0x25, g.health = HEALTH_MAX, g.knocked_out = 0;
     long len = save_write(&g, buf);
-    CHECK(len > 0 && !save_check(buf, len, &info) && info.version == 14 && info.dragon == 63 && info.broken == 0x25 && !info.beaten, "saved half way");
+    CHECK(len > 0 && !save_check(buf, len, &info) && info.version == 15 && info.dragon == 63 && info.broken == 0x25 && !info.beaten, "saved half way");
     CHECK(game_load(&b, buf, len) == 0 && b.dragon.hp == 63 && b.dragon.broken == 0x25 && dragon_here(&b) && b.dragon.mode == D_CIRCLE, "and loaded");
     CHECK(save_write(&b, again) == len && !memcmp(buf, again, (size_t)len), "the same again");
     game_free(&b);
@@ -10018,7 +10033,7 @@ static void test_brewing(void)
     g.inv[7] = bottle_of(I_SPLASH, BREW_POISON, BREW_LONG);
     SaveInfo info;
     long len = save_write(&g, buf);
-    CHECK(len == save_size(&g) && !save_check(buf, len, &info) && info.version == 14 && info.stands == 1, "saved");
+    CHECK(len == save_size(&g) && !save_check(buf, len, &info) && info.version == 15 && info.stands == 1, "saved");
     CHECK(game_load(&b, buf, len) == 0 && b.brewers.n == 1 && b.brewers.all[0].ms == s->ms && b.brewers.all[0].fuel == s->fuel &&
           !memcmp(b.brewers.all[0].s, s->s, sizeof s->s) && b.fx.ms[FX_NIGHT] == g.fx.ms[FX_NIGHT] && b.fx.level[FX_LEAP] == 2 && b.worn[WORN_ARM].wear == 12 &&
           b.inv[7].enchant == BREW_LONG, "and all of it is back");
@@ -10026,9 +10041,9 @@ static void test_brewing(void)
     CHECK(save_write(&b, again) == len && !memcmp(buf, again, (size_t)len), "saving it again gives the same bytes");
     game_free(&b);
     /* what can't be is refused, its sum right */
-    const long tail = len - parts_14(buf, len) - 8 - (long)(16 + 6 * BREW_SLOTS) - 4 - 8 * EFFECTS;
-    static const struct { int at; uint8_t v; } BAD[] = {{4, 3}, {3, 0x7F}, {4, 0}, {8 * EFFECTS, 2}, {8 * EFFECTS + 4 + 9, 9}, {8 * EFFECTS + 4 + 10, 21},
-                                                        {8 * EFFECTS + 4 + 11, 1}, {8 * EFFECTS + 4 + 15, 0x10}, {8 * EFFECTS + 4 + 16, 0}};
+    const long tail = len - parts_14(buf, len) - 8 - (long)(16 + 6 * BREW_SLOTS) - 4 - 8 * EFFECTS_12;
+    static const struct { int at; uint8_t v; } BAD[] = {{4, 3}, {3, 0x7F}, {4, 0}, {8 * EFFECTS_12, 2}, {8 * EFFECTS_12 + 4 + 9, 9}, {8 * EFFECTS_12 + 4 + 10, 21},
+                                                        {8 * EFFECTS_12 + 4 + 11, 1}, {8 * EFFECTS_12 + 4 + 15, 0x10}, {8 * EFFECTS_12 + 4 + 16, 0}};
     fx_add(&g.fx, FX_SWIFT, 1, 60000);
     len = save_write(&g, buf);
     CHECK(!save_check(buf, len, &info), "right as it is");
@@ -10483,7 +10498,7 @@ static void test_building(void)
         items += item_valid(i);
         bad += item_valid(i) && !item_name(i)[0];
         const int s = item_shape(i);
-        if (s && !shape_crop((Block)s) && !shape_sea((Block)s) && !shape_banner((Block)s) && !shape_box((Block)s) && !shape_campfire((Block)s) && s != S_SENSOR && item_drop(s, 0, 0, 0) != i)
+        if (s && !shape_crop((Block)s) && !shape_sea((Block)s) && !shape_banner((Block)s) && !shape_box((Block)s) && !shape_campfire((Block)s) && s != S_SENSOR && !shape_vase((Block)s) && item_drop(s, 0, 0, 0) != i)
             CHECK(0, "%s, broken, gives %s", item_name(i), item_name(item_drop(s, 0, 0, 0)));
     }
     CHECK(!bad && items > 50, "%d new things", items);
@@ -10649,7 +10664,7 @@ static void test_building(void)
         on_wall += got_at(&g, 2 + SIDE_STEP[k][0], 1, 1 + SIDE_STEP[k][1]) == S_SIGN + 4 + k;
     CHECK(on_wall == 1 && g.signs.n == 1, "one on a wall; blank, nothing is kept");
     len = save_write(&g, buf);
-    CHECK(len == save_size(&g) && !save_check(buf, len, &info) && info.version == 14 && info.signs == 1, "saved");
+    CHECK(len == save_size(&g) && !save_check(buf, len, &info) && info.version == 15 && info.signs == 1, "saved");
     CHECK(game_load(&b, buf, len) == 0 && b.signs.n == 1 && !memcmp(&b.signs.all[0], &g.signs.all[0], sizeof(Sign)), "and read again");
     CHECK(save_write(&b, again) == len && !memcmp(buf, again, (size_t)len), "the same bytes");
     game_free(&b);
@@ -11964,7 +11979,7 @@ static void test_horses(void)
     game_free(&b);
     /* a file with something wrong in that part is refused, not read */
     int let = 0, tried = 0;
-    for (long at = len - 48 - 8 - RAID_BYTES - 8 - 8 - 8 - FOLK_HEAD /* pets, fixtures, folk */, k = at + 48; at < k; at++) {
+    for (long at = part_from(buf, len, 2), k = at + 48; at < k; at++) {
         const uint8_t was = buf[at];
         buf[at] = 0xEE;
         uint32_t h = 2166136261u;
@@ -13157,7 +13172,9 @@ static void test_quick_copies(void)
     free(room);
 }
 
-static void (*const GROUPS[])(void) = {test_pets, test_quick_copies, test_shape_lists, test_village_pictures, group_shared, group_places, test_stretches, test_animals, test_far,
+#include "trove_tests.h"
+
+static void (*const GROUPS[])(void) = {test_trove_ground, test_trove_digging, test_trove_land, test_blight, test_beacons, test_trials_land, test_trials, test_gusts, test_mansion_land, test_mansion, test_pets, test_quick_copies, test_shape_lists, test_village_pictures, group_shared, group_places, test_stretches, test_animals, test_far,
                                        test_standing_still, test_save, test_motion, test_outside,
                                        test_sharp_table, test_chests, test_villages, test_mirror, test_dusk, test_foes, test_foes_come,
                                        test_foes_a, test_foes_b, test_kept_animals, test_survival_more,

@@ -3,7 +3,10 @@
  * check number over the whole file means a damaged or foreign file is refused, never
  * half-read.
  *
- * Version 14 (written now, 3.0) has more behind everything told below: the signs (version 13), the slots whose runes need
+ * Version 15 (written now, 3.1) is version 14 with more kinds of block: in a chunk's head its realm has 128 added where a
+ * change needs more than ten bits for its block; then each change takes 4 bytes: where (2) and the block (2). More parts:
+ *   8   the effects that came after the twelve of version 12 (quick hands, toughness, blight): as those
+ * Version 14 (3.0) has more behind everything told below: the signs (version 13), the slots whose runes need
  * more than a byte (13), and then parts, so that more can come: their number (4), and per part: what it is (4), its
  * length (4) and so many bytes. One that is missing is as new; one nobody knows is refused. The parts:
  *   1   the world: its name (16 letters, the rest 0), mornings since it began (4), a number that is highest in the
@@ -88,6 +91,7 @@
 
 #define SAVE_NAME "terrane_world.tns"
 #define SAVE_HEAD 128
+#define EFFECTS_12 12              /* as many effects are in the table of version 12; later ones have a part of their own */
 
 /* How many bytes save_write needs for this game. */
 long save_size(const Game *g);

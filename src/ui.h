@@ -36,7 +36,7 @@ void ui_tip(uint16_t *fb, int x, int y, int w, int h);
 /* Rows y0 .. y1 - 1 covered with earth, at light / 16 of its brightness: behind menus. */
 void ui_dirt(uint16_t *fb, int y0, int y1, int light);
 /* n points of 20 as ten hearts (or, air: ten bubbles), 81 x 8. */
-enum { HEARTS, BUBBLES, HEARTS_HURT, HEARTS_CHILLED, HEARTS_BREWED, HEARTS_MOUNT };
+enum { HEARTS, BUBBLES, HEARTS_HURT, HEARTS_CHILLED, HEARTS_BREWED, HEARTS_MOUNT, HEARTS_WITHERED };
 void ui_hearts(uint16_t *fb, int x, int y, int n, int look);
 /* n points of 20 as ten drumsticks (from the right) or ten breastplates (from the left). */
 enum { ROW_FOOD, ROW_ARMOUR };

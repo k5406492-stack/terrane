@@ -54,6 +54,26 @@ int worldgen_city_nearest(uint32_t seed, City *o);     /* to the great island, o
 void city_spot(const City *c, int dx, int dz, int *x, int *z);
 /* The i-th place of a lurker in it: 1, 0 if this one lacks it, -1 after the last. */
 int worldgen_city_lurker(const City *c, int i, int *x, int *y, int *z);
+/* The trial chambers (3.1, trials_gen.h; worlds of LAND_TRIALS on), in the Deeps: the middle of the atrium, the height of its
+ * floor there, the quarters it is turned by, and a bit for each room it has. */
+#define TRIAL_ROOMS 7
+#define TRIALS_NEAR 31                  /* none of its rooms goes further out */
+typedef struct { int x, z, y, turn, rooms; } Chambers;
+int worldgen_trials(uint32_t seed, int x, int z, int reach, Chambers *o);      /* the one whose middle is within reach (a square) */
+/* Room i's cage, or vault i: 1 and where; 0: this one lacks it; -1 after the last. And what comes out of that cage: trials.c's list. */
+#define TRIAL_WIND 6                    /* the gale: the north room's */
+int worldgen_trial_cage(uint32_t seed, const Chambers *t, int i, int *x, int *y, int *z);
+int worldgen_trial_vault(const Chambers *t, int i, int *x, int *y, int *z);
+int worldgen_trial_kind(uint32_t seed, const Chambers *t, int i);
+/* The raiders' mansion (3.1, mansion_gen.h; worlds of LAND_TRIALS on): its first corner, the height of its ground floor, and
+ * what it is mirrored by. The one within reach of (x, z); the nearest one's middle; (u, v) of its own to the world's. */
+typedef struct { int x, z, y, flip; uint32_t q; } Mansion;
+int worldgen_mansion(uint32_t seed, int x, int z, int reach, Mansion *o);      /* reach: 32 at the most */
+int worldgen_mansion_near(uint32_t seed, int x, int z, int *tx, int *tz);
+void mansion_spot(const Mansion *m, int u, int v, int *x, int *z);
+/* The i-th mark of who lives there, in the floor at y: 0 after the last. */
+enum { KEEPS_AXE, KEEPS_CALL, KEEPS_GUARD };
+int worldgen_mansion_keeper(uint32_t seed, const Mansion *m, int i, int *x, int *y, int *z, int *what);
 /* A plant of the World's End: its cells {x, y, z, 1 for a bloom} from the ground up; how many. */
 #define VOID_PLANT_MOST 32
 int worldgen_void_plant(uint32_t r, int8_t at[VOID_PLANT_MOST][4]);
@@ -124,8 +144,11 @@ int worldgen_height(uint32_t seed, int x, int z);
  * fortresses and the hold in the Ember, and the temples of the sea.
  *
  * The one with homes (3.0) has villages with a place to work in every house and things on their
- * walls, cities and plants at the World's End (city_gen.h), and more in the buried city. */
-enum { LAND_FIRST, LAND_WIDE, LAND_RICH, LAND_LUSH, LAND_DEEP, LAND_FULL, LAND_HOMES, LAND_KINDS, LAND_NEW = LAND_HOMES };
+ * walls, cities and plants at the World's End (city_gen.h), and more in the buried city.
+ *
+ * The one with trials (3.1) has things lost in loose sand, villages under the snow and the leaves, trial
+ * chambers in the Deeps, and a mansion in some dark woods. */
+enum { LAND_FIRST, LAND_WIDE, LAND_RICH, LAND_LUSH, LAND_DEEP, LAND_FULL, LAND_HOMES, LAND_TRIALS, LAND_KINDS, LAND_NEW = LAND_TRIALS };
 void worldgen_set_land(int kind);
 int worldgen_land_kind(void);
 /* The same before any village levelled it (village.c asks this to see where one fits). */
@@ -152,6 +175,11 @@ enum { SITE_TOWER = 1, SITE_RUINS, SITE_CABIN, SITE_WELL, SITE_SHRINE, SITE_VAUL
        SITE_STILT_HUT, SITE_DWELLING, SITE_LIGHTHOUSE, SITE_CLAY_HUT, SITE_PILLARS,
        SITE_WOODSHED, SITE_HENGE, SITE_BOTHY,
        /* only in the lush land: */
-       SITE_PYRAMID, SITE_TEMPLE, SITE_SNOW_HUT, SITE_OUTPOST, SITE_WRECK, SITE_BROKEN_GATE, SITE_KINDS };
+       SITE_PYRAMID, SITE_TEMPLE, SITE_SNOW_HUT, SITE_OUTPOST, SITE_WRECK, SITE_BROKEN_GATE,
+       /* only from the land with trials on: */
+       SITE_BURIED, SITE_MANSION, SITE_KINDS };
+/* what is found in loose sand there (trove.h) */
+enum { FIND_PYRAMID, FIND_RUINS, FIND_WRECK, FIND_BURIED, FINDS };
+int worldgen_find(uint32_t seed, int realm, int x, int z);
 const char *worldgen_site_name(int kind);
 int worldgen_site(uint32_t seed, int rx, int rz, int *kind, int *x, int *y, int *z);

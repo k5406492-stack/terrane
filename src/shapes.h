@@ -140,14 +140,23 @@ enum {
     S_ROD,                                 /* a rod of light, + the way it points (a side, up, down) */
     S_BOX = S_ROD + 6,                     /* a lurker's box, + its colour (BOX_COLOURS: 0 violet) */
     S_SENSOR = S_BOX + 6,                  /* it hears steps; + 1: it just did */
-    S_END = S_SENSOR + 2
+    /* 3.1. From here on a number may need more than ten bits (save.h, version 15) */
+    S_TROVE = S_SENSOR + 2,
+    S_SKULL = S_TROVE,                     /* a dark skull: + the side it looks to; + 4: on the wall behind it */
+    S_BEACON = S_SKULL + 8,
+    S_LOOSE,                               /* sand with something in it, + how far it is brushed; + LOOSE_STEPS: gravel */
+    S_VASE = S_LOOSE + 2 * 4,              /* a pot with pictures (fixtures.h), + the side its first one looks to */
+    S_TRIAL = S_VASE + 4,                  /* a trial's cage: + 0 asleep, 1 at work, 2 at rest */
+    S_VAULT = S_TRIAL + 3,                 /* + 0 shut, 1 open to you, 2 yours already */
+    S_END = S_VAULT + 3
 };
+#define LOOSE_STEPS 4
 #define POTS 17
 #define BED_COLOURS 5
 #define FLOWS 8
 #define WART_STAGES 3
 enum { LIQUID_NONE, LIQUID_WATER, LIQUID_GLOW, LIQUID_LAVA };
-_Static_assert((int)S_END <= 1024, "saves keep ten bits of a block's number");
+_Static_assert((int)S_END <= 2048, "more shapes than anything keeps");
 _Static_assert((int)S_LOW_END <= (int)B_SHAPED && WILDS == 5, "more shapes than numbers");
 
 /* While a chunk is made its shapes stand in the block array too, each as a byte over the cubes'
@@ -210,7 +219,7 @@ static inline int shape_tall(Block b) { return b == S_FENCE || (IN_RANGE(b, S_FG
 static inline int shape_snow(Block b) { return b == S_LAYER || IN_RANGE(b, S_SNOW, SNOW_LAYERS - 1); }
 static inline int snow_high(Block b) { return b == S_LAYER ? 1 : b - S_SNOW + 2; }       /* layers */
 static inline Block snow_of(int layers) { return (Block)(layers < 2 ? S_LAYER : S_SNOW + layers - 2); }
-static inline int shape_home(Block b) { return IN_RANGE(b, S_HOME, S_END - S_HOME); }
+static inline int shape_home(Block b) { return IN_RANGE(b, S_HOME, S_END - S_HOME); }      /* (the later ones too: home.c hands them on) */
 static inline int shape_composter(Block b) { return IN_RANGE(b, S_COMPOSTER, 9); }
 static inline int shape_lectern(Block b) { return IN_RANGE(b, S_LECTERN, 4); }
 static inline int shape_smoker(Block b) { return IN_RANGE(b, S_SMOKER, 2); }
@@ -224,8 +233,15 @@ static inline int shape_rug(Block b) { return IN_RANGE(b, S_RUG, 6); }
 static inline int shape_rod(Block b) { return IN_RANGE(b, S_ROD, 6); }
 static inline int shape_box(Block b) { return IN_RANGE(b, S_BOX, 6); }
 static inline int shape_sensor(Block b) { return IN_RANGE(b, S_SENSOR, 2); }
+/* 3.1 */
+static inline int shape_trove(Block b) { return IN_RANGE(b, S_TROVE, S_END - S_TROVE); }
+static inline int shape_skull(Block b) { return IN_RANGE(b, S_SKULL, 8); }
+static inline int shape_loose(Block b) { return IN_RANGE(b, S_LOOSE, 2 * LOOSE_STEPS); }
+static inline int shape_vase(Block b) { return IN_RANGE(b, S_VASE, 4); }
+static inline int shape_trial(Block b) { return IN_RANGE(b, S_TRIAL, 3); }
+static inline int shape_vault(Block b) { return IN_RANGE(b, S_VAULT, 3); }
 /* how it looks is kept beside the world (fixtures.h): world_joins asks there */
-static inline int shape_fixture(Block b) { return IN_RANGE(b, S_HANG, S_BED_2 - S_HANG); }
+static inline int shape_fixture(Block b) { return IN_RANGE(b, S_HANG, S_BED_2 - S_HANG) || shape_vase(b); }
 /* what grows in a pot of that number (0: nothing), and the number for it (0: that doesn't) */
 Block pot_plant(int pot);
 int pot_of(Block plant);
@@ -237,6 +253,7 @@ extern const struct Painting { uint8_t w, h, first; } PAINTING[PAINTINGS];
  * piece; a banner: colour | pattern << 3 | the pattern's colour << 6; an armour stand: 4 bits a piece, head first (0 none, 1 + what
  * it is of); a campfire: 6 bits a thing over it (0 none, 1 + FIRE_FOODS' number). */
 #define BANNER_PATTERNS 8
+#define RAIDERS_BANNER (1 | 6 << 3)           /* (an item's wear) no dye makes this one: only the mansion has it */
 #define FIRE_FOODS 14
 extern const uint16_t FIRE_FOOD[FIRE_FOODS];
 static inline int shape_sea(Block b) { return IN_RANGE(b, S_SEA, S_SEA_END - S_SEA); }

@@ -40,6 +40,10 @@
 #include "fish.h"
 #include "hunt.h"
 #include "dragon.h"
+#include "beacons.h"
+#include "blight.h"
+#include "trials.h"
+#include "mansion.h"
 #include "gate.h"
 #include "falling.h"
 #include "brew.h"
@@ -82,7 +86,7 @@ extern const char *const DIFFICULTY_NAMES[DIFFICULTIES];
 /* what keeps things in slots like a chest: a big one is two of them side by side */
 enum { BOX_CHEST, BOX_BIG, BOX_HOPPER, BOX_DISPENSER, BOX_DROPPER, BOX_PACK };
 enum { FROM_NOWHERE, FROM_FRONT, FROM_RIGHT, FROM_BEHIND, FROM_LEFT };     /* (as you face) */
-enum { HURT_FALL, HURT_AIR, HURT_HUNGER, HURT_LAVA, HURT_FIRE, HURT_BLAST, HURT_BLOCK, HURT_VOID, HURT_POISON, HURT_MAGIC, HURT_BOLT, HURT_FOE };
+enum { HURT_FALL, HURT_AIR, HURT_HUNGER, HURT_LAVA, HURT_FIRE, HURT_BLAST, HURT_BLOCK, HURT_VOID, HURT_POISON, HURT_MAGIC, HURT_BLIGHT, HURT_BOLT, HURT_FOE };
 /* the camera: your eyes, or outside you behind your shoulder or in front, looking back */
 enum { CAM_EYES, CAM_BEHIND, CAM_FRONT, CAMS };
 
@@ -109,6 +113,8 @@ typedef struct Game {
     int drown_ms, regen_ms;
     int hurt_ms;              /* the red edge after being hurt */
     int hurt_from;            /* where the blow came from: FROM_* */
+    int brush_ms, brush_at;   /* the brush, and the loose block it is at (WIDX) */
+    int tough_rest;           /* fifths of a point toughness left over */
     int hurt_by;              /* what it was: HURT_*, or HURT_FOE + its kind */
     int chill_by;             /* whose cold (or brew) slows you: a kind of foe */
     int night_was;            /* it was night a frame ago (NIGHT FALLS is said once) */
@@ -220,6 +226,10 @@ typedef struct Game {
     Falls falls;              /* sand and lit kegs in the air (falling.h; saved) */
     /* 2.7 */
     Gate gate;                /* eyes and pearls in the air (gate.h) */
+    Beacons beacons;          /* the lights that reach the sky (saved) */
+    MansionLife manor;        /* who of the mansion is about */
+    Trials trials;            /* the trial chambers (their cages' rests saved) */
+    Blight blight;            /* (blight.h; saved while it is about) */
     Dragon dragon;            /* (dragon.h; how it fares is saved) */
     int ending;               /* its words are up: for so long, ms (ending.c) */
     int wings_ms;             /* gliding: until they wear */
@@ -292,6 +302,10 @@ int game_feed(Game *g, int x, int y, int z, int top);
 int game_make_room(Game *g, int x, int y, int z);
 /* A keg bursts at (x, y, z). */
 void game_burst(Game *g, fix x, fix y, fix z);
+/* That block is gone, and what was in it lies there; of itself nothing is left. (game_settle after a few of them.) */
+/* A lever, a button, a door or a trapdoor at (x, y, z): as if you had used it. 1: there was one. */
+int game_work(Game *g, int x, int y, int z);
+void game_tear(Game *g, int x, int y, int z);
 /* What a blast (ox, oy, oz) away gives a thing: how fast it flies off, blocks a second; 0: too far. */
 int blast_push(fix ox, fix oy, fix oz, fix *vx, fix *vy, fix *vz);
 /* Grass and the like: a block put there takes its place. */

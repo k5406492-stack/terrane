@@ -12,12 +12,14 @@
 struct Game;
 
 /* ---- what they do ---- */
-enum { FX_SWIFT, FX_SLOW, FX_STRENGTH, FX_WEAK, FX_REGEN, FX_POISON, FX_FIRE, FX_NIGHT, FX_GILLS, FX_LEAP, FX_FEATHER, FX_UNSEEN, EFFECTS };
+enum { FX_SWIFT, FX_SLOW, FX_STRENGTH, FX_WEAK, FX_REGEN, FX_POISON, FX_FIRE, FX_NIGHT, FX_GILLS, FX_LEAP, FX_FEATHER, FX_UNSEEN,
+       FX_HASTE, FX_TOUGH, FX_BLIGHT,                 /* 3.1: a beacon's two, and what the Blight does to you (no potion brings them) */
+       EFFECTS };
 #define FX_MOST_MS 480000                          /* none lasts longer */
 typedef struct {
     int32_t ms[EFFECTS];                           /* how long yet; 0: not at work */
     uint8_t level[EFFECTS];                        /* 1, 2 */
-    int regen_rest, poison_rest;                   /* ms since the last point */
+    int regen_rest, poison_rest, blight_rest;                   /* ms since the last point */
 } Effects;
 /* its level now, 0: none */
 static inline int fx_on(const Effects *e, int fx) { return e->ms[fx] > 0 ? e->level[fx] : 0; }
@@ -27,6 +29,8 @@ void fx_clear(Effects *e);
 extern const char *const FX_NAMES[EFFECTS];
 /* What a potion brings: its FX_* (-1: none, or it works at once), its level and how long. */
 int brew_effect(int brew, int variant, int *level, int32_t *ms);
+/* An effect's sign, 9 x 9, its top left at (x, y). */
+void brew_sign(uint16_t *fb, int fx, int x, int y);
 /* What it does at once, in points: healing over 0, harming under. */
 int brew_at_once(int brew, int variant);
 /* A line on what it does ("Quicker, 3:00"). */

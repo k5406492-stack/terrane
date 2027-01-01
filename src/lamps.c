@@ -15,7 +15,7 @@ int lamp_of(Block b)
     if (block_liquid(b))
         return liquid_kind(b) == LIQUID_LAVA ? 15 : liquid_kind(b) == LIQUID_GLOW ? 10 : 0;
     if (b >= S_HOME)
-        return b == S_CAMPFIRE ? 15 : b == S_SMOKER + 1 ? 13 : shape_rod(b) ? 14 : b == S_SENSOR + 1 ? 3 : 0;
+        return b == S_BEACON ? 15 : shape_trial(b) ? b == S_TRIAL + 1 ? 8 : 4 : shape_vault(b) ? b == S_VAULT + 2 ? 0 : 6 : b == S_CAMPFIRE ? 15 : b == S_SMOKER + 1 ? 13 : shape_rod(b) ? 14 : b == S_SENSOR + 1 ? 3 : 0;
     if (shape_only(b))
         return shape_torch(b) ? 14 : shape_spark_torch(b) && b < S_SPARK_TORCH + 5 ? 7 : shape_portal(b) ? 11 : b == S_GATE ? 15 : shape_frame(b) ? 1 : b == S_VINE + 1 ? 14 : shape_lichen(b) ? 7 : shape_cluster(b) ? 5 : 0;
     switch (b) {
@@ -33,7 +33,7 @@ int lamp_whose(Block b)
     if (block_liquid(b))
         return liquid_kind(b) == LIQUID_LAVA ? LAMP_ORANGE : LAMP_GREEN;
     if (shape_only(b))
-        return shape_portal(b) || b == S_GATE || shape_cluster(b) ? LAMP_VIOLET : shape_lichen(b) ? LAMP_GREEN : LAMP_WARM;
+        return b == S_BEACON ? LAMP_GREEN : shape_portal(b) || b == S_GATE || shape_cluster(b) ? LAMP_VIOLET : shape_lichen(b) ? LAMP_GREEN : LAMP_WARM;
     switch (b) {
     case B_LAVA: return LAMP_ORANGE;
     case B_RUNE_TABLE: return LAMP_VIOLET;
@@ -57,7 +57,7 @@ void lamps_reset(Lamps *l)
         shines[b] = (uint8_t)lamp_of((Block)b);
         shines[b] |= (uint8_t)(shines[b] ? lamp_whose((Block)b) << 4 : 0);
         /* light goes through what isn't a whole block, water, glass and leaves */
-        stops[b] = block_firm((Block)b) && !block_shaped((Block)b) && !(b == B_GLASS || b == B_ICE ||
+        stops[b] = block_firm((Block)b) && (!block_shaped((Block)b) || shape_loose((Block)b)) && !(b == B_GLASS || b == B_ICE ||
                    (block_plant((Block)b) && b != B_LOG && b != B_PALE_LOG && b != B_SAVANNA_LOG &&
                     b != B_RAIN_LOG && b != B_DARK_LOG));
     }

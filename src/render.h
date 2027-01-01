@@ -154,6 +154,11 @@ void render_set_sprites(const RSprite *s, int n);
  * shaped blocks are; lit: brighter. */
 typedef struct { fix x, y, z; uint16_t b; int lit; } RFall;
 void render_set_falls(const RFall *f, int n);
+/* A beacon's light, from (x, y, z) up to the top of the sky; turn: how far round it is (an angle). Drawn with the sky:
+ * hills and walls before it hide it. They stay until set again. */
+typedef struct { fix x, y, z; uint8_t r, g, b; int turn; } RBeam;
+#define BEAMS_MOST 4
+void render_set_beams(const RBeam *b, int n);
 /* Boxes for the next render_world to draw after the land. Each is drawn whole or hidden
  * (they are small): a box on its own by whether the line from the eye to its middle is
  * clear of blocks. In a group one line is looked along, to the body: clear, the whole animal is drawn; blocked, only the boxes that stand up above

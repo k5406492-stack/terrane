@@ -1,4 +1,6 @@
 #include "fixtures.h"
+#include "animals.h"
+#include "trove.h"
 #include "world.h"
 #include <stdlib.h>
 #include <string.h>
@@ -69,13 +71,15 @@ int fixture_look(const Fixtures *f, int realm, int x, int y, int z, Block b)
         y--;
     const int i = f ? fixtures_find(f, realm, x, y, z) : -1;
     if (i < 0)                               /* as the land came with it */
-        return shape_hang(b) ? realm == REALM_END ? I_WINGS : 0 : shape_paint(b) ? (x ^ z) & 1 : 0;
+        return shape_vase(b) ? vase_wild(x, y, z) : shape_banner(b) && realm == REALM_SURFACE ? WOOL_WHITE | RAIDERS_BANNER << 3 : shape_hang(b) ? realm == REALM_END ? I_WINGS : 0 : shape_paint(b) ? (x ^ z) & 1 : 0;
     const Fixture *const e = &f->all[i];
     int look = 0;
     if (shape_hang(b))
         return e->s[0].count ? e->s[0].item | (e->look & 3) << 10 : 0;
-    if (shape_paint(b) || shape_banner(b))
+    if (shape_vase(b))
         return e->look;
+    if (shape_paint(b) || shape_banner(b))
+        return e->look & 511;
     if (shape_stand(b)) {
         for (int k = 0; k < 4; k++)
             look |= (e->s[k].count ? item_clad(e->s[k].item) : 0) << 4 * k;

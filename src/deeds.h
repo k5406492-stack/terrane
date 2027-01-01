@@ -1,4 +1,4 @@
-/* Advancements (3.0): things worth having done, in five groups of eight. In survival what you hold and
+/* Advancements (3.0): things worth having done, in groups of eight. In survival what you hold and
  * where you are is looked at twice a second; one that is new is shown at the top right for a moment.
  * Kept with the world. Platform-free. */
 #pragma once
@@ -6,14 +6,15 @@
 
 struct Game;
 
-enum { DEED_GROUPS = 6, DEED_ROWS = 8, DEEDS = DEED_GROUPS * DEED_ROWS };
+enum { DEED_GROUPS = 7, DEED_ROWS = 8, DEEDS = DEED_GROUPS * DEED_ROWS };
 enum { DEED_WOOD, DEED_BENCH, DEED_STONE, DEED_OVEN, DEED_IRON, DEED_WORN, DEED_UMBRITE, DEED_CLAD,
        DEED_SLEEP, DEED_BREAD, DEED_FISH, DEED_FRIEND, DEED_TRADE, DEED_MILK, DEED_GOLDEN, DEED_PIE,
        DEED_VILLAGE, DEED_MAP, DEED_BOAT, DEED_CART, DEED_TREASURE, DEED_WIDE, DEED_FAR, DEED_GLIDE,
        DEED_FOE, DEED_SHIELD, DEED_BOW, DEED_RUNE, DEED_BREW, DEED_HARD, DEED_GRIM, DEED_HUNDRED,
        DEED_DEEPS, DEED_EMBER, DEED_BARTER, DEED_ROD, DEED_HOLLOW, DEED_EYE, DEED_END, DEED_DRAGON,
-       DEED_HORSE, DEED_LEAP, DEED_STORM, DEED_LIGHTS, DEED_RAID, DEED_CHARM, DEED_EMBERITE, DEED_TRIDENT };
-_Static_assert(DEED_TRIDENT + 1 == DEEDS, "every deed has its place");
+       DEED_HORSE, DEED_LEAP, DEED_STORM, DEED_LIGHTS, DEED_RAID, DEED_CHARM, DEED_EMBERITE, DEED_TRIDENT,
+       DEED_CALLED, DEED_BLIGHT, DEED_BEACON, DEED_PYRAMID, DEED_MANSION, DEED_VAULT, DEED_MACE, DEED_POT };
+_Static_assert(DEED_POT + 1 == DEEDS, "every deed has its place");
 
 #define DEED_SHOWN_MS 4000
 

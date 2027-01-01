@@ -621,6 +621,20 @@ class Shapes:
                     wing.append(aside(bake(t, uv, (-size[0], *at[1:]) if m else at, size, j, mirror=m)))
             self.put("DRAGON/1", sized(wing + [bake(t, (56, 52), (-2, -1, -2), (4, 12, 4), j), bake(t, (113, 69), (-1.5, 0, -1.5), (3, 12, 3), j), bake(t, (72, 52), (-2, 0, -6), (4, 2, 8), j),
                                                bake(t, (0, 0), (-4, -1, -4), (8, 16, 8), j), bake(t, (98, 0), (-3, 0, -3), (6, 16, 6), j), bake(t, (56, 0), (-4.5, 0, -8), (9, 3, 12), j)], 2))
+        # the second boss (blight.c, the same way): head, side head, shoulders, spine, a rib, tail; a skull it shoots
+        t = self.tex("wither/wither")
+        if t:
+            j = (0, 24, 0)
+            self.put("BLIGHT", sized([bake(t, (0, 0), (-4, -4, -4), (8, 8, 8), j), bake(t, (32, 0), (-3, -3, -3), (6, 6, 6), j), bake(t, (0, 16), (-10, -1.5, -1.5), (20, 3, 3), j),
+                                      bake(t, (0, 22), (-1.5, 0, -1.5), (3, 10, 3), j), bake(t, (24, 22), (-5.5, -1, -1), (11, 2, 2), j), bake(t, (12, 22), (-1.5, 0, -1.5), (3, 6, 3), j)], 2) +
+                               [bake(t, (0, 35), (-4, -4, -4), (8, 8, 8), j)])
+        t, wind = self.tex("breeze/breeze:32"), self.tex("breeze/breeze_wind:128")
+        if t and wind:
+            on = (0, 4, 0)
+            rods = [bake(t, (0, 17), (x - 1, 5, z - 1), (2, 8, 2), (0, 0, 0)) for x, z in ((0, -4), (3.5, 2.2), (-3.5, 2.2))]
+            self.put("GALE", [bake(t, (0, 0), (-4, -8, -4), (8, 8, 8), on, part="HEAD"), bake(t, (4, 24), (-5, -5, -4.2), (10, 3, 4), on, part="HEAD")] + rods +
+                             [bake(wind, (1, 83), (-2.5, -7, -2.5), (5, 7, 5), (0, 24, 0)), bake(wind, (74, 28), (-6, -6, -6), (12, 6, 12), (0, 17, 0)),
+                              bake(wind, (0, 0), (-9, -8, -9), (18, 8, 18), (0, 11, 0))], 0, 20, 0)
         t = self.tex("end_crystal/end_crystal")
         if t:
             j = (0, 24, 0)

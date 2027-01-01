@@ -2,6 +2,7 @@
 #include "game.h"
 #include "gait.h"
 #include "icons.h"
+#include "save.h"
 #include "ui.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -16,7 +17,7 @@
 /* ---- what they do ---- */
 
 const char *const FX_NAMES[EFFECTS] = {"Swiftness", "Slowness", "Strength", "Weakness", "Regeneration", "Poison", "Fire Resistance", "Night Sight",
-                                       "Water Breathing", "Leaping", "Slow Falling", "Invisibility"};
+                                       "Water Breathing", "Leaping", "Slow Falling", "Invisibility", "Quick Hands", "Toughness", "Blight"};
 
 static const struct { int8_t fx; int32_t ms[3]; uint8_t r, g, b; const char *does; } OF[BREWS] = {
     [BREW_WATER] = {-1, {0}, 62, 104, 214, "Brew it with ember wart"},
@@ -263,7 +264,7 @@ static int each(int *rest, int dt, int ms)
 static void effects(Game *g, int dt)
 {
     Effects *const e = &g->fx;
-    const int regen = fx_on(e, FX_REGEN), poison = fx_on(e, FX_POISON);
+    const int regen = fx_on(e, FX_REGEN), poison = fx_on(e, FX_POISON), blight = fx_on(e, FX_BLIGHT);
     for (int k = 0; k < EFFECTS; k++)
         if (e->ms[k] > 0 && (e->ms[k] -= dt) <= 0)
             e->ms[k] = 0, e->level[k] = 0;
@@ -278,6 +279,12 @@ static void effects(Game *g, int dt)
             game_hurt(g, 1, HURT_POISON);
     } else {
         e->poison_rest = 0;
+    }
+    if (blight) {                       /* as poison, but it stops at nothing */
+        for (int n = each(&e->blight_rest, dt, 2000 >> (blight - 1)); n > 0 && g->mode == MODE_SURVIVAL && !g->knocked_out; n--)
+            game_hurt(g, 1, HURT_BLIGHT);
+    } else {
+        e->blight_rest = 0;
     }
 }
 
@@ -315,6 +322,18 @@ void brew_throw(Game *g, const Slot *s)
     hand_do(&g->hand, HAND_PUT);
 }
 
+/* an effect's colour: its potion's, or its own */
+static const uint8_t *tint(int fx)
+{
+    static const uint8_t OWN[EFFECTS - EFFECTS_12][3] = {{214, 190, 74}, {140, 72, 62}, {62, 54, 60}};
+    if (fx >= EFFECTS_12)
+        return OWN[fx - EFFECTS_12];
+    int b = 0;
+    while (b < BREWS - 1 && OF[b].fx != fx)
+        b++;
+    return &OF[b].r;
+}
+
 /* The colour of an effect you are under, the n-th by turns; -1: none. */
 int brew_shown(const Effects *e, int n)
 {
@@ -325,10 +344,8 @@ int brew_shown(const Effects *e, int n)
         return -1;
     for (n %= on; k < EFFECTS && (e->ms[k] <= 0 || n-- > 0);)
         k++;
-    for (int b = 0; b < BREWS; b++)
-        if (OF[b].fx == k)
-            return brew_colour(b);
-    return RGB(150, 120, 230);
+    const uint8_t *const c = tint(k);
+    return RGB(c[0], c[1], c[2]);
 }
 
 /* How much of it reaches a body whose middle is (dx, dy, dz) off: 256 all, 0 none. */
@@ -440,14 +457,25 @@ static const char *const GLYPH[EFFECTS] = {
     [FX_LEAP] = "....+...." "...+++..." "..+++++.." ".+++++++." "...###..." "...###..." "........." "...---..." "...---...",
     [FX_FEATHER] = "......+++" "....++++#" "...++-+#." "..++-++#." ".++-+##.." ".+-++#..." ".-+##...." ".-#......" "-........",
     [FX_UNSEEN] = "...#.#..." "..#...#.." "........." ".#.+.+.#." "........." ".#.....#." "........." ".#..#..#." "..#...#..",
+    [FX_HASTE] = ".#####..." "#++++++#." "....-#++#" "....-#.+#" "...-#..+#" "..-#...+." ".-#......" "-#......." "#........",
+    [FX_TOUGH] = "##..+..##" "#+#####+#" "#++++++-#" "#++#+#+-#" "#++++++-#" ".#++++-#." ".#+++--#." "..#+--#.." "...###...",
+    [FX_BLIGHT] = ".#######." "#+++++++#" "#+-++-++#" "#+-++-++#" "#+++++++#" ".#+-+-+#." "..#####.." "..#-#-#.." "...#.#...",
 };
-static const uint8_t TINT[EFFECTS] = {BREW_SWIFT, BREW_SLOW, BREW_STRENGTH, BREW_WEAK, BREW_REGEN, BREW_POISON, BREW_FIRE, BREW_NIGHT, BREW_GILLS,
-                                      BREW_LEAP, BREW_FEATHER, BREW_UNSEEN};
 
 /* (it goes and comes in its last seconds) */
 static int shown(const Effects *e, int k) { return e->ms[k] > 0 && (e->ms[k] > BLINKS_MS || e->ms[k] / 400 % 3); }
 
 static int top_of(const Game *g) { return (int)map_hud_key(g) > 0 ? 42 : 3; }         /* under the compass */
+
+void brew_sign(uint16_t *fb, int k, int x, int y)
+{
+    const uint8_t *const of = tint(k);
+    const int r = of[0] + 24, gr = of[1] + 24, b = of[2] + 24;
+    const uint16_t c[3] = {RGB(r > 255 ? 255 : r, gr > 255 ? 255 : gr, b > 255 ? 255 : b), RGB((r + 255) / 2, (gr + 255) / 2, (b + 255) / 2), RGB(r / 2, gr / 2, b / 2)};
+    for (int i = 0; i < 81; i++)
+        if (GLYPH[k][i] != '.')
+            fb[(y + i / 9) * SCREEN_W + x + i % 9] = c[GLYPH[k][i] == '+' ? 1 : GLYPH[k][i] == '-' ? 2 : 0];
+}
 
 void brew_hud(const Game *g, uint16_t *fb)
 {
@@ -456,15 +484,11 @@ void brew_hud(const Game *g, uint16_t *fb)
         if (g->fx.ms[k] <= 0)
             continue;
         if (shown(&g->fx, k)) {
-            const int r = OF[TINT[k]].r + 24, gr = OF[TINT[k]].g + 24, b = OF[TINT[k]].b + 24;
-            const uint16_t c[3] = {RGB(r > 255 ? 255 : r, gr > 255 ? 255 : gr, b > 255 ? 255 : b), RGB((r + 255) / 2, (gr + 255) / 2, (b + 255) / 2), RGB(r / 2, gr / 2, b / 2)};
             char at[12];
             clock_text(at, sizeof at, g->fx.ms[k]);
             const int wide = draw_text_width(at, 1), x = SCREEN_W - 16;
             draw_dim(fb, x - wide - 5, y - 1, wide + 5 + 14, 13), draw_dim(fb, x - wide - 5, y - 1, wide + 5 + 14, 13);
-            for (int i = 0; i < 81; i++)
-                if (GLYPH[k][i] != '.')
-                    fb[(y + 1 + i / 9) * SCREEN_W + x + 2 + i % 9] = c[GLYPH[k][i] == '+' ? 1 : GLYPH[k][i] == '-' ? 2 : 0];
+            brew_sign(fb, k, x + 2, y + 1);
             ui_text(fb, at, x - wide - 2, y + 2, UI_WHITE);
             if (g->fx.level[k] > 1)       /* a stronger one: two strokes */
                 draw_fill(fb, x + 9, y + 8, 1, 3, UI_WHITE), draw_fill(fb, x + 11, y + 8, 1, 3, UI_WHITE);

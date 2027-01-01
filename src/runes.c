@@ -36,7 +36,7 @@ int enchant_valid(int item, uint32_t e)
     if (item_potion(item))
         return e < 4 && brew_can(item_brew(item), (int)e);
     if (item_tagged(item))
-        return e < 32768;
+        return e < (item == I_VASE ? 65536u : 32768u);
     if (e >> 2 * (ENCHANTS - 1))
         return 0;
     for (int k = 1; k < ENCHANTS; k++) {

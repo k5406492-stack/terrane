@@ -7,6 +7,12 @@ A first-person 3D block-building game for the TI-Nspire CX II calculator, writte
 
 | | |
 |---|---|
+| ![The Blight, come down](docs/blight.png) | ![The Blight above you, shooting skulls](docs/blight_sky.png) |
+| ![A beacon's light over the hills](docs/beacon.png) | ![Choosing what a beacon gives](docs/beacon_screen.png) |
+| ![The raiders' mansion](docs/mansion.png) | ![A raider in its corridor](docs/mansion_raider.png) |
+| ![A mushroom garden in the mansion](docs/mansion_garden.png) | ![The hall of a trial chamber](docs/chamber.png) |
+| ![A trial: its cage sends zombies](docs/trial.png) | ![The gale](docs/gale.png) |
+| ![Brushing off loose sand under a pyramid](docs/dig.png) | ![Pots made of sherds](docs/pots.png) |
 | ![A village street](docs/village.png) | ![A village seen from above](docs/village_above.png) |
 | ![Horses, one of them in armour](docs/horses.png) | ![Riding](docs/riding.png) |
 | ![Raiders come into a village](docs/raid.png) | ![A villager's trades](docs/trading.png) |
@@ -62,7 +68,7 @@ picture; shown at twice the calculator's 320 x 240. Some of the pictures further
 - Weather: rain, snow that settles and goes again, thunderstorms, now and then a rainbow; phases of the moon and northern
   lights over cold land. Water and lava move, plants lean with the wind, and there are sparks, smoke, petals and ash.
 - Survival (gather, craft, eat, mind the drops) or creative (any block, any time, and flying), on four levels from Peaceful to Hard.
-- Up to five worlds, each with a name, a seed you can type, and a choice whether you keep your things when you die; 48 advancements.
+- Up to five worlds, each with a name, a seed you can type, and a choice whether you keep your things when you die; 56 advancements.
 - Hunger, food and cooking; a furnace that smelts ore; beds, torches and four sets of armour.
 - Farming: till, sow and reap wheat, carrots, potatoes, melons and pumpkins, plant saplings, breed animals and shear sheep.
 - Slabs and stairs of seventeen materials, walls, fences and gates, trapdoors, doors and ladders, signs you can write on; broken blocks drop small items; rain and snow.
@@ -78,7 +84,7 @@ picture; shown at twice the calculator's 320 x 240. Some of the pictures further
 - Raids: strike down a raiders' captain, and the next village you enter is attacked in waves.
 - Horses and donkeys to tame, ride, saddle and breed; wolves, cats, foxes and parrots to win over.
 - To furnish a house: item frames, paintings, banners, armour stands, flower pots, campfires, beds and rugs in colours.
-- Twenty-eight kinds of monsters in survival: zombies, skeletons, spiders, slimes, witches and more, at night, in
+- Twenty-nine kinds of monsters in survival: zombies, skeletons, spiders, slimes, witches and more, at night, in
   caves, in deep water and in the two worlds below. Lanterns, villages and closed houses keep them
   away, and the Peaceful level stops them. A puffcap's burst breaks blocks. Make a sword
   before the first night: bare hands hardly hold them off.
@@ -90,6 +96,14 @@ picture; shown at twice the calculator's 320 x 240. Some of the pictures further
 - A last world: throw a Seeker's Eye and follow it to a stronghold deep under the land, fill the gate's frames, and
   step out onto pale islands in a dark sky, where a dragon flies, healed by crystals on tall pillars. Beating it brings
   an ending and opens a gateway to cities on islands further out; some have a ship moored by them, with wings to glide on.
+- A second boss you call yourself, the Blight: four ash sand in a T and three dark skulls on top. The night star it
+  leaves makes a beacon, which stands on a pyramid of iron, gold or crystal blocks, lights up the sky and makes you
+  quicker, tougher or stronger nearby.
+- A raiders' mansion in the dark woods, three floors of rooms, and a map to it from a villager.
+- Trial chambers deep underground: cages that send monsters at you two at a time, vaults to open with the keys
+  they pay, and a mace that strikes harder the further you fall.
+- Old things to brush out of loose sand and gravel, under pyramids, in ruins, by wrecks and in buried villages. The
+  sherds among them make pots with pictures.
 - Slippery ice, slime blocks that throw you back up, hay that softens a fall, and blasts that throw things about.
 - Boats to row over the sea, and a map that fills in as you walk: it shows the villages you have found, your bed
   and where you started. A compass points back there.
@@ -120,8 +134,9 @@ and Ndless r2022**; other models and versions may or may not work.
 
 The game writes its worlds next to itself, the first as `terrane_world.tns`. Worlds from older versions
 open in this one, but once it has saved a world, no older version can open it any more: keep a copy if you
-want to go back. New kinds of places (End cities, the temple under the sea, the hold, furnished village
-houses) come only in worlds begun with 3.0 or later.
+want to go back. New kinds of places come only in new worlds: the mansion, trial chambers and things to dig up
+in worlds begun with 3.1 or later, and End cities, the temple under the sea, the hold and furnished village
+houses in worlds begun with 3.0 or later.
 
 The CX II runs at a lower clock after a USB cable has been plugged in. If the game feels slow,
 unplug the cable and turn the calculator off and on.
@@ -146,6 +161,9 @@ unplug the cable and turn the calculator off and on.
 | Enter, at glow berries | pick them; with berries in hand, at the underside of a block: plant them |
 | Enter, held | eat; drink; draw the bow (let go to shoot) |
 | Enter, held, with a crossbow | load it; then a press shoots |
+| Enter, held, with a brush | brush off loose sand or gravel, until what lies in it comes out |
+| Enter, with a wind charge | throw it: at your feet it throws you up |
+| Enter, at a beacon | choose what it gives |
 | Enter, held, with a sword | block, if a shield is on your arm (put it there with Enter, or in the bag) |
 | Enter, with a bottle | fill it at water; throw a potion made to be thrown |
 | Shift + Enter | place a block against a chest |

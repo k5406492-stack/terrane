@@ -1227,6 +1227,215 @@ NEW.update({"SENSOR": sensor(0), "SENSOR_TOP": sensor(1), "SENSOR_TOP_ON": senso
 SPRITES.update(NEW)
 
 
+# ---- 3.1: what is hidden, and what guards it ----
+def grain(pal, seed, rough=.12):
+    """Loose ground: mostly the two middle tones, specks of the others."""
+    rnd = random.Random(seed)
+    return [[pal[rnd.choice((1, 2))] if rnd.random() > rough * 2 else pal[rnd.choice((0, 3))] for _ in range(16)] for _ in range(16)]
+
+
+def dark_skull(face):
+    """Half as big as a block: what shows of the picture is its middle, 4 to 12, the lower eight rows."""
+    px = grain(((36, 36, 39), (48, 48, 52), (58, 58, 63), (74, 74, 80)), 810)
+    if face:
+        for x in range(4, 12):
+            px[8][x] = (84, 84, 91)
+        for y in (11, 12):
+            for x in (5, 6, 9, 10):
+                px[y][x] = (8, 8, 10)
+        px[12][5] = px[12][10] = (92, 96, 104)
+        px[13][7] = px[13][8] = (14, 14, 16)
+        for x in range(5, 11):
+            px[14][x] = (12, 12, 14) if x % 2 else (74, 74, 80)
+    return px
+
+
+def beacon_core():
+    px, rnd = blank(), random.Random(811)
+    for y in range(16):
+        for x in range(16):
+            d = max(abs(x - 7.5), abs(y - 7.5))
+            px[y][x] = (236, 255, 252) if d < 2 else (150, 240, 232) if d < 3.6 else (84, 206, 204) if d < 5 else (42, 150, 158)
+            if d >= 2 and rnd.random() < .16:
+                px[y][x] = tuple(min(255, v + 26) for v in px[y][x])
+    return px
+
+
+def loose(gravel, step):
+    """Something lies in it: a ring of softer ground, and the more of it is brushed off the more of the thing shows."""
+    pal = ((92, 88, 86), (122, 117, 114), (140, 135, 131), (162, 157, 152)) if gravel else ((196, 180, 128), (214, 199, 147), (222, 208, 158), (234, 222, 176))
+    px = grain(pal, 812 + gravel)
+    dark = tuple(int(v * .78) for v in pal[1])
+    for y in range(16):
+        for x in range(16):
+            r = math.hypot(x - 7.5, (y - 7.5) * 1.1)
+            if 4.4 + step * .5 < r < 5.6 + step * .5 and (x * 5 + y * 3) % 4:
+                px[y][x] = dark
+            elif r < 2 + step * 1.1:
+                px[y][x] = tuple(int(v * (.9 - .07 * step)) for v in px[y][x])
+    if step:                                          # a bit of fired clay comes out
+        for y in range(8 - step, 8 + step):
+            for x in range(8 - step, 7 + step):
+                px[y][x] = (168, 88, 62) if (x + y) % 3 else (194, 112, 80)
+    return px
+
+
+CLAY = ((116, 60, 42), (142, 76, 54), (156, 86, 62), (176, 102, 74))
+# a picture for each sherd, eight by eight dots (items.h: I_SHERD)
+SHERD = {
+    "fox": """
+.X....X.
+.XX..XX.
+.XXXXXX.
+XX.XX.XX
+.XXXXXX.
+..XXXX..
+...XX...
+........""",
+    "sun": """
+...X....
+.X.X..X.
+..XXXX..
+XXX..XX.
+..X..XXX
+..XXXX..
+.X..X.X.
+....X...""",
+    "wave": """
+........
+..XXX...
+.X..XX..
+.X....X.
+.....XX.
+.XX.XX.X
+X..XX.XX
+........""",
+    "blade": """
+......XX
+.....XXX
+....XXX.
+.X.XXX..
+.XXXX...
+..XX....
+.X.XX...
+X.......""",
+    "skull": """
+.XXXXXX.
+XXXXXXXX
+X..XX..X
+X..XX..X
+XXX..XXX
+.XXXXXX.
+.X.XX.X.
+........""",
+    "wheat": """
+...X....
+..X.X...
+...X....
+.X.X.X..
+..XXX...
+.X.X.X..
+..XXX...
+...X....""",
+    "eye": """
+........
+..XXXX..
+.X....X.
+X..XX..X
+X..XX..X
+.X....X.
+..XXXX..
+........""",
+    "peak": """
+........
+...X....
+..XXX...
+..X.X.X.
+.XX..XXX
+.X....X.
+XX....XX
+XXXXXXXX""",
+}
+
+
+def vase(which):
+    """A fired pot's side (None: plain, "top": its top), a band round it, and one of those pictures."""
+    px = grain(CLAY, 820, .08)
+    for x in range(16):
+        px[15][x], px[4][x] = CLAY[0], CLAY[0]
+        px[3][x] = CLAY[3]
+    for y in range(3, 16):
+        px[y][1], px[y][14] = CLAY[3], CLAY[0]
+    if which == "top":
+        for y in range(16):
+            for x in range(16):
+                r = max(abs(x - 7.5), abs(y - 7.5))
+                px[y][x] = (40, 22, 16) if r < 3 else CLAY[3] if r < 4 else px[y][x] if y not in (3, 4, 15) else CLAY[2]
+    elif which:
+        for y, row in enumerate(SHERD[which].strip().split("\n")):
+            for x, c in enumerate(row):
+                if c == "X":
+                    px[6 + y][4 + x] = (66, 30, 22)
+    return px
+
+
+OLD_COPPER = ((58, 104, 92), (78, 140, 122), (98, 166, 146), (132, 196, 174))
+
+
+def trial(which, lit):
+    """The bars of a trial's cage, or its top; lit: 0 asleep, 1 at work, 2 at rest."""
+    px = grain(((70, 72, 67), (84, 87, 80), (96, 99, 91), (112, 115, 106)), 830)
+    glow = ((36, 60, 64), (255, 178, 74), (60, 84, 90))[lit]
+    for k in range(16):
+        for d in (0, 15):
+            px[d][k] = px[k][d] = OLD_COPPER[1 if (k // 2) % 2 else 2]
+    for k in range(1, 15):
+        px[1][k], px[k][1], px[14][k], px[k][14] = OLD_COPPER[3], OLD_COPPER[3], OLD_COPPER[0], OLD_COPPER[0]
+    if which == "side":
+        for y in range(3, 13):
+            for x in range(3, 13):
+                px[y][x] = OLD_COPPER[2 if x % 3 == 0 else 0] if x % 3 == 0 or y in (3, 12) else (14, 20, 22)
+        for x, y in ((5, 7), (10, 7), (5, 8), (10, 8), (7, 10), (8, 10)):
+            px[y][x] = glow
+    else:
+        for y in range(4, 12):
+            for x in range(4, 12):
+                r = abs(x - 7.5) + abs(y - 7.5)
+                px[y][x] = glow if r < 2.5 else tuple(int(v * .6) for v in glow) if r < 4.5 else (20, 28, 30)
+    return px
+
+
+def vault(state):
+    """A strong door of old copper with a keyhole; 1: open, 2: what was in it is yours; "top"."""
+    px = grain(((70, 72, 67), (84, 87, 80), (96, 99, 91), (112, 115, 106)), 831)
+    for k in range(16):
+        for d in (0, 15):
+            px[d][k] = px[k][d] = OLD_COPPER[2 if (k // 3) % 2 else 1]
+    if state == "top":
+        for k in range(3, 13):
+            px[3][k] = px[k][3] = OLD_COPPER[3]
+            px[12][k] = px[k][12] = OLD_COPPER[0]
+        return px
+    for y in range(3, 13):
+        for x in range(3, 13):
+            edge = x in (3, 12) or y in (3, 12)
+            px[y][x] = OLD_COPPER[3 if y == 3 or x == 3 else 0] if edge else (46, 52, 54) if state != 1 else (255, 214, 120) if (x + y) % 3 else (255, 240, 190)
+    if state != 1:
+        c = (255, 170, 66) if not state else (74, 84, 86)
+        for x, y in ((7, 6), (8, 6), (7, 7), (8, 7), (7, 8), (8, 8), (7, 9), (8, 9), (6, 6), (9, 6)):
+            px[y][x] = c
+    return px
+
+
+NEW = {"SKULL": dark_skull(False), "SKULL_FACE": dark_skull(True), "BEACON": beacon_core()}
+NEW.update({f"LOOSE_{4 * g + s}": loose(g, s) for g in (0, 1) for s in range(4)})
+NEW.update({"VASE": vase(None)})
+NEW.update({f"VASE_{n.upper()}": vase(n) for n in SHERD})
+NEW.update({"VASE_TOP": vase("top"), "TRIAL": trial("side", 0), "TRIAL_ON": trial("side", 1), "TRIAL_TOP": trial("top", 0), "TRIAL_TOP_ON": trial("top", 1), "TRIAL_TOP_REST": trial("top", 2),
+            "VAULT": vault(0), "VAULT_OPEN": vault(1), "VAULT_DONE": vault(2), "VAULT_TOP": vault("top")})
+SPRITES.update(NEW)
+
+
 def rgb565(c):
     return (c[0] >> 3) << 11 | (c[1] >> 2) << 5 | (c[2] >> 3)
 

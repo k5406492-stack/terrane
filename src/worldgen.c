@@ -1471,6 +1471,7 @@ static int far_site(const Site *s, int dx, int dz, uint8_t *top)
     case SITE_OUTPOST: *top = B_DARK_PLANKS; return 14 + (d < 3 ? d : 3);
     case SITE_TOWER: *top = B_BRICKS; return 12;
     case SITE_CABIN: *top = B_PLANKS; return 5 + d;
+    case SITE_MANSION: *top = B_DARK_PLANKS; return 19 + (d > 8 ? 4 : d / 2);
     case SITE_LIGHTHOUSE: *top = B_CLAY_TILES; return ex + ez ? 14 : 0;
     default: return 0;
     }
@@ -1584,6 +1585,8 @@ static int lush_site(int kind, int region, uint32_t q)
     const int k = (int)(q % 20);
     if (k == 19)
         return SITE_BROKEN_GATE;
+    if (land_kind >= LAND_TRIALS && k >= 14 && k < 18 && (region == REGION_COLD || region == REGION_RAINFOREST || region == REGION_AUTUMN))
+        return SITE_BURIED;
     switch (region) {
     case REGION_DRY: return k < 10 ? SITE_PYRAMID : kind;
     case REGION_RAINFOREST: return k < 12 ? SITE_TEMPLE : kind;
@@ -1593,8 +1596,16 @@ static int lush_site(int kind, int region, uint32_t q)
     }
 }
 
+#include "mansion_gen.h"
+
 static int site_of(uint32_t seed, int rx, int rz, Site *s)
 {
+    const Manor *const manor = manor_in_area(seed, rx, rz);
+    if (manor) {
+        *s = (Site){.kind = SITE_MANSION, .x = manor->m.x, .z = manor->m.z, .y = manor->m.y, .wx = MANSION_WIDE, .wz = MANSION_DEEP, .high = MANSION_HIGH,
+                    .region = REGION_DARK_WOODS};
+        return 1;
+    }
     const int lush = land_kind >= LAND_LUSH;
     uint32_t q = hash3(seed + 300, rx, 0, rz);
     if (q % 100 >= 50 || village_in_area(seed, rx, rz))
@@ -1640,7 +1651,7 @@ static int site_of(uint32_t seed, int rx, int rz, Site *s)
     static const int8_t size[SITE_KINDS][3] = {
         {0, 0, 0},  {5, 5, 12}, {11, 9, 5}, {7, 7, 8}, {3, 3, 4}, {9, 9, 10}, {9, 7, 5},
         {5, 5, 5},  {9, 7, 8},  {5, 5, 15}, {5, 5, 6}, {9, 9, 6}, {5, 4, 4},  {9, 9, 4},
-        {5, 5, 7},  {15, 15, 12}, {11, 13, 11}, {7, 7, 5}, {9, 9, 18}, {5, 15, 9}, {7, 7, 7}};
+        {5, 5, 7},  {15, 15, 12}, {11, 13, 11}, {7, 7, 5}, {9, 9, 18}, {5, 15, 9}, {7, 7, 7}, {15, 15, 2}, {MANSION_WIDE, MANSION_DEEP, MANSION_HIGH}};
     if (s->kind == SITE_PYRAMID || s->kind == SITE_TEMPLE) {
         /* a wide one: on level enough ground, or the smaller kind */
         int least = WORLD_H, most = 0;
@@ -1662,7 +1673,7 @@ const char *worldgen_site_name(int kind)
     static const char *const names[SITE_KINDS] = {
         "", "tower", "ruins", "cabin", "well", "shrine", "vault", "stilt hut", "dwelling",
         "lighthouse", "clay hut", "pillars", "woodshed", "henge", "bothy",
-        "pyramid", "jungle temple", "snow hut", "outpost", "wreck", "broken gate"};
+        "pyramid", "jungle temple", "snow hut", "outpost", "wreck", "broken gate", "buried village", "mansion"};
     return (unsigned)kind < SITE_KINDS ? names[kind] : "?";
 }
 
@@ -2270,6 +2281,8 @@ static void build_broken_gate(Gen *g, const Site *s)
     gset(g, s->x + 5, y0 + 1, s->z + 1, B_CHEST);
 }
 
+#include "dig_gen.h"
+
 static void build_site(Gen *g)
 {
     Site s;
@@ -2298,8 +2311,12 @@ static void build_site(Gen *g)
     case SITE_OUTPOST: build_outpost(g, &s); break;
     case SITE_WRECK: build_wreck(g, &s); break;
     case SITE_BROKEN_GATE: build_broken_gate(g, &s); break;
+    case SITE_BURIED: build_buried(g, &s); break;
+    case SITE_MANSION: build_mansion(g, &s); break;
     default: build_vault(g, &s); break;
     }
+    if (land_kind >= LAND_TRIALS && s.kind != SITE_MANSION)
+        site_finds(g, &s);
 }
 
 /* ---- the Netherglow: a dim cavern world under its own rock sky ----
@@ -2829,6 +2846,8 @@ static void land_second(Gen *g)
     temple_build(g);
 }
 
+static void no_plant(World *w, int x, int y, int z, Block b) { (void)w, (void)x, (void)y, (void)z, (void)b; }
+
 static void chunk_second(World *w)
 {
     if (w->realm == REALM_HOLLOW) {
@@ -2837,9 +2856,10 @@ static void chunk_second(World *w)
         ember_second(&cg);
     } else if (w->realm != REALM_END) {
         land_second(&cg);
-        if (w->realm == REALM_DEEPS)
+        if (w->realm == REALM_DEEPS) {
+            worldgen_sea(w, cg.cx, cg.cz, no_plant);          /* (the coral on a deep bed stands in the layers both share) */
             deeps_make(&cg);
-        else if (land_kind >= LAND_DEEP)
+        } else if (land_kind >= LAND_DEEP)
             under_make(&cg, 0);
     }
     const int cx = cg.cx, cz = cg.cz;
@@ -3125,7 +3145,7 @@ int worldgen_loot(uint32_t seed, int realm, int x, int y, int z)
         return worldgen_under_place(seed, x, y, z);
     const int plot = v ? village_plot(v, x, z) : -1;
     Site s;
-    if (land_kind >= LAND_LUSH && !v && site_in(seed, x >> SITE_LOG, z >> SITE_LOG, &s) && s.kind >= SITE_PYRAMID && s.kind != SITE_SNOW_HUT)
-        return s.kind == SITE_WRECK ? LOOT_WRECK : LOOT_TREASURE;
+    if (land_kind >= LAND_LUSH && !v && site_in(seed, x >> SITE_LOG, z >> SITE_LOG, &s) && s.kind >= SITE_PYRAMID && s.kind != SITE_SNOW_HUT && s.kind != SITE_BURIED)
+        return s.kind == SITE_WRECK ? LOOT_WRECK : s.kind == SITE_MANSION ? LOOT_MANSION : LOOT_TREASURE;
     return plot == PLOT_STORE ? LOOT_STORE : plot == PLOT_FORGE ? LOOT_FORGE : plot >= 0 ? LOOT_HOME : LOOT_WILD;
 }

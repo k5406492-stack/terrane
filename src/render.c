@@ -4562,6 +4562,15 @@ static const RFall *fall_list;
 static int fall_n;
 void render_set_falls(const RFall *list, int n) { fall_list = list, fall_n = n; }
 
+static RBeam beam_list[BEAMS_MOST];
+static int beam_n;
+void render_set_beams(const RBeam *list, int n)
+{
+    beam_n = n < BEAMS_MOST ? n : BEAMS_MOST;
+    for (int i = 0; i < beam_n; i++)
+        beam_list[i] = list[i];
+}
+
 static struct { int x, y, z, stage; } crack;
 
 void render_set_crack(int x, int y, int z, int stage)
@@ -8752,6 +8761,145 @@ static int shapes_near(const World *w, const Camera *cam)
     return 0;
 }
 
+/* ---- the beacons' lights ---- */
+
+typedef struct {
+    const World *w;
+    const Camera *cam;
+    const View *v;
+    fix dx, dz;                          /* to its foot, across the land */
+    fix fa, ua;                          /* ... along the view and up it */
+    fix low, high;                       /* what is to be seen of it, from the eye's height */
+    fix flat;                            /* how far, across the land */
+    fix part;                            /* this strip of it: so far to the right of its middle, in blocks */
+} BeamSight;
+#define BEAM_NEAR FIX(24)                /* so far blocks are looked for one by one; past it by the columns' heights */
+#define BEAM_HIGH FIX(420)
+
+/* where row y meets it: how high over the eye, and how far along the view; 0: nowhere */
+static int beam_at(const BeamSight *s, int y, fix *up, fix *along)
+{
+    const fix t = (SCREEN_H / 2 - y) * PIX_K - PIX_K / 2;
+    const fix den = s->v->u[1] - fmul(t, s->v->f[1]), num = fmul(t, s->fa) - s->ua;
+    if ((den < 0 ? -den : den) < FIX_FRAC(1, 16))
+        return 0;
+    const fix h = over(den < 0 ? -num : num, box_recip(den < 0 ? -den : den));
+    *up = h, *along = s->fa + fmul(h, s->v->f[1]);
+    return h >= s->low && h <= s->high && *along > FIX_FRAC(1, 8);
+}
+
+/* is row y of it in sight, past the blocks close by? */
+static int beam_seen(const BeamSight *s, int y)
+{
+    fix up, along;
+    if (!beam_at(s, y, &up, &along))
+        return 0;
+    const fix x = s->dx + fmul(s->v->r[0], s->part), z = s->dz + fmul(s->v->r[2], s->part);
+    const fix far = (fix)isqrt64((uint64_t)((int64_t)x * x + (int64_t)up * up + (int64_t)z * z));
+    fix reach = far - FIX_ONE / 2;
+    if (reach <= 0)
+        return 1;
+    const uint32_t r = box_recip(far);
+    if (reach > BEAM_NEAR)
+        reach = BEAM_NEAR;
+    return !world_pick(s->w, s->cam->x, s->cam->y, s->cam->z, over(x, r), over(up, r), over(z, r), reach).hit;
+}
+
+/* how high over the eye the land up to it hides it, past BEAM_NEAR */
+static fix beam_over_land(const BeamSight *s)
+{
+    fix best = -FIX(WORLD_H * 4);
+    if (s->flat <= BEAM_NEAR)
+        return best;
+    const uint32_t r = box_recip(s->flat);
+    const fix ux = over(s->dx, r), uz = over(s->dz, r);
+    for (fix t = BEAM_NEAR; t < s->flat - FIX_ONE; t += FIX_ONE) {
+        const int x = FLOOR(s->cam->x + fmul(ux, t)), z = FLOOR(s->cam->z + fmul(uz, t));
+        int top;
+        if (world_loaded(s->w, x, z))
+            top = s->w->cols[COL_AT(x, z)];
+#ifndef NO_FAR
+        else if (far_map && far_ready(far_map, 1, s->cam->x, s->cam->z) > FLOOR(t))
+            top = FAR_TOP(far_map->lv[1].cell[far_slot(x >> 1, z >> 1)]);
+#endif
+        else
+            continue;
+        const fix lift = fmul(over(FIX(top) - s->cam->y, box_recip(t)), s->flat);
+        if (lift > best)
+            best = lift;
+    }
+    return best;
+}
+
+static __attribute__((noinline)) void draw_beam(uint16_t *fb, const World *w, const Camera *cam, const View *v, const RBeam *b)
+{
+    BeamSight s = {.w = w, .cam = cam, .v = v, .dx = b->x - cam->x, .dz = b->z - cam->z};
+    s.flat = (fix)isqrt64((uint64_t)((int64_t)s.dx * s.dx + (int64_t)s.dz * s.dz));
+    const int clear = 256 - clampi((FLOOR(s.flat) - 112) * 256 / 48, 0, 256);      /* (it fades out far off) */
+    s.fa = fmul(s.dx, v->f[0]) + fmul(s.dz, v->f[2]), s.ua = fmul(s.dx, v->u[0]) + fmul(s.dz, v->u[2]);
+    const fix side = fmul(s.dx, v->r[0]) + fmul(s.dz, v->r[2]);
+    if (!clear || s.flat < FIX_ONE / 2 || (s.fa < FIX(-1) && (v->f[1] < 0 ? -v->f[1] : v->f[1]) < FIX_FRAC(1, 4)))
+        return;
+    const fix land = beam_over_land(&s);
+    s.low = b->y - cam->y, s.high = BEAM_HIGH;
+    if (land > s.low)
+        s.low = land;
+    /* it is square: how wide that looks from here, and where the edge between its two sides is */
+    const uint32_t rf = box_recip(s.flat);
+    const fix east = over(s.dx, rf), north = over(s.dz, rf), ct = fcos(b->turn), st = fsin(b->turn);
+    const fix c = fmul(ct, north) + fmul(st, east), n = fmul(st, north) - fmul(ct, east), ac = c < 0 ? -c : c, an = n < 0 ? -n : n;
+    const fix half = ac + an, edge = (c < 0) == (n < 0) ? an - ac : ac - an;           /* (in halves of its width) */
+    const int strips = s.flat < FIX(4) ? 5 : s.flat < FIX(10) ? 3 : 1;
+    int8_t seen[5], next[5];
+    for (int q = 0; q < strips; q++)
+        seen[q] = -1;
+    for (int y = 0; y < SCREEN_H; y++) {
+        if (y % 4 == 0) {
+            for (int q = 0; q < strips; q++) {
+                s.part = strips > 1 ? fmul(half, FIX_FRAC(3, 10)) * (2 * q - strips + 1) / strips : 0;
+                if (seen[q] < 0)
+                    seen[q] = (int8_t)beam_seen(&s, y);
+                else
+                    seen[q] = next[q];
+                next[q] = (int8_t)beam_seen(&s, y + 4);
+            }
+        }
+        fix up, along;
+        if (!beam_at(&s, y, &up, &along))
+            continue;
+        const uint32_t r = box_recip(along);
+        const fix across = over(side, r);
+        if (across > FIX(3) || across < -FIX(3))
+            continue;
+        const int mid = SCREEN_W / 2 + across / PIX_K;
+        int out = over(fmul(half, FIX_FRAC(3, 10)), r) / PIX_K, in = over(fmul(half, FIX_FRAC(2, 10)), r) / PIX_K;
+        const int fold = mid + over(fmul(edge, FIX_FRAC(2, 10)), r) / PIX_K;
+        if (out < 1)
+            out = 1;
+        /* light runs up it, near by */
+        static const uint8_t RUN[8] = {0, 10, 22, 12, 4, 18, 8, 26};
+        const int run = along < FIX(40) ? RUN[(FLOOR(up + cam->y) * 2 - b->turn / 64) & 7] : 12;
+        uint16_t *const row = fb + y * SCREEN_W;
+        for (int q = 0; q < strips; q++) {
+            int now = seen[q];
+            if (seen[q] != next[q] && y % 4) {
+                s.part = strips > 1 ? fmul(half, FIX_FRAC(3, 10)) * (2 * q - strips + 1) / strips : 0;
+                now = beam_seen(&s, y);
+            }
+            if (!now)
+                continue;
+            const int x0 = clampi(mid - out + 2 * out * q / strips, 0, SCREEN_W), x1 = clampi(mid - out + 2 * out * (q + 1) / strips + (q == strips - 1), 0, SCREEN_W);
+            for (int x = x0; x < x1; x++) {
+                const int core = x >= mid - in && x <= mid + in, lit = x < fold ? 0 : 12;
+                if (core)
+                    row[x] = mix565(row[x], (b->r * 2 + 255) / 3 - lit, (b->g * 2 + 255) / 3 - lit, (b->b * 2 + 255) / 3 - lit, (204 + run) * clear >> 8);
+                else
+                    row[x] = mix565(row[x], b->r, b->g, b->b, (84 + run) * clear >> 8);
+            }
+        }
+    }
+}
+
 void render_boxes_over(uint16_t *fb, const World *w, const Camera *cam)
 {
     render_boxes_drawn = 0;
@@ -9142,6 +9290,11 @@ static __attribute__((noinline)) void draw_part(uint16_t *fb, const World *w, co
         if (render_clouds && w->realm == REALM_SURFACE)
             draw_clouds(fb, cam, &v, &dc);
         draw_sky_things(fb, &v, &dc);
+    }
+    if (beam_n && !cave && !r.skip_water && inside) {
+        const View v = {{fx, fy, fz}, {rx, 0, rz}, {ux, uy, uz}};
+        for (int i = beam_n - 1; i >= 0; i--)
+            draw_beam(fb, w, cam, &v, &beam_list[i]);
     }
     if (r.mirror)
         mirror_draw(fb, rw, rh, scale);

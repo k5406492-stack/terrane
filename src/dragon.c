@@ -428,13 +428,8 @@ void dragon_update(Game *g, int dt)
 enum { M_BODY, M_SPINE, M_HEAD, M_SNOUT, M_JAW, M_HORN, M_NECK, M_BRISTLE };
 enum { W_BONE, W_SKIN, W_TIP, W_WEB, W_SIDE, L_FRONT = 2 * W_SIDE, L_SHIN, L_PAW, L_HIND, L_CALF, L_FOOT };
 
-typedef struct {
-    RBox *out;
-    int n, max, tint, tr, tg, tb;
-} Build;
-
 /* Part q hung at j, turned by yaw and leaning by tilt about it; mirrored: to its other side. */
-static RBox *hang(Build *o, const PicPart *q, const fix j[3], int yaw, int tilt, int mirrored)
+RBox *boss_hang(Build *o, const PicPart *q, const fix j[3], int yaw, int tilt, int mirrored)
 {
     static RBox none;
     if (o->n >= o->max)
@@ -480,7 +475,7 @@ static void leg(Build *o, const PicPart *q, const Dragon *d, int x, int y, int z
     fix j[3];
     on_body(d, x, y, z, j);
     for (int k = 0; k < 3; k++) {
-        hang(o, &q[k], j, d->yaw, bend[k], 0);
+        boss_hang(o, &q[k], j, d->yaw, bend[k], 0);
         const fix down = 2 * size_of(q[k].y) * 256, on = fmul(down, fsin(bend[k]));
         j[1] -= fmul(down, fcos(bend[k])), j[0] += fmul(on, fsin(d->yaw)), j[2] += fmul(on, fcos(d->yaw));
     }
@@ -492,9 +487,9 @@ static void body(Build *o, const Dragon *d)
     const int sits = d->mode == D_PERCH;
     fix j[3], at[3] = {d->x, d->y, d->z};
     int yaw, tilt;
-    hang(o, &m[M_BODY], at, d->yaw, 0, 0);
+    boss_hang(o, &m[M_BODY], at, d->yaw, 0, 0);
     for (int k = -1; k <= 1; k++)
-        on_body(d, 0, 0, k * 19, j), hang(o, &m[M_SPINE], j, d->yaw, 0, 0);
+        on_body(d, 0, 0, k * 19, j), boss_hang(o, &m[M_SPINE], j, d->yaw, 0, 0);
     /* legs: tucked back as it flies, under it as it sits */
     const int fore[2][3] = {{-DEG(58), -DEG(84), -DEG(70)}, {-DEG(26), DEG(16), 0}}, hind[2][3] = {{-DEG(62), -DEG(88), -DEG(60)}, {DEG(20), -DEG(22), 0}};
     for (int side = -1; side <= 1; side += 2)
@@ -506,9 +501,9 @@ static void body(Build *o, const Dragon *d)
         const fix was = d->trail_y[2 + k < DRAGON_TRAIL ? 2 + k : DRAGON_TRAIL - 1], sag = sits ? -F16(k < 7 ? 3 : 1) : clampi(was - d->y, -F16(5), F16(5)) / 2;
         const fix s = fsin(way), c = fcos(way);
         const fix mid[3] = {at[0] - fmul(s, LINK / 2), at[1] + sag / 2, at[2] - fmul(c, LINK / 2)};
-        hang(o, &m[M_NECK], mid, way, 0, 0);
+        boss_hang(o, &m[M_NECK], mid, way, 0, 0);
         if (!(k & 1))
-            hang(o, &m[M_BRISTLE], mid, way, 0, 0);
+            boss_hang(o, &m[M_BRISTLE], mid, way, 0, 0);
         at[0] -= fmul(s, LINK), at[1] += sag, at[2] -= fmul(c, LINK);
     }
     /* wings: the outer half follows the inner one */
@@ -521,15 +516,15 @@ static void body(Build *o, const Dragon *d)
     }
     for (int k = 0; k < NECK; k++) {
         neck_at(d, k, at, &yaw, &tilt);
-        hang(o, &m[M_NECK], at, yaw, tilt, 0), hang(o, &m[M_BRISTLE], at, yaw, tilt, 0);
+        boss_hang(o, &m[M_NECK], at, yaw, tilt, 0), boss_hang(o, &m[M_BRISTLE], at, yaw, tilt, 0);
     }
     neck_at(d, NECK, at, &yaw, &tilt);
     tilt = tilt * 2 / 3;
     const int gape = d->breath_ms > 0 || d->mode == D_DYING ? DEG(24) : d->mode == D_SWOOP ? DEG(16) : DEG(5) + (int)(fsin(d->beat) * DEG(3) >> 16);
-    hang(o, &m[M_HEAD], at, yaw, tilt, 0);
-    hang(o, &m[M_JAW], at, yaw, tilt - gape, 0);
-    hang(o, &m[M_SNOUT], at, yaw, tilt, 0);
-    hang(o, &m[M_HORN], at, yaw, tilt, 0), hang(o, &m[M_HORN], at, yaw, tilt, 1);
+    boss_hang(o, &m[M_HEAD], at, yaw, tilt, 0);
+    boss_hang(o, &m[M_JAW], at, yaw, tilt - gape, 0);
+    boss_hang(o, &m[M_SNOUT], at, yaw, tilt, 0);
+    boss_hang(o, &m[M_HORN], at, yaw, tilt, 0), boss_hang(o, &m[M_HORN], at, yaw, tilt, 1);
 }
 
 int dragon_boxes(const Game *g, const Camera *eye, RBox *out, int max)
@@ -548,7 +543,7 @@ int dragon_boxes(const Game *g, const Camera *eye, RBox *out, int max)
         const PicPart *const q = pic_foe_of(F_CRYSTAL, 0, 2)->p;
         c[1] += fsin(d->beat + i * DEG(45)) / 8;
         const int spin = d->beat + i * 700;
-        hang(&o, &q[1], c, -spin, DEG(35), 0), hang(&o, &q[0], c, spin, DEG(45), 0);
+        boss_hang(&o, &q[1], c, -spin, DEG(35), 0), boss_hang(&o, &q[0], c, spin, DEG(45), 0);
     }
     if (d->beaten)
         return o.n;

@@ -57,11 +57,19 @@ static const Deed ALL[DEEDS] = {
     [DEED_CHARM] = {"Not Today", "Be saved by a life charm", I_CHARM},
     [DEED_EMBERITE] = {"Forged in Fire", "Make something of emberite", I_FORGED + 3},
     [DEED_TRIDENT] = {"Three Points", "Hold a trident", I_TRIDENT},
+    [DEED_CALLED] = {"What Have You Done", "Call the Blight", I_SKULL},
+    [DEED_BLIGHT] = {"A Star in the Dust", "Defeat the Blight", I_STAR},
+    [DEED_BEACON] = {"A Light in the Sky", "Light a beacon", I_BEACON},
+    [DEED_PYRAMID] = {"Four Steps Up", "Light a beacon on a whole pyramid", ITEM_OF(B_GOLD_BLOCK)},
+    [DEED_MANSION] = {"Uninvited", "Find the mansion in the dark woods", I_MANSION_MAP},
+    [DEED_VAULT] = {"Turn of the Key", "Open a vault", I_KEY},
+    [DEED_MACE] = {"From Above", "Strike with a mace after falling 10 blocks", I_MACE},
+    [DEED_POT] = {"Put Back Together", "Make a pot of four sherds", I_SHERD},
 };
 
 const char *deed_group(int group)
 {
-    static const char *const NAMES[DEED_GROUPS] = {"First Steps", "Living Well", "Far and Wide", "In a Fight", "Other Worlds", "Wind and Weather"};
+    static const char *const NAMES[DEED_GROUPS] = {"First Steps", "Living Well", "Far and Wide", "In a Fight", "Other Worlds", "Wind and Weather", "Danger and Treasure"};
     return NAMES[group];
 }
 const char *deed_name(int deed) { return ALL[deed].name; }

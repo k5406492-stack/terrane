@@ -22,7 +22,8 @@ typedef struct {
 
 /* what kind of place a chest of the land stands in, for what it holds */
 enum { LOOT_WILD, LOOT_HOME, LOOT_STORE, LOOT_FORGE, LOOT_HOLLOW, LOOT_EMBER, LOOT_TREASURE, LOOT_WRECK,
-       LOOT_MINE, LOOT_ROOM, LOOT_CITY /* 2.5: under the ground */, LOOT_STRONGHOLD, LOOT_END /* 2.7 */, LOOT_HOLD, LOOT_VAULT, LOOT_FAR_CITY /* 3.0 */, LOOTS };
+       LOOT_MINE, LOOT_ROOM, LOOT_CITY /* 2.5: under the ground */, LOOT_STRONGHOLD, LOOT_END /* 2.7 */, LOOT_HOLD, LOOT_VAULT, LOOT_FAR_CITY /* 3.0 */,
+       LOOT_TRIALS, LOOT_KEYED /* 3.1: a chest in the trial chambers, and what a vault there throws out */, LOOT_MANSION, LOOTS };
 void chest_loot(uint32_t seed, int loot, int x, int y, int z, Slot s[CHEST_SLOTS]);
 
 /* Which one stands there: its number, -1 if none is kept. */

@@ -8,7 +8,8 @@
  * others keep theirs, so old saves and older builds read them right; one saved is left out */
 #define KIND_GONE 2
 
-static const char MAGIC[17] = "STRATA WORLD 14\n";  /* (its 0 byte isn't written) */
+static const char MAGIC[17] = "STRATA WORLD 15\n";  /* (its 0 byte isn't written) */
+static const char MAGIC_14[17] = "STRATA WORLD 14\n";
 static const char MAGIC_13[17] = "STRATA WORLD 13\n";
 static const char MAGIC_12[17] = "STRATA WORLD 12\n";
 static const char MAGIC_11[17] = "STRATA WORLD 11\n";
@@ -54,7 +55,7 @@ static uint32_t check_of(const uint8_t *buf, long len)
     const uint8_t *p = buf + 24;
     const long n = len - 24;
     uint32_t h = 2166136261u;
-    for (int i = 0; i < 16 && (buf[13] >= '7' || (buf[13] == '1' && buf[14] >= '0' && buf[14] <= '4')); i++)
+    for (int i = 0; i < 16 && (buf[13] >= '7' || (buf[13] == '1' && buf[14] >= '0' && buf[14] <= '5')); i++)
         h = (h ^ buf[i]) * 16777619u;
     for (long i = 0; i < n; i++)
         h = (h ^ p[i]) * 16777619u;
@@ -94,7 +95,11 @@ static int chest_was(int slot) { return slot / 8 * 9 + slot % 8; }
 #define RUNE_BYTES 8                       /* a slot's number, and its runes */
 /* and version 14: its parts, each a number, a length and so many bytes */
 #define PART_HEAD 8
-enum { PART_WORLD = 1, PART_HORSES, PART_RAID, PART_PETS, PART_FIXTURES, PART_FOLK, PART_LOST, PART_END };
+#define REST_BYTES 16                      /* a trial's cage at rest */
+#define BEACON_BYTES 16                    /* one of them, and what it gives */
+enum { PART_WORLD = 1, PART_HORSES, PART_RAID, PART_PETS, PART_FIXTURES, PART_FOLK, PART_LOST, PART_FX, PART_BLIGHT, PART_BEACONS, PART_TRIALS, PART_END };
+#define BLIGHT_BYTES 24L                 /* (only while it is about) */
+#define MORE_FX ((long)FX_BYTES * (EFFECTS - EFFECTS_12))      /* the effects the table of version 12 has no room for */
 #define LOST_BYTES 12                      /* where you died last */
 #define HORSE_BYTES 24                     /* one of those you keep that is a horse, or on a lead: which, and the rest */
 #define FIXTURE_BYTES 56                   /* a frame, a painting, a banner, an armour stand or a campfire, and what is in it */
@@ -192,6 +197,15 @@ static int horses_kept(const Game *g)
     return n;
 }
 
+/* is a block among them whose number needs more than the ten bits of a change? (version 15: then each takes a byte more) */
+static int wide(const ChunkEdits *e)
+{
+    for (int k = 0; k < e->n; k++)
+        if (e->block[k] >> 10)
+            return 1;
+    return 0;
+}
+
 long save_size(const Game *g)
 {
     Slot inv[BAG_SLOTS];
@@ -201,11 +215,11 @@ long save_size(const Game *g)
     long n = SAVE_HEAD;
     for (int i = 0; i < g->world.n_edits; i++)
         if (g->world.edits[i].n)
-            n += CHUNK_HEAD + 3L * g->world.edits[i].n;
+            n += CHUNK_HEAD + (3L + wide(&g->world.edits[i])) * g->world.edits[i].n;
     for (int r = 0; r < REALMS; r++)
         for (int i = 0; i < g->world.kept[r].n; i++)
             if (g->world.kept[r].e[i].n)
-                n += CHUNK_HEAD + 3L * g->world.kept[r].e[i].n;
+                n += CHUNK_HEAD + (3L + wide(&g->world.kept[r].e[i])) * g->world.kept[r].e[i].n;
     for (int i = 0; i < g->chests.n; i++)
         n += 12 + 6L * filled(&g->chests.all[i]);
     n += 8 + 4L * worldgen_kept_land();
@@ -213,10 +227,11 @@ long save_size(const Game *g)
            4 + (long)KEPT_BYTES * animals_kept(&g->animals) + 4 + (long)DROP_BYTES * drops_count(&g->drops) +
            4 + (long)BOAT_BYTES * boats_count(&g->boats) + 4 + (long)TILE_BYTES * g->explored.n + HUNT_BYTES +
            4 + (long)FALL_BYTES * g->falls.n + 4 + (long)WAIT_BYTES * g->falls.waits + 4 + (long)CART_BYTES * carts_count(&g->carts) +
-           FX_BYTES * EFFECTS + 4 + (long)STAND_BYTES * g->brewers.n + 4 + (long)SIGN_BYTES * g->signs.n +
+           FX_BYTES * EFFECTS_12 + 4 + (long)STAND_BYTES * g->brewers.n + 4 + (long)SIGN_BYTES * g->signs.n +
            4 + (long)RUNE_BYTES * list.n + 4 + PART_HEAD + WORLD_BYTES + PART_HEAD + (long)HORSE_BYTES * horses_kept(g) +
            PART_HEAD + RAID_BYTES + PART_HEAD + (long)PET_BYTES * pets_kept(g) + PART_HEAD + (long)FIXTURE_BYTES * g->fixtures.n +
-           PART_HEAD + FOLK_HEAD + (long)FOLK_BYTES * folk_kept(g) + PART_HEAD + LOST_BYTES;
+           PART_HEAD + FOLK_HEAD + (long)FOLK_BYTES * folk_kept(g) + PART_HEAD + LOST_BYTES +
+           PART_HEAD + MORE_FX + (g->blight.hp > 0 ? PART_HEAD + BLIGHT_BYTES : 0) + (g->beacons.n ? PART_HEAD + (long)BEACON_BYTES * g->beacons.n : 0) + (g->trials.n ? PART_HEAD + (long)REST_BYTES * g->trials.n : 0);
 }
 
 /* a part's head, and where what is in it starts */
@@ -351,6 +366,26 @@ static int get_slot(const uint8_t *p, Slot *s)
     return slot_bad(s) ? -1 : 0;
 }
 
+/* the effects from `from` up to `to` */
+static long fx_out(const Game *g, uint8_t *buf, long at, int from, int to)
+{
+    for (int k = from; k < to; k++, at += FX_BYTES)
+        put32(buf + at, (uint32_t)(g->knocked_out ? 0 : g->fx.ms[k])), put32(buf + at + 4, (uint32_t)(g->knocked_out || g->fx.ms[k] <= 0 ? 0 : g->fx.level[k]));
+    return at;
+}
+
+static int fx_in(Game *g, const uint8_t *q, int from, int to)
+{
+    for (int k = from; k < to; k++, q += FX_BYTES) {
+        const uint32_t ms = get32(q), level = get32(q + 4);
+        if (ms > FX_MOST_MS || level > 2 || !ms != !level)
+            return -1;
+        if (g)
+            g->fx.ms[k] = (int32_t)ms, g->fx.level[k] = (uint8_t)level;
+    }
+    return 0;
+}
+
 long save_write(const Game *g, uint8_t *buf)
 {
     const World *w = &g->world;
@@ -393,9 +428,12 @@ long save_write(const Game *g, uint8_t *buf)
                 continue;
             chunks++;
             put32(buf + at, (uint32_t)e->cx), put32(buf + at + 4, (uint32_t)e->cz);
-            put16(buf + at + 8, e->n), buf[at + 10] = (uint8_t)realm;
+            const int w4 = wide(e);
+            put16(buf + at + 8, e->n), buf[at + 10] = (uint8_t)(realm | w4 << 7);
             at += CHUNK_HEAD;
-            for (int k = 0; k < e->n; k++, at += 3)
+            for (int k = 0; w4 && k < e->n; k++, at += 4)
+                put16(buf + at, e->at[k]), put16(buf + at + 2, e->block[k]);
+            for (int k = 0; !w4 && k < e->n; k++, at += 3)
                 put16(buf + at, e->at[k] | (unsigned)(e->block[k] >> 8) << 14), buf[at + 2] = (uint8_t)e->block[k];
         }
     }
@@ -515,8 +553,7 @@ long save_write(const Game *g, uint8_t *buf)
         put16(buf + at + 20, (unsigned)(c->yaw & ANGLE_MASK)), buf[at + 22] = c->realm, buf[at + 23] = 0;
         at += CART_BYTES;
     }
-    for (int k = 0; k < EFFECTS; k++, at += FX_BYTES)
-        put32(buf + at, (uint32_t)(g->knocked_out ? 0 : g->fx.ms[k])), put32(buf + at + 4, (uint32_t)(g->knocked_out || g->fx.ms[k] <= 0 ? 0 : g->fx.level[k]));
+    at = fx_out(g, buf, at, 0, EFFECTS_12);
     put32(buf + at, (uint32_t)g->brewers.n), at += 4;
     for (int i = 0; i < g->brewers.n; i++, at += STAND_BYTES) {
         const Brewer *b = &g->brewers.all[i];
@@ -537,7 +574,7 @@ long save_write(const Game *g, uint8_t *buf)
     RuneList list = {buf + at + 4, 0, 0};
     each_slot(g, inv, runes_out, &list);
     put32(buf + at, list.n), at += 4 + (long)RUNE_BYTES * list.n;
-    put32(buf + at, PART_END - 1), at += 4;
+    put32(buf + at, (uint32_t)(PART_FX + (g->blight.hp > 0) + (g->beacons.n > 0) + (g->trials.n > 0))), at += 4;
     uint8_t *const p14 = part_at(buf, &at, PART_WORLD, WORLD_BYTES);
     put_name(p14, g->name);
     put32(p14 + WORLD_NAME, g->days), put32(p14 + WORLD_NAME + 4, g->played), put32(p14 + WORLD_NAME + 8, g->slain);
@@ -550,6 +587,27 @@ long save_write(const Game *g, uint8_t *buf)
     uint8_t *const lost = part_at(buf, &at, PART_LOST, LOST_BYTES);
     lost[0] = (uint8_t)(g->died.on != 0), lost[1] = (uint8_t)g->died.realm, put16(lost + 2, (uint16_t)(int16_t)g->died.y);
     put32(lost + 4, (uint32_t)g->died.x), put32(lost + 8, (uint32_t)g->died.z);
+    fx_out(g, part_at(buf, &at, PART_FX, MORE_FX), 0, EFFECTS_12, EFFECTS);
+    if (g->blight.hp > 0) {
+        const Blight *const b = &g->blight;
+        uint8_t *const q = part_at(buf, &at, PART_BLIGHT, BLIGHT_BYTES);
+        put16(q, (uint16_t)b->hp), put16(q + 2, (uint16_t)b->grow_ms), put32(q + 4, (uint32_t)b->broke), q[8] = b->realm, q[9] = b->helped, put16(q + 10, 0);
+        put32(q + 12, (uint32_t)b->x), put32(q + 16, (uint32_t)b->y), put32(q + 20, (uint32_t)b->z);
+    }
+    if (g->beacons.n) {
+        uint8_t *q = part_at(buf, &at, PART_BEACONS, (long)BEACON_BYTES * g->beacons.n);
+        for (int i = 0; i < g->beacons.n; i++, q += BEACON_BYTES) {
+            const Beacon *const b = &g->beacons.b[i];
+            put32(q, (uint32_t)b->x), put32(q + 4, (uint32_t)b->z), q[8] = b->y, q[9] = b->realm, q[10] = b->steps, q[11] = b->gives, q[12] = b->more, q[13] = b->colour, put16(q + 14, 0);
+        }
+    }
+    if (g->trials.n) {
+        uint8_t *q = part_at(buf, &at, PART_TRIALS, (long)REST_BYTES * g->trials.n);
+        for (int i = 0; i < g->trials.n; i++, q += REST_BYTES) {
+            const TrialRest *const r = &g->trials.rest[i];
+            put32(q, (uint32_t)r->x), put32(q + 4, (uint32_t)r->z), put32(q + 8, (uint32_t)r->ms), put32(q + 12, r->y);
+        }
+    }
     put32(buf + 16, (uint32_t)at);
     put32(buf + 20, check_of(buf, at));
     return at;
@@ -618,12 +676,12 @@ static int fixtures_in(Game *g, const uint8_t *q, uint32_t size)
     for (uint32_t k = 0; k < size / FIXTURE_BYTES; k++, q += FIXTURE_BYTES) {
         const int32_t x = (int32_t)get32(q), z = (int32_t)get32(q + 4);
         Slot s[FIXTURE_SLOTS];
-        if (x < -WORLD_LIMIT || x > WORLD_LIMIT || z < -WORLD_LIMIT || z > WORLD_LIMIT || q[8] >= WORLD_H || q[9] >= REALMS || get16(q + 10) > 511 || get32(q + 52))
+        if (x < -WORLD_LIMIT || x > WORLD_LIMIT || z < -WORLD_LIMIT || z > WORLD_LIMIT || q[8] >= WORLD_H || q[9] >= REALMS || get32(q + 52))
             return -1;
         for (int i = 0; i < FIXTURE_SLOTS; i++) {
             const uint32_t n = get32(q + 24 + 8 * i);
             s[i] = (Slot){.item = (Item)get16(q + 20 + 8 * i), .wear = (uint16_t)get16(q + 22 + 8 * i), .count = n & 255, .enchant = n >> 8};
-            if (get16(q + 12 + 2 * i) > FIRE_COOKS_MS || (s[i].count ? s[i].count > 1 || slot_bad(&s[i]) : s[i].item || s[i].wear || s[i].enchant))
+            if (get16(q + 12 + 2 * i) > FIRE_COOKS_MS || (s[i].count ? (i && s[i].count > 1) || slot_bad(&s[i]) : s[i].item || s[i].wear || s[i].enchant))
                 return -1;
         }
         if (!g)
@@ -650,8 +708,11 @@ static int position_ok(fix x, fix y, fix z)
  * the version */
 static long head_of(const uint8_t *buf, long len, int *version)
 {
-    *version = 14;
+    *version = 15;
     if (len >= SAVE_HEAD && !memcmp(buf, MAGIC, 16))
+        return SAVE_HEAD;
+    *version = 14;
+    if (len >= SAVE_HEAD && !memcmp(buf, MAGIC_14, 16))
         return SAVE_HEAD;
     *version = 13;
     if (len >= SAVE_HEAD && !memcmp(buf, MAGIC_13, 16))
@@ -965,15 +1026,9 @@ static int the_moving(const uint8_t *buf, long len, long *at, SaveInfo *s, Game 
 static int the_brews(const uint8_t *buf, long len, long *at, SaveInfo *s, Game *g)
 {
     long p = *at;
-    if (p + FX_BYTES * EFFECTS + 4 > len)
+    if (p + FX_BYTES * EFFECTS_12 + 4 > len || fx_in(g, buf + p, 0, EFFECTS_12))
         return -1;
-    for (int k = 0; k < EFFECTS; k++, p += FX_BYTES) {
-        const uint32_t ms = get32(buf + p), level = get32(buf + p + 4);
-        if (ms > FX_MOST_MS || level > 2 || !ms != !level)
-            return -1;
-        if (g)
-            g->fx.ms[k] = (int32_t)ms, g->fx.level[k] = (uint8_t)level;
-    }
+    p += FX_BYTES * EFFECTS_12;
     s->stands = (long)get32(buf + p), p += 4;
     if (s->stands < 0 || s->stands > (len - p) / STAND_BYTES)
         return -1;
@@ -1117,6 +1172,54 @@ static int the_parts(const uint8_t *buf, long len, long *at, SaveInfo *s, Game *
             p += (long)size;
             continue;
         }
+        if (what == PART_BLIGHT) {
+            Blight b = {0};
+            if (size != BLIGHT_BYTES)
+                return -1;
+            b.hp = get16(q), b.grow_ms = get16(q + 2), b.broke = (int)get32(q + 4), b.realm = q[8], b.helped = q[9];
+            b.x = (fix)get32(q + 12), b.y = (fix)get32(q + 16), b.z = (fix)get32(q + 20);
+            if (b.hp < 1 || b.hp > BLIGHT_HP || b.grow_ms > BLIGHT_GROWS_MS || (uint32_t)b.broke > BLIGHT_BREAKS + 64 || b.realm >= REALMS || b.helped > 1 || get16(q + 10) ||
+                !position_ok(b.x, b.y, b.z))
+                return -1;
+            if (g)
+                g->blight = b;
+            p += (long)size;
+            continue;
+        }
+        if (what == PART_TRIALS) {
+            if (size % REST_BYTES || size / REST_BYTES > TRIAL_RESTS || !size)
+                return -1;
+            for (uint32_t i = 0; i < size / REST_BYTES; i++) {
+                const uint8_t *const o = q + i * REST_BYTES;
+                const TrialRest r = {.x = (int32_t)get32(o), .z = (int32_t)get32(o + 4), .ms = (int32_t)get32(o + 8), .y = o[12]};
+                if (get32(o + 12) >= WORLD_H || r.ms <= 0 || r.ms > TRIAL_RESTS_MS || abs(r.x) > WORLD_LIMIT || abs(r.z) > WORLD_LIMIT)
+                    return -1;
+                if (g)
+                    g->trials.rest[g->trials.n++] = r;
+            }
+            p += (long)size;
+            continue;
+        }
+        if (what == PART_BEACONS) {
+            if (size % BEACON_BYTES || size / BEACON_BYTES > BEACONS_MOST || !size)
+                return -1;
+            for (uint32_t i = 0; i < size / BEACON_BYTES; i++) {
+                const uint8_t *const o = q + i * BEACON_BYTES;
+                const Beacon b = {.x = (int32_t)get32(o), .z = (int32_t)get32(o + 4), .y = o[8], .realm = o[9], .steps = o[10], .gives = o[11], .more = o[12], .colour = o[13]};
+                if (!beacon_sound(&b) || get16(o + 14))
+                    return -1;
+                if (g)
+                    g->beacons.b[g->beacons.n++] = b;
+            }
+            p += (long)size;
+            continue;
+        }
+        if (what == PART_FX) {
+            if (size != (uint32_t)MORE_FX || fx_in(g, q, EFFECTS_12, EFFECTS))
+                return -1;
+            p += (long)size;
+            continue;
+        }
         if (what == PART_RAID) {
             if (size != RAID_BYTES || raid_read(g ? &g->raid : 0, q))
                 return -1;
@@ -1141,10 +1244,15 @@ static int the_parts(const uint8_t *buf, long len, long *at, SaveInfo *s, Game *
     return 0;
 }
 
+/* A chunk's head from version 9 on: does each of its changes take four bytes? */
+static int is_wide(const uint8_t *head, int version) { return version >= 15 && head[10] >> 7; }
+
 /* A change's block: up to version 8 a byte, the shapes among it; since then the place's two upper
- * bits say which 256. */
-static Block change_block(const uint8_t *p, int version)
+ * bits say which 256, or (w4) it stands behind the place. */
+static Block change_block(const uint8_t *p, int version, int w4)
 {
+    if (w4)
+        return (Block)get16(p + 2);
     const unsigned low = p[2];
     return (Block)(version >= 9 ? low | (get16(p) >> 14) << 8 : low < S_LOW - S_FIRST ? low : low + S_FIRST);
 }
@@ -1222,14 +1330,15 @@ int save_check(const uint8_t *buf, long len, SaveInfo *info)
             return -1;
         const int32_t cx = (int32_t)get32(buf + at), cz = (int32_t)get32(buf + at + 4);
         const unsigned n = s.version < 9 ? count_of(get16(buf + at + 8)) : get16(buf + at + 8);
-        if (s.version < 9 ? realm_of(get16(buf + at + 8)) && s.version < 2 : buf[at + 10] >= REALMS)
+        if (s.version < 9 ? realm_of(get16(buf + at + 8)) && s.version < 2 : (version >= 15 ? buf[at + 10] & 127 : buf[at + 10]) >= REALMS)
             return -1;
+        const int w4 = is_wide(buf + at, version);
         at += first;
         if (cx < -LIMIT_CHUNK || cx > LIMIT_CHUNK || cz < -LIMIT_CHUNK || cz > LIMIT_CHUNK ||
-            n == 0 || n > MAX_CHANGES || at + 3L * (long)n > len)
+            n == 0 || n > MAX_CHANGES || at + (3L + w4) * (long)n > len)
             return -1;
-        for (unsigned k = 0; k < n; k++, at += 3)
-            if (!block_there(change_block(buf + at, s.version)))
+        for (unsigned k = 0; k < n; k++, at += 3 + w4)
+            if (!block_there(change_block(buf + at, s.version, w4)) || (w4 && get16(buf + at) >> 14))
                 return -1;
         s.changes += n;
     }
@@ -1253,7 +1362,7 @@ static long past_chunks(const uint8_t *buf, const SaveInfo *s)
 {
     long at = SAVE_HEAD;
     for (long i = 0; i < s->chunks; i++)
-        at += s->version < 9 ? CHUNK_HEAD_8 + 3L * (long)count_of(get16(buf + at + 8)) : CHUNK_HEAD + 3L * (long)get16(buf + at + 8);
+        at += s->version < 9 ? CHUNK_HEAD_8 + 3L * (long)count_of(get16(buf + at + 8)) : CHUNK_HEAD + (3L + is_wide(buf + at, s->version)) * (long)get16(buf + at + 8);
     return at;
 }
 
@@ -1270,7 +1379,7 @@ long save_named(const uint8_t *buf, long len, const char *name, uint8_t **out)
     memcpy(b, buf, (size_t)len);
     long at = len;
     if (more) {
-        memcpy(b, MAGIC, 16), b[51] = (uint8_t)s.difficulty;
+        memcpy(b, MAGIC_14, 16), b[51] = (uint8_t)s.difficulty;
         put32(b + at, 1), at += 4;
         put_name(part_at(b, &at, PART_WORLD, WORLD_BYTES), name);
     } else {                            /* the world's is the first of the parts */
@@ -1333,13 +1442,13 @@ int save_put_changes(World *w, const uint8_t *buf, long len)
     for (long c = 0; c < s.chunks; c++) {
         const int32_t cx = (int32_t)get32(buf + at), cz = (int32_t)get32(buf + at + 4);
         const unsigned n = version < 9 ? count_of(get16(buf + at + 8)) : get16(buf + at + 8);
-        const int realm = version < 9 ? realm_of(get16(buf + at + 8)) : buf[at + 10], here = w->realm;
+        const int realm = version < 9 ? realm_of(get16(buf + at + 8)) : buf[at + 10] & 127, here = w->realm, w4 = is_wide(buf + at, version);
         at += version < 9 ? CHUNK_HEAD_8 : CHUNK_HEAD;
         world_to_realm(w, realm);       /* (the other realms' changes are kept too) */
         int bad = 0;
-        for (unsigned k = 0; k < n && !bad; k++, at += 3) {
+        for (unsigned k = 0; k < n && !bad; k++, at += 3 + w4) {
             const unsigned where = get16(buf + at);
-            Block b = change_block(buf + at, s.version);
+            Block b = change_block(buf + at, s.version, w4);
             if (version < 13 && leaf_kind(b) >= 0)                   /* (from before leaves fell: they stay as they are) */
                 b = (Block)(S_KEPT + leaf_kind(b));
             bad = world_remember(w, cx * CHUNK + (int)(where >> 10 & 15),

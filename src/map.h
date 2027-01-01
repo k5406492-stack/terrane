@@ -33,7 +33,7 @@ int explored_see(Explored *e, int x, int z);            /* now it has: 1 it is n
 /* Every frame, on the surface: what is round you has been seen (little work: only in a new piece). */
 void map_walked(struct Game *g);
 
-enum { MAP_SHUT, MAP_LAND, MAP_TREASURE, MAP_TEMPLE };              /* g->map_open */
+enum { MAP_SHUT, MAP_LAND, MAP_TREASURE, MAP_TEMPLE, MAP_MANSION, MAP_BEACON };              /* g->map_open */
 /* Enter pressed with that in hand: 1 if it is a map or a compass and was used. */
 int map_use(struct Game *g, int item);
 /* Open it as MAP_LAND or MAP_TREASURE, its middle at (x, z). */

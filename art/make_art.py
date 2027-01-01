@@ -1594,6 +1594,8 @@ TEX = {
     "coral_0": coral_block(0), "coral_1": coral_block(1), "coral_2": coral_block(2), "coral_3": coral_block(3), "coral_4": coral_block(4),
     "emberite_ore": emberite_ore(), "sea_stone": sea_stone(), "sea_bricks": slab_bricks(SEABRICK, 693, (60, 112, 106), 8, 8),
     "sea_dark": slab_bricks(SEADARK, 694, (22, 46, 42), 4, 16), "sea_lamp": sea_lamp(),
+    # 3.1
+    "tuff_bricks": slab_bricks([(92, 94, 86), (104, 106, 98), (116, 118, 108), (128, 130, 120)], 741, (66, 68, 62)),
 }
 ORDER = list(TEX)
 

@@ -1,4 +1,5 @@
 #include "chests.h"
+#include "animals.h"
 #include "runes.h"
 #include <stdlib.h>
 #include <string.h>
@@ -54,10 +55,17 @@ static const Loot LOOT[LOOTS][LOOT_MAX] = {
                    {I_PATTERN, 1, 1, 12}, {I_BARDING + 1, 1, 1, 15}, {I_SADDLE, 1, 1, 20}, {I_RUNE_BOOK, 1, 1, 25}},
     [LOOT_VAULT] = {{I_PATTERN, 1, 1, 100}, {B_GOLD_BLOCK, 2, 5, 90}, {I_GOLD, 3, 9, 80}, {I_CRYSTAL, 2, 6, 60}, {I_EMBER_SCRAP, 1, 2, 40}, {I_EMBERITE, 1, 1, 12},
                     {I_UMBRITE_SWORD, 1, 1, 25}, {I_ARMOUR + 13, 1, 1, 20}, {I_ARMOUR + 12, 1, 1, 20}, {I_ARMOUR + 15, 1, 1, 20}, {I_QUARTZ, 5, 14, 50},
-                    {I_GOLD_APPLE, 1, 2, 40}, {I_MAGMA_CREAM, 2, 6, 40}, {I_BARDING + 2, 1, 1, 12}},
+                    {I_GOLD_APPLE, 1, 2, 40}, {I_MAGMA_CREAM, 2, 6, 40}, {I_BARDING + 2, 1, 1, 12}, {I_SKULL, 1, 1, 10}},
     [LOOT_FAR_CITY] = {{I_CRYSTAL, 2, 7, 70}, {I_IRON, 4, 8, 80}, {I_GOLD, 2, 7, 80}, {I_AMBER, 2, 6, 40}, {I_UMBRITE, 1, 3, 45}, {I_UMBRITE_SWORD, 1, 1, 28},
                        {I_UMBRITE_PICK, 1, 1, 28}, {I_ARMOUR + 12, 1, 1, 22}, {I_ARMOUR + 13, 1, 1, 22}, {I_ARMOUR + 14, 1, 1, 22}, {I_ARMOUR + 15, 1, 1, 22}, {I_RUNE_BOOK, 1, 1, 35},
                        {I_SADDLE, 1, 1, 12}, {I_BARDING + 2, 1, 1, 12}, {I_PATTERN, 1, 1, 6}},
+    [LOOT_TRIALS] = {{I_ARROW, 4, 14, 90}, {I_BREAD, 1, 4, 80}, {I_TORCH, 3, 8, 70}, {I_COAL, 2, 7, 60}, {I_IRON, 1, 5, 50}, {I_BAKED_POTATO, 1, 2, 30}, {I_WOOD_AXE, 1, 1, 25},
+                     {I_AMBER, 1, 3, 40}, {I_KEY, 1, 1, 30}, {I_GALE_ROD, 1, 1, 12}, {I_CRYSTAL, 1, 1, 15}, {ITEM_OF(B_TUFF_BRICKS), 4, 12, 40}},
+    [LOOT_KEYED] = {{I_AMBER, 2, 8, 80}, {I_ARROW, 4, 16, 60}, {I_IRON, 2, 6, 60}, {I_RUNE_BOOK, 1, 1, 45}, {I_CRYSTAL, 1, 4, 40}, {I_GALE_ROD, 1, 2, 25}, {I_CHARGE, 4, 12, 50},
+                    {I_GOLD_APPLE, 1, 1, 30}, {I_UMBRITE_SWORD, 1, 1, 10}, {I_ARMOUR + 13, 1, 1, 8}, {I_CROSSBOW, 1, 1, 20}, {I_SADDLE, 1, 1, 10}, {I_CORE, 1, 1, 8}},
+    [LOOT_MANSION] = {{I_BREAD, 1, 4, 70}, {I_COAL, 2, 8, 50}, {I_IRON, 1, 6, 60}, {I_GOLD, 1, 5, 50}, {I_AMBER, 1, 5, 45}, {I_RUNE_BOOK, 1, 1, 35}, {I_CRYSTAL, 1, 2, 20},
+                      {I_STRING, 2, 6, 40}, {I_BONES, 2, 6, 30}, {I_GOLD_APPLE, 1, 1, 10}, {I_EMBER_SCRAP, 1, 1, 6}, {I_ARMOUR + 13, 1, 1, 8}, {I_UMBRITE_AXE, 1, 1, 8},
+                      {I_SADDLE, 1, 1, 15}, {I_BANNER + WOOL_WHITE, 1, 1, 12}, {I_POWDER, 1, 4, 30}},
 };
 
 static uint32_t roll(uint32_t *h)
@@ -83,6 +91,8 @@ void chest_loot(uint32_t seed, int loot, int x, int y, int z, Slot s[CHEST_SLOTS
         s[at].count = (uint8_t)(l->least + roll(&h) % (uint32_t)(l->most - l->least + 1));
         if (loot >= LOOT_ROOM && item_life(l->item) && (loot == LOOT_CITY || loot == LOOT_FAR_CITY || roll(&h) % 2))      /* a rune on it */
             s[at].enchant = runes_roll(l->item, loot == LOOT_CITY || loot == LOOT_END || loot == LOOT_FAR_CITY ? 12 + (int)(roll(&h) % 18) : 5, 1, roll(&h), 0);
+        if (loot == LOOT_MANSION && l->item == I_BANNER + WOOL_WHITE)
+            s[at].wear = RAIDERS_BANNER;
         if (l->item == I_RUNE_BOOK)
             s[at].enchant = runes_roll(I_BOOK, 5 + (int)(roll(&h) % 25), 1, roll(&h), 0);
         if (l->item == I_RUNE_BOOK && loot == LOOT_CITY && h >> 9 & 1)       /* (only here) */

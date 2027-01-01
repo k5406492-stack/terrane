@@ -138,6 +138,16 @@ int hunt_use(Game *g, int item)
             g->map_zoom = 2, g->cross_x = x, g->cross_z = z, map_open(g, MAP_TEMPLE, x, z);
         return 1;
     }
+    if (item == I_MANSION_MAP) {
+        int x, z;
+        if (g->world.realm != REALM_SURFACE)
+            game_note(g, "It shows woods on the surface");
+        else if (!worldgen_mansion_near(g->world.seed, FLOOR(g->player.x), FLOOR(g->player.z), &x, &z))
+            game_note(g, "There is no mansion near enough here");
+        else
+            g->map_zoom = 2, g->cross_x = x, g->cross_z = z, map_open(g, MAP_MANSION, x, z);
+        return 1;
+    }
     if (item != I_TREASURE_MAP)
         return 0;
     if (g->world.realm != REALM_SURFACE) {

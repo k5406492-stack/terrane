@@ -96,6 +96,8 @@ enum {
     B_CORAL_LAST = B_CORAL + 4,
     /* deep in the Ember; and what the ocean temples are of */
     B_EMBERITE_ORE, B_SEA_STONE, B_SEA_BRICKS, B_SEA_DARK, B_SEA_LAMP,
+    /* 3.1: what the trial chambers are of */
+    B_TUFF_BRICKS,
     B_COUNT,
     B_FAR = 128                /* the far land is made of none from here on (far.h) */
 };

@@ -77,6 +77,7 @@ BLOCKS = {
     "CORAL 3": ("fire_coral_block", None), "CORAL 4": ("horn_coral_block", None),
     "EMBERITE ORE": ("ancient_debris_side", None), "SEA STONE": ("prismarine prismarine_rough", None), "SEA BRICKS": ("prismarine_bricks", None),
     "SEA DARK": ("dark_prismarine prismarine_dark", None), "SEA LAMP": ("sea_lantern", None),
+    "TUFF BRICKS": ("tuff_bricks", None),
 }
 SPRITES = {
     "TORCH": ("torch torch_on", None), "LADDER": ("ladder", None), "WHEAT_0": ("wheat_stage1 wheat_stage_1", None), "WHEAT_1": ("wheat_stage4 wheat_stage_4", None),
@@ -111,6 +112,18 @@ SPRITES = {
     "SENSOR": ("sculk_sensor_side", None), "SENSOR_TOP": ("sculk_sensor_top", None), "SENSOR_TOP_ON": ("sculk_sensor_top", None),
     "FEELER": ("sculk_sensor_tendril_inactive", None), "FEELER_ON": ("sculk_sensor_tendril_active", None),
     "CORAL_0": ("tube_coral", None), "CORAL_1": ("brain_coral", None), "CORAL_2": ("bubble_coral", None), "CORAL_3": ("fire_coral", None), "CORAL_4": ("horn_coral", None),
+    **{f"LOOSE_{k + 4 * n}": (f"suspicious_{of}_{k}", None) for n, of in enumerate(("sand", "gravel")) for k in range(4)},
+    "TRIAL": ("trial_spawner_side_inactive", None), "TRIAL_ON": ("trial_spawner_side_active", None), "TRIAL_TOP": ("trial_spawner_top_inactive", None),
+    "TRIAL_TOP_ON": ("trial_spawner_top_active", None), "TRIAL_TOP_REST": ("trial_spawner_top_ejecting_reward", None),
+    "VAULT": ("vault_front_on", None), "VAULT_OPEN": ("vault_front_ejecting", None), "VAULT_DONE": ("vault_front_off", None), "VAULT_TOP": ("vault_top", None),
+    "BEACON": ("beacon", None),
+}
+# small things whose pictures are among the creatures': (file, the part of it, how wide the file is counted)
+PARTS = {
+    "SKULL": ("skeleton/wither_skeleton", (0, 8, 8, 16), 64), "SKULL_FACE": ("skeleton/wither_skeleton", (8, 8, 16, 16), 64),
+    "VASE": ("decorated_pot/decorated_pot_side", (0, 0, 16, 16), 16), "VASE_TOP": ("decorated_pot/decorated_pot_base", (0, 13, 14, 27), 32),
+    **{"VASE_" + ours: (f"decorated_pot/{theirs}_pottery_pattern", (0, 0, 16, 16), 16) for ours, theirs in
+       (("FOX", "howl"), ("SUN", "burn"), ("WAVE", "angler"), ("BLADE", "blade"), ("SKULL", "skull"), ("WHEAT", "sheaf"), ("EYE", "explorer"), ("PEAK", "miner"))},
 }
 ITEMS = {
     "STICK": "stick", "COAL": "coal", "AMBER": "emerald", "IRON": "iron_ingot", "COPPER": "copper_ingot", "CRYSTAL": "diamond", "UMBRITE": "echo_shard netherite_ingot", "EMBERITE": "netherite_ingot", "EMBERITE SCRAP": "netherite_scrap", "EMBERITE PATTERN": "netherite_upgrade_smithing_template",
@@ -135,6 +148,9 @@ ITEMS = {
     "SCUTE": "armadillo_scute turtle_scute", "WOLF ARMOUR": "wolf_armor",
     "ITEM FRAME": "item_frame", "PAINTING": "painting", "ARMOUR STAND": "armor_stand", "CAMPFIRE": "campfire", "FLOWER POT": "flower_pot", "VOID FRUIT": "chorus_fruit",
     "POPPED VOID FRUIT": "popped_chorus_fruit", "LURKER SHELL": "shulker_shell", "LAST COMPASS": "recovery_compass_00",
+    "NIGHT STAR": "nether_star", "BRUSH": "brush", "TRIAL KEY": "trial_key", "GALE ROD": "breeze_rod", "WIND CHARGE": "wind_charge", "MACE": "mace", "MANSION MAP": "filled_map map_filled",
+    **{ours + " SHERD": theirs + "_pottery_sherd" for ours, theirs in
+       (("FOX", "howl"), ("SUN", "burn"), ("WAVE", "angler"), ("BLADE", "blade"), ("SKULL", "skull"), ("WHEAT", "sheaf"), ("EYE", "explorer"), ("PEAK", "miner"))},
 }
 for ours, theirs in (("WOOD", "wooden wood"), ("STONE", "stone"), ("IRON", "iron"), ("UMBRITE", "diamond"), ("EMBERITE", "netherite")):
     for tool, name in (("PICK", "pickaxe"), ("AXE", "axe"), ("SPADE", "shovel"), ("SWORD", "sword"), ("HOE", "hoe")):
@@ -304,6 +320,11 @@ def make(pack):
                 half = im.crop((0, 0, 8, 16)) if name == "BREWER_FULL" else im.crop((8, 0, 16, 16)).transpose(Image.FLIP_LEFT_RIGHT)
                 im = Image.new("RGBA", (16, 16))
                 im.paste(half, (0, 0)), im.paste(half.transpose(Image.FLIP_LEFT_RIGHT), (8, 0))
+        elif im is None and kind == SPRITE and name in PARTS:
+            whole = pack.creature(PARTS[name][0])
+            if whole:
+                k = whole.width / PARTS[name][2]
+                im = whole.crop(tuple(int(v * k) for v in PARTS[name][1])).resize((16, 16), Image.NEAREST)
         elif im is None and kind == ITEM and name.replace("SPLASH ", "") in FLASKS:
             flask = pack.find("i", "splash_potion potion_bottle_splash" if name.startswith("SPLASH ") else "potion potion_bottle_drinkable")
             inside = pack.find("i", "potion_overlay")

@@ -1,5 +1,6 @@
 #include "game.h"
 #include "home.h"
+#include "trove.h"
 #include "machines.h"
 #include "bag.h"
 #include "runes.h"
@@ -92,7 +93,7 @@ static void game_reset(Game *g, int mode)
     horse_reset(&g->horse), raid_reset(&g->raid), boats_reset(&g->boats), carts_reset(&g->carts), fish_reset(&g->fishing), falls_reset(&g->falls);
     memset(&g->hunt, 0, sizeof g->hunt);
     g->map_open = g->map_drawn = 0;
-    g->gate = (Gate){0}, dragon_reset(&g->dragon), g->ending = g->wings_ms = 0;
+    g->gate = (Gate){0}, dragon_reset(&g->dragon), memset(&g->blight, 0, sizeof g->blight), memset(&g->beacons, 0, sizeof g->beacons), memset(&g->trials, 0, sizeof g->trials), memset(&g->manor, 0, sizeof g->manor), g->ending = g->wings_ms = 0;
     fx_clear(&g->fx), g->flasks = (Flasks){0}, g->stand = -1, g->guard_ms = g->load_ms = 0;
     g->clock_off = 0;
     memset(g->name, 0, sizeof g->name), g->drops_all = 0, g->days = g->played = g->slain = 0;
@@ -819,7 +820,7 @@ static void find_target(Game *g)
     g->foe_at = foes_pick(&g->foes, c.x, c.y, c.z, fx, fy, fz, g->aim < STRIKE_REACH ? g->aim : STRIKE_REACH, &fd);
     if (g->foe_at >= 0)
         g->aim = fd, g->target.hit = 0, g->animal_at = -1;
-    boats_aim(g), carts_aim(g), dragon_aim(g);
+    boats_aim(g), carts_aim(g), dragon_aim(g), blight_aim(g);
 }
 
 /* Coming into a village: its name. */
@@ -960,7 +961,7 @@ static int blow_now(const Game *g, uint32_t rune)
               3 * fx_on(&g->fx, FX_STRENGTH) - 4 * fx_on(&g->fx, FX_WEAK);
     if (blow <= 0)
         return 0;
-    return falls_on_it(p) ? blow * 3 / 2 : blow;
+    return (falls_on_it(p) ? blow * 3 / 2 : blow) + (game_held(g) == I_MACE ? trials_mace(g) : 0);
 }
 
 /* Strike an animal (it runs off) or give it what you hold (its food: it follows you). */
@@ -979,6 +980,8 @@ static void act_on_animal(Game *g, const Input *in)
         int level;
         if (falls_on_it(&g->player))
             motes_add(&g->motes, M_CRIT, g->animals.a[i].x, g->animals.a[i].y + FIX_ONE, g->animals.a[i].z, FIX_ONE / 3, 500, 0, 10);
+        if (game_held(g) == I_MACE)
+            trials_landed(g), wear_held(g, 1);
         animal_struck(g, i, blow, enchant_level(rune, E_PLENTY), g->player.x, g->player.z);
         if (!animal_folk(g->animals.a[i].kind) && g->animals.a[i].kind != A_GUARD && item_tool(game_held(g), &level))
             wear_held(g, 1);
@@ -1088,7 +1091,7 @@ static void hurt(Game *g, int points, int by, int from)
         return;
     if (by >= HURT_FOE || by == HURT_BLAST)
         points = g->difficulty <= EASY ? (points + 1) / 2 : g->difficulty == HARD ? points * 3 / 2 : points;
-    if (by >= HURT_LAVA && by != HURT_POISON && by != HURT_MAGIC && !g->through) {              /* armour: each of its points takes 4% off a blow */
+    if (by >= HURT_LAVA && by != HURT_POISON && by != HURT_MAGIC && by != HURT_BLIGHT && !g->through) {              /* armour: each of its points takes 4% off a blow */
         int off = 0, firm = 0;                   /* (and emberite a little more, whatever else is worn) */
         for (int i = 0; i < ARMOUR_SLOTS; i++)
             if (g->worn[i].count) {
@@ -1104,6 +1107,10 @@ static void hurt(Game *g, int points, int by, int from)
         points = g->hurt_rest / 100, g->hurt_rest %= 100;
     }
     g->through = 0;
+    if (fx_on(&g->fx, FX_TOUGH) && by != HURT_HUNGER && by != HURT_VOID) {      /* toughness: a fifth off for each level, the rest kept for the next blow */
+        const int left = points * (5 - fx_on(&g->fx, FX_TOUGH)) + g->tough_rest;
+        points = left / 5, g->tough_rest = left % 5;
+    }
     g->health -= points;
     g->tired += 25;
     g->sleep_ms = 0;
@@ -1195,7 +1202,7 @@ static void foes(Game *g, int dt)
     if (g->foes.warns)
         game_note(g, "It draws breath. Get away from it");
     darkens(g, stir, dt);
-    const Blow b = g->foes.blow.points ? g->foes.blow : g->dragon.blow;
+    const Blow b = g->foes.blow.points ? g->foes.blow : g->blight.blow.points ? g->blight.blow : g->dragon.blow;
     if (g->foes.blast)
         blast(g, g->foes.blast_x, g->foes.blast_y, g->foes.blast_z, g->foes.blast == 2 ? 34 : g->foes.blast == 3 ? 160 : 105);
     g->safe_ms = g->safe_ms > dt ? g->safe_ms - dt : 0;
@@ -1228,6 +1235,8 @@ static void foes(Game *g, int dt)
     } else if (b.by == F_CAVE_SPIDER) {
         fx_add(&g->fx, FX_POISON, 1, 7000);
         game_note(g, "Its bite is poison. Milk helps");
+    } else if (b.by == F_BLIGHT) {
+        blight_bit(g);
     } else if (b.lift_ms) {
         g->player.lift_ms = b.lift_ms, g->player.gliding = 0;
         game_note(g, "It lifts you off your feet");
@@ -1281,6 +1290,8 @@ static void foe_leaves(Game *g, int kind, int item, int n, int plenty, int whole
         const Slot trident = {.item = I_TRIDENT, .count = 1, .wear = (uint16_t)(kind == F_ELDER ? 0 : 60 + r / 16 % 150)};
         drops_thing(&g->drops, &trident, x, y, z);
     }
+    if (kind == F_KNIGHT && (int)(r / 4 % 100) < 5 + 2 * plenty)
+        drops_item(&g->drops, I_SKULL, 1, x, y, z);
     drops_xp(&g->drops, whole < 10 ? 1 : kind == F_IMP ? 3 : kind == F_CALLER ? 10 : whole >= 40 ? 20 : 5, x, y, z);
 }
 
@@ -1296,6 +1307,8 @@ static int foe_hit(Game *g, int i, int points, int force, int plenty, fix px, fi
         foes_shove(&g->foes, i, force);
     g->foe_ms = gone ? FOE_DOWN_MS : FOE_SHOWN_MS, g->foe_kind = kind, g->foe_of = whole;
     g->foe_hp = gone || f->hp < 0 ? 0 : f->hp;
+    if (gone)
+        mansion_fell(g, i);
     if (gone && kind == F_LURKER)
         city_fell(g, FLOOR(fx), FLOOR(fy), FLOOR(fz));
     if (gone && kind == F_ELDER)
@@ -1374,7 +1387,10 @@ static void arrows(Game *g, int dt)
     const int n = arrows_update(&g->arrows, &g->world, &g->foes, &g->animals, dt, hit, ARROWS_MAX);
     for (int i = 0; i < n; i++) {
         const ArrowHit *h = &hit[i];
-        if (h->foe >= 0)
+        if (h->foe >= 0 && g->foes.f[h->foe].kind == F_GALE && !h->trident) {          /* (it blows them back) */
+            if (!foes_return(&g->foes, h->foe, g->player.x, g->player.y + FIX_ONE, g->player.z))
+                drops_item(&g->drops, I_ARROW, 1, h->x, h->y, h->z);
+        } else if (h->foe >= 0)
             foe_struck(g, h->foe, h->points, h->force, 0, h->from_x, h->from_z);
         else if (h->beast >= 0)
             animal_struck(g, h->beast, h->points, 0, h->from_x, h->from_z);
@@ -1401,6 +1417,8 @@ int game_strike(Game *g)
     const uint32_t rune = g->inv[g->slot].count ? g->inv[g->slot].enchant : 0;
     const int points = blow_now(g, rune);
     int level;
+    if (game_held(g) == I_MACE)
+        trials_landed(g), wear_held(g, 1);
     const int tool = item_tool(game_held(g), &level);
     if (tool || game_held(g) == I_TRIDENT)
         wear_held(g, tool == TOOL_SWORD || !tool ? 1 : 2);
@@ -1428,8 +1446,9 @@ void game_strike_at(Game *g) { strike(g); }
 static void body(Game *g, int dt)
 {
     const Player *p = &g->player;
-    if (p->landed > FALL_SAFE)
-        hurt(g, (((p->landed - FALL_SAFE + FIX_ONE - FIX_ONE / 16) >> 16) * (100 - 12 * (g->worn[3].count ? enchant_level(g->worn[3].enchant, E_SOFT) : 0)) + 50) / 100,
+    const fix landed = trials_soft(g);
+    if (landed > FALL_SAFE)
+        hurt(g, (((landed - FALL_SAFE + FIX_ONE - FIX_ONE / 16) >> 16) * (100 - 12 * (g->worn[3].count ? enchant_level(g->worn[3].enchant, E_SOFT) : 0)) + 50) / 100,
              HURT_FALL, FROM_NOWHERE);
     if (p->in_lava)
         g->burn_ms = BURN_MS;
@@ -1685,7 +1704,7 @@ static void take_out(Game *g, int block, int x, int y, int z)
 static void swing(Game *g, const Input *in)
 {
     const Pick *t = &g->target;
-    if (in->break_held && g->foe_at < 0 && !g->dragon.at && g->hand.act != HAND_SWING &&
+    if (in->break_held && g->foe_at < 0 && !g->dragon.at && !g->blight.at && g->hand.act != HAND_SWING &&
         (t->hit || (!g->hit_held && g->animal_at < 0))) {
         hand_do(&g->hand, HAND_SWING);
         if (t->hit && g->mode == MODE_SURVIVAL)
@@ -1925,6 +1944,8 @@ static void break_survival(Game *g, const Input *in, int dt)
         g->break_at = at;
         g->break_done = 0;
         g->break_need = break_ms_rune(block, game_held(g), g->inv[g->slot].count ? enchant_level(g->inv[g->slot].enchant, E_SWIFT) : 0);
+        if (fx_on(&g->fx, FX_HASTE) && g->break_need > 50)          /* quick hands: a fifth quicker a level */
+            g->break_need = g->break_need * 5 / (5 + fx_on(&g->fx, FX_HASTE));
         if (g->temple.sapped && g->break_need > 0 && g->mode == MODE_SURVIVAL)
             g->break_need *= TEMPLE_SAPS;
         if (!block_gives(block, game_held(g))) {
@@ -2023,6 +2044,31 @@ int blast_throw(const World *w, fix x, fix y, fix z, fix ax, fix ay, fix az, fix
     if (far > FIX_ONE && world_pick(w, x, y, z, fdiv(ox, far), fdiv(oy, far), fdiv(oz, far), far - FIX_ONE / 4).hit)
         *vx /= 4, *vy /= 4, *vz /= 4;
     return 1;
+}
+
+static int use_block(Game *g, int press);
+int game_work(Game *g, int x, int y, int z)
+{
+    const Block b = world_get(&g->world, x, y, z);
+    if (!shape_lever(b) && !shape_button(b) && !shape_door(b) && !shape_trap(b) && !shape_fgate(b))
+        return 0;
+    const Pick was = g->target;
+    g->target = (Pick){.hit = 1, .x = x, .y = y, .z = z};
+    use_block(g, 1);
+    g->target = was;
+    return 1;
+}
+
+void game_tear(Game *g, int x, int y, int z)
+{
+    const Block b = world_thing(&g->world, x, y, z);
+    if (b == B_KEG) {
+        light_keg(g, x, y, z, 200 + (int)(rnd(g) % 600));
+        return;
+    }
+    empty_out(g, b, x, y, z);
+    take_out(g, b, x, y, z);
+    water_opened(&g->water, &g->world, x, y, z);
 }
 
 /* A keg bursts: what is near is thrown and hurt. */
@@ -2955,6 +3001,8 @@ static void place(Game *g, const Input *in, int dt)
         g->place_wait = ACT_REPEAT_MS;
     } else if (press && t->hit && !in->sneak && animals_led(&g->animals) && horse_tie(g, t->x, t->y, t->z)) {
         g->place_wait = ACT_REPEAT_MS;
+    } else if (in->place_held && item == I_BRUSH && trove_brush(g, press, dt)) {
+        ;
     } else if (t->hit && !in->sneak && in->place_held && use_block(g, press && in->ok)) {
         g->place_wait = ACT_REPEAT_MS;
     } else if (in->place_held && item_food(item) && g->mode == MODE_SURVIVAL && !(item == I_GLOW_BERRIES && t->hit && t->ny < 0) &&
@@ -2963,6 +3011,9 @@ static void place(Game *g, const Input *in, int dt)
     } else if (in->place_held && item_potion(item) && !item_splash(item)) {
         if (g->eat_ms || g->place_wait <= 0)
             drink(g, item, dt), eats = 1;
+    } else if (press && item == I_CHARGE) {
+        trials_throw(g);
+        g->place_wait = ACT_REPEAT_MS;
     } else if (press && item_splash(item)) {
         brew_throw(g, &g->inv[g->slot]);
         g->place_wait = ACT_REPEAT_MS;
@@ -3015,6 +3066,8 @@ static void place(Game *g, const Input *in, int dt)
                 put_down(g, b, x, y, z);
         }
     }
+    if (!in->place_held)
+        g->brush_ms = 0;
     if (!eats)
         g->eat_ms = 0;
     g->guard_ms = !guards || g->hand.act == HAND_SWING ? 0 : g->guard_ms + dt < GUARD_MS ? g->guard_ms + dt : GUARD_MS;
@@ -3235,10 +3288,10 @@ void game_update(Game *g, const Input *in, int dt_ms)
     if (g->mode == MODE_SURVIVAL && !g->knocked_out)
         body(g, dt_ms);
     if (!g->knocked_out)
-        dragon_update(g, dt_ms), foes(g, dt_ms), defenders(g);
+        dragon_update(g, dt_ms), blight_update(g, dt_ms), beacons_update(g, dt_ms), trials_update(g, dt_ms), mansion_update(g, dt_ms), foes(g, dt_ms), defenders(g);
     raid_update(g, dt_ms);
     temple_update(g, dt_ms), city_update(g, dt_ms);
-    dragon_arrows(g, dt_ms);
+    dragon_arrows(g, dt_ms), blight_arrows(g, dt_ms);
     arrows(g, dt_ms);
     falls_update(g, dt_ms);
     sparks(g, dt_ms);
@@ -3298,7 +3351,7 @@ void game_update(Game *g, const Input *in, int dt_ms)
         act_on_animal(g, move);
     g->scare_held = g->animal_at >= 0 && move->break_held;
     swing(g, move);
-    if (boats_struck(g, move) || carts_struck(g, move) || dragon_struck(g, move)) {
+    if (boats_struck(g, move) || carts_struck(g, move) || dragon_struck(g, move) || blight_struck(g, move)) {
         ;
     } else if (g->mode == MODE_SURVIVAL) {
         break_survival(g, move, dt_ms);
@@ -3462,10 +3515,10 @@ static void draw_hud(Game *g, uint16_t *fb)
         for (int k = 1; k < 10; k++)
             draw_fill(fb, x + k * w / 10, 13, 1, 5, RGB(48, 6, 6));
     }
-    const int dragon = dragon_here(g) && !(g->foe_ms > 0 && g->foe_of);
-    if ((g->foe_ms > 0 && g->foe_of) || dragon) {
-        const char *s = foe_name(dragon ? F_DRAGON : g->foe_kind);
-        const int w = 182, x = (SCREEN_W - w) / 2, left = dragon ? (w * g->dragon.hp + DRAGON_HP - 1) / DRAGON_HP : w * (g->foe_hp > 0 ? g->foe_hp : 0) / g->foe_of;
+    const int blight = blight_here(g), dragon = !blight && dragon_here(g) && !(g->foe_ms > 0 && g->foe_of);
+    if ((g->foe_ms > 0 && g->foe_of) || dragon || blight) {
+        const char *s = foe_name(blight ? F_BLIGHT : dragon ? F_DRAGON : g->foe_kind);
+        const int w = 182, x = (SCREEN_W - w) / 2, left = blight ? (w * g->blight.hp + BLIGHT_HP - 1) / BLIGHT_HP : dragon ? (w * g->dragon.hp + DRAGON_HP - 1) / DRAGON_HP : w * (g->foe_hp > 0 ? g->foe_hp : 0) / g->foe_of;
         ui_centred(fb, s, SCREEN_W / 2, down + 3, UI_WHITE);
         draw_fill(fb, x, down + 13, w, 5, RGB(76, 0, 8)), draw_fill(fb, x + 1, down + 14, w - 2, 1, RGB(110, 8, 20));
         if (left)
@@ -3510,7 +3563,7 @@ static void draw_hud(Game *g, uint16_t *fb)
         if (points)
             ui_row(fb, x0, y0 - 27, points, ROW_ARMOUR);
         ui_hearts(fb, x0, y0 - 17, g->health,
-                  g->hurt_ms > 0 ? HEARTS_HURT : fx_on(&g->fx, FX_POISON) ? HEARTS_BREWED : g->player.chill_ms ? HEARTS_CHILLED : HEARTS);
+                  g->hurt_ms > 0 ? HEARTS_HURT : fx_on(&g->fx, FX_BLIGHT) ? HEARTS_WITHERED : fx_on(&g->fx, FX_POISON) ? HEARTS_BREWED : g->player.chill_ms ? HEARTS_CHILLED : HEARTS);
         if (g->air_ms < AIR_MS)
             ui_hearts(fb, x0 + 101, y0 - 27, (g->air_ms * 20 + AIR_MS - 1) / AIR_MS, BUBBLES);
         if (level) {                                  /* its number, over the bar */
@@ -3593,7 +3646,7 @@ static void draw_knocked_out(const Game *g, uint16_t *fb)
         snprintf(by, sizeof by, "%s", g->hurt_by == HURT_AIR ? "You ran out of air" : g->hurt_by == HURT_HUNGER ? "You had nothing to eat"
                  : g->hurt_by == HURT_LAVA ? "You fell in the lava" : g->hurt_by == HURT_FIRE ? "You burned up"
                  : g->hurt_by == HURT_BOLT ? "Lightning struck you" : g->hurt_by == HURT_BLAST ? "You were too near the blast" : g->hurt_by == HURT_BLOCK ? "A block fell on you" : g->hurt_by == HURT_VOID ? "You fell into the void"
-                 : g->hurt_by == HURT_POISON ? "The poison got you" : g->hurt_by == HURT_MAGIC ? "A potion was your end" : "You fell too far");
+                 : g->hurt_by == HURT_POISON ? "The poison got you" : g->hurt_by == HURT_MAGIC ? "A potion was your end" : g->hurt_by == HURT_BLIGHT ? "The blight got you" : "You fell too far");
     /* the view, red: a third of it, more red further down */
     for (int y = 0; y < SCREEN_H; y++) {
         const uint16_t red = (uint16_t)((7 + y * 7 / SCREEN_H) << 11);
@@ -3619,7 +3672,7 @@ static int animal_shows(const Game *g, const Camera *c, int i)
 }
 
 /* All that is drawn as boxes: the animals, the chips in the air, and you from outside. */
-#define GAME_BOXES (ANIMALS_MAX * ANIMAL_BOXES + FOES_BOXES + ARROWS_MAX + ARROW_BOXES - 1 + CHIPS_MAX + YOU_BOXES + BOATS_BOXES + CARTS_BOXES + FISH_BOXES + DRAGON_BOXES + HORSE_BOXES + YOU_BOXES)
+#define GAME_BOXES (ANIMALS_MAX * ANIMAL_BOXES + FOES_BOXES + ARROWS_MAX + ARROW_BOXES - 1 + CHIPS_MAX + YOU_BOXES + BOATS_BOXES + CARTS_BOXES + FISH_BOXES + DRAGON_BOXES + BLIGHT_BOXES + CHARGES + HORSE_BOXES + YOU_BOXES)
 static int game_boxes(const Game *g, const Camera *eye, int out_of_you, RBox *out)
 {
     const Camera *outside = out_of_you ? eye : 0;
@@ -3630,6 +3683,8 @@ static int game_boxes(const Game *g, const Camera *eye, int out_of_you, RBox *ou
     int n = animals_boxes_but(&g->animals, skip, out, ANIMALS_MAX * ANIMAL_BOXES);
     n += foes_boxes(&g->foes, ANIMALS_MAX + 1, out + n, FOES_BOXES);
     n += dragon_boxes(g, eye, out + n, DRAGON_BOXES);
+    n += blight_boxes(g, eye, out + n, BLIGHT_BOXES);
+    n += trials_boxes(g, out + n, CHARGES);
     n += arrows_boxes(&g->arrows, out + n, ARROWS_MAX + ARROW_BOXES - 1);
     n += chips_boxes(&g->chips, out + n, CHIPS_MAX);
     n += boats_boxes(g, eye, out + n, BOATS_BOXES);
@@ -3735,6 +3790,12 @@ void game_picture_keys(const Game *g, int scale, uint32_t key[GAME_KEYS])
     MIX(render_sky_shown ? day_sun(g->day_ms) : -1), MIX(g->days & 7), MIX(g->weather.level < 128), MIX(g->storm.bow_ms > 0 ? 1 + clampi(g->storm.bow_ms / 1000, 0, 8) + clampi((BOW_MS - g->storm.bow_ms) / 1000, 0, 8) : 0);
     MIX(g->world.chunks_made), MIX(g->far.made), MIX(render_far_behind);
     MIX(g->light.changed), MIX(shade_now(g)), MIX(g->lamps.changed);
+    if (g->beacons.n) {
+        RBeam beams[BEAMS_MOST];
+        const int lit = beacons_shown(g, c.x, c.z, beams, BEAMS_MOST);
+        for (int i = 0; i < lit; i++)
+            MIX(beams[i].x), MIX(beams[i].y), MIX(beams[i].z), MIX(beams[i].r << 8 | beams[i].b);
+    }
     key[KEY_SLOW] = h;
     /* the HUD (not the frame rate: a picture standing still keeps the number it was drawn
      * with, or it would be drawn again every second) */
@@ -3748,11 +3809,11 @@ void game_picture_keys(const Game *g, int scale, uint32_t key[GAME_KEYS])
     MIX(g->note_ms > 0 ? (uint32_t)(uintptr_t)g->note : 0), MIX(g->name_ms > 0);
     MIX(g->show_info), MIX(g->rift_ms), MIX(g->hurt_ms > 0 ? 1 + g->hurt_from : 0);
     MIX(g->player.chill_ms ? 1 + g->chill_by : 0), MIX(g->hud_off);
-    MIX(g->foe_ms > 0 ? 1 + g->foe_kind + g->foe_hp * 16 : 0), MIX(dragon_here(g) ? 1 + g->dragon.hp : 0);
+    MIX(g->foe_ms > 0 ? 1 + g->foe_kind + g->foe_hp * 16 : 0), MIX(dragon_here(g) ? 1 + g->dragon.hp : 0), MIX(blight_here(g) ? 1 + g->blight.hp : 0);
     const char *raid;
     int full = 0;
     MIX(raid_bar(g, &raid, &full) ? 1 + g->raid.on + g->raid.wave * 8 + full * 64 : 0);
-    MIX(g->draw_ms), MIX(map_hud_key(g)), MIX(brew_hud_key(g)), MIX(fx_on(&g->fx, FX_POISON)), MIX(deeds_hud_key(g));
+    MIX(g->draw_ms), MIX(map_hud_key(g)), MIX(brew_hud_key(g)), MIX(fx_on(&g->fx, FX_POISON) | fx_on(&g->fx, FX_BLIGHT) << 1), MIX(deeds_hud_key(g));
     MIX(g->break_at), MIX(g->break_done), MIX(g->break_need), MIX(outside ? (uint32_t)g->aim : hand_key(&g->hand));
     key[KEY_HUD] = h;
     /* the daylight, once the tables are all built for it (game_light_idle) */
@@ -3818,6 +3879,11 @@ static int32_t view_setup(Game *g, Camera *c)
     render_set_sprites(sprites, game_sprites(g, sprites));
     static RFall falls[FALLS_MAX];
     render_set_falls(falls, falls_shown(&g->falls, falls));
+    RBeam beams[BEAMS_MOST];
+    const int lit = beacons_shown(g, c->x, c->z, beams, BEAMS_MOST);
+    for (int i = 0; i < lit; i++)
+        beams[i].turn = waves_ms(g) < 0 ? 0 : waves_ms(g) / 4;
+    render_set_beams(beams, lit);
     render_set_crack(g->target.x, g->target.y, g->target.z, crack_stage(g));
     render_set_light(&g->light, shade_now(g));
     render_set_lamps((g->world.realm == REALM_SURFACE || g->world.realm == REALM_DEEPS) && !g->light.off ? &g->lamps : 0);
@@ -3842,7 +3908,8 @@ void game_draw(Game *g, uint16_t *fb, int scale)
         g->map_drawn = g->bag_drawn = 0;
         return;
     }
-    if (g->map_open && !g->knocked_out) {
+    const int beacon = g->map_open == MAP_BEACON;
+    if (g->map_open && !beacon && !g->knocked_out) {
         g->map_drawn = map_draw(g, fb);
         if (g->map_drawn)
             g->map_shown = map_key(g);
@@ -3850,7 +3917,7 @@ void game_draw(Game *g, uint16_t *fb, int scale)
         return;
     }
     g->map_drawn = 0;
-    if (g->bag_open && !g->knocked_out) {
+    if ((g->bag_open || beacon) && !g->knocked_out) {
         /* the view once, dimmed and kept, and the Tab screen over it; after that only that, when
          * something in it changes */
         static uint16_t under_bag[SCREEN_W * SCREEN_H];
@@ -3863,7 +3930,10 @@ void game_draw(Game *g, uint16_t *fb, int scale)
         } else {
             memcpy(fb, under_bag, sizeof under_bag);
         }
-        bag_draw(g, fb);
+        if (beacon)
+            beacon_draw(g, fb), g->map_drawn = 1, g->map_shown = map_key(g);
+        else
+            bag_draw(g, fb);
         g->bag_drawn = 1, g->bag_shown = bag_key(g);
         return;
     }

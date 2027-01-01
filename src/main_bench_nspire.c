@@ -42,6 +42,9 @@
 #include "screen_nspire.h"
 #include "onchip_nspire.h"
 #include "chipcode_nspire.h"
+#if defined BENCH_PLAY && BENCH_PLAY == 8
+#include "bench_scenes.h"
+#endif
 #include <stdio.h>
 
 
@@ -951,6 +954,46 @@ __attribute__((unused)) static void playing_new(void)
         glog_flush(&glog);
     }
 }
+#if BENCH_PLAY == 8
+/* make ... PLAY=8: what 3.1 brought (bench_scenes.h) */
+static void playing_trove(void)
+{
+    enum { SHOTS = 90 };
+    for (int k = 0; k < NEW_SCENES && !esc(); k++) {
+        message("BENCHMARK", NEW_NAME[k]);
+        game_free(&game);
+        if (game_init(&game, SEED, MODE_SURVIVAL))
+            return;
+        render_arrived(&game.world);
+        game.deeds[0] = game.deeds[1] = ~0u;
+        if (!new_scene(&game, k, SEED)) {
+            glog_line(&glog, clock_ms(), "3.1: %s: none found", NEW_NAME[k]);
+            continue;
+        }
+        uint32_t up = 0, draw = 0, show = 0, worst = 0, slow = 0;
+        for (int f = -12; f < SHOTS; f++) {
+            Input in = {0};
+            new_hold(&game, k, f, &in);
+            const uint32_t a = clock_us();
+            game_update(&game, &in, 40);
+            uint32_t key[GAME_KEYS];
+            game_picture_keys(&game, 2, key);
+            const uint32_t b = clock_us();
+            if (chip_lay_for(render_pieces))
+                fb = screen_buffer();
+            game_draw(&game, fb, 2);
+            const uint32_t c = clock_us();
+            screen_show();
+            const uint32_t d = clock_us();
+            if (f >= 0)
+                up += b - a, draw += c - b, show += d - c, worst = d - a > worst ? d - a : worst, slow += d - a > 50000u;
+        }
+        glog_line(&glog, clock_ms(), "3.1: %s: %u.%u ms a frame (worst %u.%u, %u over 50): update %u.%u, picture %u.%u", NEW_NAME[k], MS((up + draw + show) / SHOTS),
+                  MS(worst), (unsigned)slow, MS(up / SHOTS), MS(draw / SHOTS));
+        glog_flush(&glog);
+    }
+}
+#endif
 #endif
 
 static void worlds_end(void)
@@ -1168,7 +1211,11 @@ int main(int argc, char **argv)
 #ifdef BENCH_PLAY
 #if BENCH_PLAY >= 2
     as_game(1);
+#if BENCH_PLAY == 8
+    playing_trove();
+#else
     playing_new();
+#endif
     as_game(0);
 #else
     as_game(1);

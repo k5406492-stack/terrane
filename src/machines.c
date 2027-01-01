@@ -300,7 +300,7 @@ static int used(Game *g, Slot *s, int x, int y, int z, int way, fix mx, fix my, 
 /* A new spark at a dispenser or a dropper: a thing goes, any of those in it. */
 static void fire(Game *g, int x, int y, int z, Block b)
 {
-    const int way = (b - S_DISPENSER) % 6, i = chests_find(&g->chests, g->world.realm, x, y, z);
+    const int way = (b - S_DISPENSER) % 6, i = trials_trap(g, x, y, z);
     const int8_t *const d = WAY[way];
     int n = 0, at = -1;
     if (i < 0)

@@ -189,7 +189,10 @@ static Trade trade_at(int job, int k)
 {
     /* (there are temples only in worlds begun since 3.0) */
     static const Trade SIGNS = {I_AMBER, 1, I_SIGN, 3, 0};
+    static const Trade WOODS = {I_AMBER, 14, I_MANSION_MAP, 1, 0};
     const Trade t = FOLK_TRADES[job][k];
+    if (t.give == I_BANNER + WOOL_WHITE && worldgen_land_kind() >= LAND_TRIALS)
+        return WOODS;
     return t.give == I_SEA_MAP && worldgen_land_kind() < LAND_FULL ? SIGNS : t;
 }
 

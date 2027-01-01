@@ -683,6 +683,33 @@ def pane(side, x, y, w, h, u, v):
 skin("end_crystal/end_crystal", (64, 32), nothing, {(0, 0): pane, (32, 0): sides(tones(hexes("a03c9c c95cc4 ea8ae2 ffd0fa"), 607, 2, .5))}, light=.3)
 
 
+# the Blight: three heads of soot with cinders behind the eyes, and bones like burnt wood under them
+SOOT, CHAR = patches(fur((38, 35, 42), 631, .16), fur((62, 58, 66), 632, .12), 633, .22, 3), bands(fur((52, 48, 56), 634, .14), fur((28, 26, 32), 635, .1), 636, 3)
+EYES = letters("w fff4d8 o ffb25c d 0e0c12 t b4acb0 g 7c747c")
+skin("wither/wither", (64, 64), SOOT, {(0, 16): CHAR, (0, 22): CHAR, (24, 22): fur((74, 68, 76), 637, .12), (12, 22): CHAR},
+     [((0, 0), "front", 0, 2, "..d..d.. .owddwo. .dddddd. ..g..g.. .t.tt.t. .dddddd.", EYES), ((32, 0), "front", 0, 2, ".d..d. owddwo .d..d. .tttt.", EYES),
+      ((0, 35), "front", 0, 2, "..d..d.. .owddwo. .dddddd. ..g..g.. .t.tt.t. .dddddd.", EYES)], light=.8)
+
+
+# the gale: a cloud's head over rods of slate blue, and three rings of wind, mostly holes
+MIST = bands(fur((196, 214, 224), 641, .1), fur((128, 158, 186), 642, .12), 643, 4)
+skin("breeze/breeze", (32, 32), MIST, {(0, 17): bands(fur((122, 138, 176), 644, .12), fur((78, 92, 128), 645, .12), 646, 2), (4, 24): nothing},
+     [((0, 0), "front", 0, 3, "dd....dd .ddccdd. ........ ..dddd..", letters("c 8fb4d2 d 34465e")),
+      ((4, 24), "front", 0, 0, "ww......ww .www..www. ..........", letters("w f4fdff"))], light=.5)
+
+
+def breath(seed, thick):
+    def at(side, x, y, w, h, u, v):
+        row = (y * 7 + seed) % 5
+        if row > thick or (x + y * 5 + seed * 3 + "xxyyzz".find(side[:1]) * 4) % 11 > 6:
+            return None
+        return (232, 242, 248) if row == 0 else (186, 208, 224)
+    return at
+
+
+skin("breeze/breeze_wind", (128, 128), nothing, {(1, 83): breath(1, 2), (74, 28): breath(2, 1), (0, 0): breath(3, 1)}, light=.3)
+
+
 class Creatures(pc.Shapes):
     """A pack's shapes, but for those that are the game's own."""
     def __init__(self, find):

@@ -276,6 +276,8 @@ static int in_the_way(Block b)
         return STOPS;
     if (b == B_MELON || b == B_PUMPKIN || leaf_kind(b) >= 0)
         return BREAKS;
+    if (b >= S_TROVE)
+        return shape_skull(b) || shape_vase(b) || shape_loose(b) ? BREAKS : STOPS;
     if (b >= S_HOME)
         return b < S_SMOKER ? MOVES : shape_pot(b) || b == S_STALK || b == S_BLOOM || shape_rug(b) ? BREAKS : STOPS;
     if (b >= S_NEW)                                     /* (what holds things stays where it is) */

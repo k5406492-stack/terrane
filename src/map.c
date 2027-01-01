@@ -346,7 +346,7 @@ static void marks(const Game *g, uint16_t *fb)
     const int you_x = FLOOR(g->player.x), you_z = FLOOR(g->player.z), treasure = g->map_open >= MAP_TREASURE;
     int px, py;
     if (treasure) {
-        if (spot(g, g->map_open == MAP_TEMPLE ? g->cross_x : g->hunt.x, g->map_open == MAP_TEMPLE ? g->cross_z : g->hunt.z, 2, &px, &py))
+        if (spot(g, g->map_open != MAP_TREASURE ? g->cross_x : g->hunt.x, g->map_open != MAP_TREASURE ? g->cross_z : g->hunt.z, 2, &px, &py))
             for (int turn = 0; turn < 2; turn++)
                 for (int k = -6; k <= 6; k++)
                     for (int e = turn ? 0 : -1; e <= (turn ? 1 : 2); e++)
@@ -428,6 +428,10 @@ void map_open(Game *g, int which, int x, int z)
 
 void map_keys(Game *g, const Input *in)
 {
+    if (g->map_open == MAP_BEACON) {
+        beacon_keys(g, in);
+        return;
+    }
     if (in->back || in->bag || in->ok) {
         g->map_open = MAP_SHUT;
         return;
@@ -488,7 +492,7 @@ int map_draw(Game *g, uint16_t *fb)
     snprintf(line, sizeof line, "%d blocks", 40 * dots);
     ui_text(fb, line, 52, 226, UI_WHITE);
     if (treasure) {
-        const int temple = g->map_open == MAP_TEMPLE;
+        const int temple = g->map_open != MAP_TREASURE;
         const int dx = (temple ? g->cross_x : g->hunt.x) - FLOOR(g->player.x), dz = (temple ? g->cross_z : g->hunt.z) - FLOOR(g->player.z);
         snprintf(line, sizeof line, "It lies %d blocks to the %s", far_off(dx, dz), way_name(dx, dz));
         ui_text(fb, line, SCREEN_W - 8 - draw_text_width(line, 1), 226, UI_HINT);
@@ -501,6 +505,8 @@ int map_draw(Game *g, uint16_t *fb)
 
 uint32_t map_key(const Game *g)
 {
+    if (g->map_open == MAP_BEACON)
+        return beacon_key(g);
     uint32_t h = 2166136261u;
 #define MIX(v) (h = (h ^ (uint32_t)(v)) * 16777619u)
     MIX(g->map_open), MIX(g->map_x), MIX(g->map_z), MIX(g->map_zoom), MIX(g->explored.seen);

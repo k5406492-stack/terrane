@@ -9,6 +9,7 @@
 #include "foes.h"
 #include "player.h"
 #include "render.h"
+#include "textures.h"
 
 struct Game;
 
@@ -50,6 +51,14 @@ void dragon_blast(struct Game *g, fix x, fix y, fix z);
 int dragon_boxes(const struct Game *g, const Camera *eye, RBox *out, int max);
 /* Is it here to be fought? */
 int dragon_here(const struct Game *g);
+
+/* ---- bosses put together box by box (blight.c too) ---- */
+typedef struct {
+    RBox *out;
+    int n, max, tint, tr, tg, tb;
+} Build;
+/* Part q hung at j, turned by yaw and leaning by tilt about it; mirrored: to its other side. */
+RBox *boss_hang(Build *o, const PicPart *q, const fix j[3], int yaw, int tilt, int mirrored);
 
 /* ---- the ending (ending.c) ---- */
 void ending_update(struct Game *g, const Input *in, int dt_ms);

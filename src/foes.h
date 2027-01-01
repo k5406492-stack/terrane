@@ -66,6 +66,8 @@ enum { F_ZOMBIE, F_SKELETON, F_SPIDER, F_SLIME, F_WITCH, F_MUMMY, F_FROST, F_GLO
        F_CINDER, F_DRIFTER, F_TUSKER, F_RAIDER,
        F_AXER, F_CALLER, F_IMP, F_RAM, F_BRUTE, F_BOAR, F_SENTINEL, F_ELDER, F_LURKER,      /* 3.0 */
        F_DRAGON, F_CRYSTAL,      /* never among these: dragon.c's, here for their names and looks */
+       F_BLIGHT,                 /* (blight.c; not among these either) */
+       F_GALE,                   /* 3.1: only in the trial chambers: leaps, throws wind, and arrows come back from it */
        F_KINDS };
 
 /* what one is about: wandering, after you, drawing back for a blow (WIND), in it, getting
@@ -131,6 +133,7 @@ typedef struct {
     fix ax, ay, az;                          /* what a sentinel's beam goes to: your breast */
     int calm;                                /* nobody comes in by himself: a raid is on */
     int blast, blast_x, blast_y, blast_z;    /* one burst there this step: it breaks blocks (2: only a few; 3: a charged one's) */
+    int gust; fix gust_x, gust_y, gust_z;    /* a gale's ball of wind burst there this step */
     int full_moon;                           /* tonight: the marshes are full of slimes */
     struct { fix x, y, z; } cat[CATS_NEAR];  /* set by the game (pets.c): cats about, `cats` of them */
     int cats;
@@ -153,6 +156,8 @@ int foes_near(Foes *z, const World *w, int kind, int x, int y, int zz, int r, Ch
 /* That stonegrim is a woken one: blind, it goes by what it hears, through any wall; three times as hard. */
 void foes_wake(Foes *z, int i);
 /* A rune of force: thrown back so much more, after foes_strike. */
+/* An arrow comes back from it, at (x, y, z): 1 if there was room for it. */
+int foes_return(Foes *z, int i, fix x, fix y, fix zz);
 /* A burst throws one so fast. */
 void foes_throw(Foes *z, int i, fix vx, fix vy, fix vz);
 void foes_shove(Foes *z, int i, int level);

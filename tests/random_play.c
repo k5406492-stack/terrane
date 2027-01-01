@@ -16,6 +16,22 @@
 static uint16_t fb[SCREEN_W * SCREEN_H];
 static Game g, h;
 static uint32_t r = 1;
+/* Which of a save's last parts byte d is in (what * 100000 + how far in), 0: none of them. */
+static long part_of(const uint8_t *b, long len, long d)
+{
+    for (long s = len > 90000 ? len - 90000 : 0; s < len - 8; s++) {
+        long p = s, in = 0;
+        while (p + 8 <= len) {
+            const long what = b[p] | b[p + 1] << 8 | b[p + 2] << 16 | (long)b[p + 3] << 24, size = b[p + 4] | b[p + 5] << 8 | b[p + 6] << 16 | (long)b[p + 7] << 24;
+            if (what < 1 || what > 20 || size < 0 || size > len - p - 8)
+                break;
+            in = d >= p && d < p + 8 + size ? what * 100000 + d - p - 8 : in, p += 8 + size;
+        }
+        if (p >= len - 8 && p != s && in)
+            return in;
+    }
+    return 0;
+}
 static int rnd(int n) { r = r * 1103515245u + 12345u; return (int)((r >> 8) % (uint32_t)n); }
 int main(int argc, char **argv)
 {
@@ -30,7 +46,7 @@ int main(int argc, char **argv)
         I_TRAP, I_FGATE, I_WALL, I_WALL + 1, I_SIGN, I_ANVIL, B_CHEST, I_SLAB_2, I_STAIRS_2 + 3, I_CARROT, I_POTATO, I_MELON_SEEDS, I_PUMPKIN_SEEDS, I_BONES, I_HOPPER, I_OBSERVER, I_COMPARATOR,
         I_DISPENSER, I_DROPPER, I_SPARK_DUST, I_REPEATER, I_SEAGRASS, I_KELP, I_CORAL, I_CORAL + 3, B_CORAL + 2, B_LOG, B_LEAVES, I_SHEARS};
     const int kinds = (int)(sizeof THINGS / sizeof *THINGS);
-    long news = 0, towns = 0, cities = 0, deeps = 0;
+    long news = 0, towns = 0, cities = 0, deeps = 0, beams = 0, called = 0, houses = 0, trials = 0;
     long swims = 0, fish = 0, ends = 0, endings = 0, stands = 0, drunk = 0;
     long trips = 0, frames = 0, drawn = 0, loads = 0, rides = 0, most_falls = 0, most_carts = 0;
     const clock_t from = clock();
@@ -111,6 +127,35 @@ int main(int argc, char **argv)
                     player_place(&g.player, &g.world, FIX(x), FIX(DEEP_UP - 37), FIX(z)), deeps++;
                     break;
                 }
+            if (!rnd(10)) {         /* 3.1: the Blight, grown or growing, low or high; beacons; loose ground */
+                const int x = FLOOR(g.player.x) + rnd(9) - 4, y = FLOOR(g.player.y) + rnd(4), z = FLOOR(g.player.z) + rnd(9) - 4;
+                if (rnd(2) && y > 3 && y < WORLD_H - 3 && world_loaded(&g.world, x - 2, z - 2) && world_loaded(&g.world, x + 2, z + 2)) {
+                    for (int k = 0; k < 9; k++) world_edit(&g.world, x + k % 3 - 1, y - 1, z + k / 3 - 1, rnd(9) ? B_IRON_BLOCK : B_GLASS);
+                    world_edit(&g.world, x, y, z, S_BEACON), beacon_laid(&g, x, y, z), beams++;
+                    if (g.beacons.n && rnd(2)) g.beacons.b[g.beacons.n - 1].gives = (uint8_t)(1 + FX_SWIFT);
+                    world_edit(&g.world, x + 1, y, z, (Block)(S_LOOSE + rnd(8)));
+                } else if (g.difficulty && !g.blight.hp) {
+                    g.blight = (Blight){.hp = 100, .grow_ms = 1 + rnd(3000), .realm = (uint8_t)g.world.realm, .x = FIX(x), .y = FIX(y), .z = FIX(z)}, called++;
+                }
+            }
+            if (g.blight.hp > 0 && !rnd(4)) {          /* (it comes along; now and then it is nearly beaten) */
+                g.blight.x = g.player.x + FIX(rnd(13) - 6), g.blight.y = g.player.y + FIX(rnd(5)), g.blight.z = g.player.z + FIX(rnd(13) - 6), g.blight.realm = (uint8_t)g.world.realm;
+                if (!g.blight.grow_ms) g.blight.hp = rnd(3) ? 1 + rnd(BLIGHT_HP) : 1;
+                if (!rnd(3)) blight_arrows(&g, 16), g.arrows.a[1] = (Arrow){.x = g.blight.x, .y = g.blight.y + FIX(2), .z = g.blight.z - FIX(2), .vz = FIX(20), .ms = 3000, .points = 9};
+            }
+            if (!rnd(18) && g.boats.riding < 0 && g.carts.riding < 0) {      /* the mansion, the trial chambers */
+                int x, z; Mansion m; Chambers t;
+                if (g.world.realm == REALM_SURFACE && rnd(2)) {
+                    if (worldgen_mansion_near(g.world.seed, FLOOR(g.player.x), FLOOR(g.player.z), &x, &z) && worldgen_mansion(g.world.seed, x, z, 0, &m))
+                        mansion_spot(&m, 1 + rnd(46), 1 + rnd(38), &x, &z), player_place(&g.player, &g.world, FIX(x) + 32768, FIX(m.y + 1 + 6 * rnd(3)), FIX(z) + 32768), houses++;
+                } else if (g.world.realm == REALM_SURFACE || g.world.realm == REALM_DEEPS)
+                    for (int k = 0; k < 4096; k++)
+                        if (worldgen_trials(g.world.seed, (k % 64 - 32) * 32, (k / 64 - 32) * 32, 16, &t)) {
+                            if (g.world.realm == REALM_SURFACE) world_to_realm(&g.world, REALM_DEEPS), foes_reset(&g.foes, 1), caves_reset(&g.caves);
+                            player_place(&g.player, &g.world, FIX(t.x + rnd(40) - 20), FIX(t.y + 1), FIX(t.z + rnd(40) - 20)), trials++;
+                            break;
+                        }
+            }
             if (!rnd(6)) { const int f = foes_put(&g.foes, rnd(F_DRAGON), g.player.x + FIX(rnd(17) - 8), g.player.y + FIX(1), g.player.z + FIX(rnd(17) - 8), 0); if (f >= 0 && g.foes.f[f].kind == F_STONEGRIM) foes_wake(&g.foes, f); }
             for (int k = 0; k < ANIMALS_MAX; k++) fish += g.animals.a[k].alive && animal_fish(g.animals.a[k].kind);
             if (!rnd(60)) { game_travel(&g); trips++; }
@@ -137,7 +182,7 @@ int main(int argc, char **argv)
             if (save_write(&g, b) != len || save_check(b, len, &s)) { printf("BAD SAVE frame %ld\n", frames); fflush(stdout); return 1; }
             const int gw = g.falls.waits;
             if (game_load(&h, b, len)) { printf("DID NOT LOAD %ld\n", frames); fflush(stdout); return 1; }
-            uint8_t *c = malloc((size_t)save_size(&h)); if (save_write(&h, c) != len || memcmp(b, c, (size_t)len)) { printf("AGAIN f %ld len %ld %ld falls %ld carts %ld:", frames, len, save_size(&h), (long)s.falls, (long)s.carts); int k = 0; for (long d = 24; d < len && k < 8; d++) if (b[d] != c[d]) printf(" %ld=%02x/%02x", d < 200 ? d : d - len, b[d], c[d]), k++; printf("\n"); }
+            uint8_t *c = malloc((size_t)save_size(&h)); if (save_write(&h, c) != len || memcmp(b, c, (size_t)len)) { printf("AGAIN f %ld len %ld %ld falls %ld carts %ld:", frames, len, save_size(&h), (long)s.falls, (long)s.carts); int k = 0; for (long d = 24; d < len && k < 8; d++) if (b[d] != c[d]) printf(" %ld=%02x/%02x(%ld)", d < 200 ? d : d - len, b[d], c[d], d < 200 ? 0 : part_of(b, len, d)), k++; printf("\n"); }
             if (h.falls.waits != gw) { const int i = gw - 1; const int x = g.falls.wait[i].x, y = g.falls.wait[i].y, z = g.falls.wait[i].z; printf("WAITS AGAIN f %ld realm %d %d: %d %d; player %d %d %d; %d %d %d; in g %d over %d (loaded %d), in h %d over %d (loaded %d)\n", frames, g.world.realm, h.world.realm, gw, h.falls.waits, FLOOR(g.player.x), FLOOR(g.player.y), FLOOR(g.player.z), x, y, z,
                 world_get(&g.world, x, y, z), world_get(&g.world, x, y - 1, z), world_loaded(&g.world, x, z), world_get(&h.world, x, y, z), world_get(&h.world, x, y - 1, z), world_loaded(&h.world, x, z)); }
             int off = (memcmp(h.worn, g.worn, sizeof g.worn) != 0) + 2 * (memcmp(h.inv, g.inv, sizeof g.inv) != 0) + 4 * (h.brewers.n != g.brewers.n);
@@ -154,6 +199,7 @@ int main(int argc, char **argv)
     printf("seed %s: %ld trips, %ld frames, %ld drawn, %ld loads, %ld riding, most %ld falling, %ld carts\n", argv[1], trips, frames, drawn, loads, rides, most_falls, most_carts);
     printf("   up to %ld stands, %ld saves with a potion at work\n", stands, drunk);
     printf("   %ld swims, %ld fish seen\n", swims, fish);
+    printf("   3.1: %ld beacons, %ld blights, %ld times in mansions, %ld in chambers\n", beams, called, houses, trials);
     printf("   %ld new things, %ld villages, %ld End cities, %ld buried cities; %d fixtures, %d folk\n", news, towns, cities, deeps, g.fixtures.n, g.folk.n);
     printf("   %ld times at the World's End, %ld endings\n", ends, endings);
     return 0;

@@ -1,6 +1,7 @@
 #include "home.h"
 #include "game.h"
 #include "bag.h"
+#include "trove.h"
 #include <string.h>
 
 static const uint8_t RIGHT_OF[4] = {[SIDE_W] = SIDE_S, [SIDE_E] = SIDE_N, [SIDE_N] = SIDE_W, [SIDE_S] = SIDE_E};     /* of who looks that way (yaw 0 is south, and turns to the east) */
@@ -36,6 +37,8 @@ static int firm(const World *w, int x, int y, int z) { return block_solid(get(w,
 
 int home_stands(const World *w, Block b, int x, int y, int z)
 {
+    if (shape_trove(b))
+        return 1;
     const Block under = get(w, x, y - 1, z);
     if (shape_hang(b) || shape_paint(b)) {
         const Block on = beside(w, x, y, z, (b - S_HANG) & 3);
@@ -76,6 +79,8 @@ static int is_free(const Game *g, int x, int y, int z)
 
 int home_lay(Game *g, int item, int x, int y, int z, int side, int against, int up, const char **note)
 {
+    if (shape_trove((Block)item_shape(item)))
+        return trove_lay(g, item, side, against, up, note);
     World *const w = &g->world;
     int b = item_shape(item);
     if (shape_lectern((Block)b)) {
@@ -167,7 +172,9 @@ static void hang_painting(Game *g, Block b, int x, int y, int z)
 
 void home_laid(Game *g, Block b, int item, int x, int y, int z)
 {
-    if (!shape_home(b))
+    if (shape_trove(b))
+        trove_laid(g, b, x, y, z);
+    if (!shape_home(b) || shape_trove(b))
         return;
     const uint32_t box = g->home_put.enchant;
     const int wear = g->home_put.wear;
@@ -206,6 +213,10 @@ static void fall_item(Game *g, int item, int n, int x, int y, int z)
 
 void home_lost(Game *g, Block b, int x, int y, int z, int fall)
 {
+    if (shape_trove(b)) {
+        trove_lost(g, b, x, y, z, fall);
+        return;
+    }
     World *const w = &g->world;
     if (shape_box(b)) {
         int i = chests_find(&g->chests, w->realm, x, y, z), full = 0;
@@ -372,6 +383,8 @@ static int use_fire(Game *g, Block b, int item)
 
 int home_use(Game *g, Block b, int press)
 {
+    if (shape_trove(b))
+        return trove_use(g, b, press);
     static const char *const TIPS[] = {
         "\"A cat by the door keeps puffcaps out\"", "\"Wool hears nothing and tells nothing\"", "\"Folk learn a trade from the table they work at\"",
         "\"Feed the composter, feed the field\"", "\"Sand falls. Gravel falls. So may you\"", "\"A bell calls them in, a raid sends them running\"",
@@ -435,7 +448,7 @@ int home_use(Game *g, Block b, int press)
     }
     if (shape_banner(b)) {
         const int dye = item_dye(item);
-        if (!dye)
+        if (!dye || (fixture_look(&g->fixtures, g->world.realm, t->x, t->y, t->z, b) >> 3 & 63) == RAIDERS_BANNER)
             return 0;
         Fixture *const f = press ? entry(g, b) : 0;
         if (f) {
@@ -463,6 +476,8 @@ int home_use(Game *g, Block b, int press)
 
 const char *home_hint(const Game *g, Block b)
 {
+    if (shape_trove(b))
+        return trove_hint(g, b);
     const int item = game_held(g);
     if (shape_composter(b))
         return b == S_COMPOSTER + 8 ? "Enter: take the bone meal" : item_composts(item) ? "Enter: put it in" : 0;

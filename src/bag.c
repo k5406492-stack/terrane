@@ -1,4 +1,5 @@
 #include "bag.h"
+#include "trove.h"
 #include "runes.h"
 #include "ui.h"
 #include "skins.h"
@@ -315,7 +316,11 @@ static void make_from_grid(Game *g, int all)
         return;
     int n = 0, rc;
     do {
+        uint32_t pot = vase_of_grid(g->grid);
+        pot = pot & 15 && pot & 240 && pot & 3840 && pot & 61440;
         rc = grid_make(g->inv, g->grid);
+        if (!rc && pot)
+            deed_do(g, DEED_POT);
         n += rc == 0 ? RECIPES[q].count : 0;
     } while (all && rc == 0 && grid_match(g->grid) == q && n + RECIPES[q].count <= item_stack(RECIPES[q].item));
     if (n)
