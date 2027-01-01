@@ -7282,6 +7282,7 @@ static void shapes_find(const World *w, const BoxScene *s, int view)
         }
 }
 
+static fix turn_far[SHAPES_SEEN];       /* the shapes' far, close together (320 of them by themselves are more than the data cache holds) */
 static void shapes_sort(void)
 {
     /* by keys of a word (how far, which): the things themselves are eight each, and are moved once */
@@ -7298,7 +7299,7 @@ static void shapes_sort(void)
         }
     ShapeAt *const to = shapes == shapes_in[0] ? shapes_in[1] : shapes_in[0];
     for (int i = 0; i < shapes_n; i++)
-        to[i] = shapes[key[i] & 511];
+        to[i] = shapes[key[i] & 511], turn_far[i] = to[i].far;
     shapes = to;
 }
 
@@ -7365,8 +7366,26 @@ static void item_room(const BoxScene *s, const ShapeAt *a, fix at[2][3])
         at[0][c] = mid[c] - out, at[1][c] = mid[c] + out;
 }
 
+#define TURN_BOXES 432
 /* When row a is to be painted among all the others (its far), if there is a time for it: what it may hide before it, what may
  * hide it after it. 0: there is none */
+static struct { fix at[2][3], far; } turn_box[TURN_BOXES];      /* the boxes' room, and how far off */
+static int turn_n;
+static void turns_ready(const BoxScene *s)
+{
+    turn_n = 0;
+    for (int i = 0; i < box_n && turn_n < TURN_BOXES; i++) {
+        const RBox *const b = &box_list[i];
+        if (b->same || (b->group && i > 0 && b[-1].group == b->group))
+            continue;
+        const fix m[3] = {b->x - s->ex, b->y - s->ey, b->z - s->ez};
+        fix far = 0;
+        for (int c = 0; c < 3; c++)
+            turn_box[turn_n].at[0][c] = m[c] - FIX_ONE / 3, turn_box[turn_n].at[1][c] = m[c] + FIX_ONE / 3, far += m[c] < 0 ? -m[c] : m[c];
+        turn_box[turn_n++].far = far;
+    }
+}
+
 static int row_turn(const BoxScene *s, ShapeAt *a)
 {
     fix room[2][3], at[2][3], least = 0, most = FIX(4096), own = 0;
@@ -7374,38 +7393,35 @@ static int row_turn(const BoxScene *s, ShapeAt *a)
     for (int c = 0; c < 3; c++)
         own += abs((room[0][c] + room[1][c]) / 2);
     const fix out = FIX(a->more) / 2 + FIX(3);          /* (what is this much nearer or farther off is in its place anyhow) */
-    for (int i = 0; i < shapes_n + box_n; i++) {
+    const fix from = own - out > 0 ? own - out : 0, to = own + out;                      /* (below 0: a row still to come) */
+    for (int i = 0; i < shapes_n + turn_n; i++) {
         fix far;
+        const fix (*it)[3] = at;
         if (i < shapes_n) {
-            far = shapes[i].far;
-            if (far < own - out || far > own + out || &shapes[i] == a || far < 0)       /* (or a row still to come) */
+            far = turn_far[i];
+            if (far < from || far > to || &shapes[i] == a)
                 continue;
             item_room(s, &shapes[i], at);
         } else {
-            const RBox *const b = &box_list[i - shapes_n];
-            if (b->same || (b->group && i > shapes_n && b[-1].group == b->group))
-                continue;
-            const fix m[3] = {b->x - s->ex, b->y - s->ey, b->z - s->ez};
-            far = 0;
-            for (int c = 0; c < 3; c++)
-                at[0][c] = m[c] - FIX_ONE / 3, at[1][c] = m[c] + FIX_ONE / 3, far += m[c] < 0 ? -m[c] : m[c];
+            it = turn_box[i - shapes_n].at, far = turn_box[i - shapes_n].far;
         }
-        if (may_hide(room, at, 0))
+        if (may_hide(room, it, 0))
             most = far < most ? far : most;
-        else if (may_hide(at, room, 0))
+        else if (may_hide(it, room, 0))
             least = far > least ? far : least;
         if (least + 6 > most)
             return 0;
     }
     a->far = own <= least + 1 ? least + 2 : own >= most - 1 ? most - 2 : own;           /* (shapes_sort goes by halves of it) */
+    turn_far[a - shapes] = a->far;
     return 1;
 }
 
 static void shapes_join(const World *w, const BoxScene *s)
 {
     enum { PLACES = 1024 };
-    int16_t of[PLACES];
-    int n = 0;
+    int16_t of[PLACES], may[SHAPES_SEEN];               /* (may: those that could be part of a row) */
+    int n = 0, mays = 0;
     render_rows_joined = 0;
 #define PLACE(X, Y, Z) (((X) * 67 + (Z) * 131 + (Y) * 13) & (PLACES - 1))
     for (int i = 0; i < shapes_n; i++) {
@@ -7424,7 +7440,10 @@ static void shapes_join(const World *w, const BoxScene *s)
 #endif
             continue;
         a->clear = 1;
-        if (a->look & 255 || fmul(m[0], s->v.f[0]) + fmul(m[1], s->v.f[1]) + fmul(m[2], s->v.f[2]) < FIX_FRAC(3, 2))     /* (a row past the eye: too long for the screen's numbers) */
+        if (a->look & 255)
+            continue;
+        may[mays++] = (int16_t)i;
+        if (fmul(m[0], s->v.f[0]) + fmul(m[1], s->v.f[1]) + fmul(m[2], s->v.f[2]) < FIX_FRAC(3, 2))     /* (a row past the eye: too long for the screen's numbers) */
             continue;
         if (!n++)
             memset(of, -1, sizeof of);
@@ -7433,9 +7452,9 @@ static void shapes_join(const World *w, const BoxScene *s)
             k = (k + 1) & (PLACES - 1);
         of[k] = (int16_t)i;
     }
-    for (int i = 0; i < shapes_n && n > 1; i++) {
-        ShapeAt *const a = &shapes[i];
-        if (!a->clear || a->look & 255 || a->far < 0)
+    for (int i = 0; i < mays && n > 1; i++) {
+        ShapeAt *const a = &shapes[may[i]];
+        if (a->far < 0)
             continue;
         const int stairs = shape_stairs(a->id), z = !stairs || stairs_side(a->id) < SIDE_N;
         const uint32_t ends = (z ? 0x3030u : 0x0303u) << 8;
@@ -7465,14 +7484,19 @@ static void shapes_join(const World *w, const BoxScene *s)
     }
     /* those in a row out of the list */
     int to = 0, r = 0;
-    int16_t head[SHAPES_SEEN];
+    int16_t *const head = may;                          /* (done with) */
     for (int i = 0; i < shapes_n; i++)
         if (shapes[i].far != -2) {
             if (shapes[i].far == -1)
                 head[r++] = (int16_t)to;
-            shapes[to++] = shapes[i];
+            turn_far[to] = shapes[i].far;
+            if (to != i)
+                shapes[to] = shapes[i];
+            to++;
         }
     shapes_n = to;
+    if (r)
+        turns_ready(s);
     for (int i = 0; i < r; i++) {
         ShapeAt *const a = &shapes[head[i]];
         const uint32_t look = a->look;
@@ -7488,6 +7512,7 @@ static void shapes_join(const World *w, const BoxScene *s)
             o->x += a->along ? 0 : k, o->z += a->along ? k : 0;
             o->look = look;                             /* (what lies between two of them is drawn too: nobody sees it) */
             o->far = abs(FIX(o->x) + FIX_ONE / 2 - s->ex) + abs(FIX(o->y) + FIX_ONE / 2 - s->ey) + abs(FIX(o->z) + FIX_ONE / 2 - s->ez);
+            turn_far[o - shapes] = o->far;
         }
     }
 #undef PLACE
@@ -7543,7 +7568,7 @@ static void boxes_note(const World *w, const BoxScene *s)
     }
     int next = 0;                        /* the shaped blocks in their turn */
     for (int i = 0; i <= n; i++) {
-        for (; next < shapes_n && (i == n || shapes[next].far >= far[order[i]]); next++)
+        for (; next < shapes_n && (i == n || turn_far[next] >= far[order[i]]); next++)
             quad_new(s)->shape = (int16_t)next;
         if (quad_fb && quad_n >= 8)
             quads_paint(quad_fb, w, s);     /* (few at a time, while the data cache still has them) */
@@ -7916,35 +7941,46 @@ __attribute__((noinline)) static void far_colours(const DayColours *d, uint16_t 
                                                   int from, int to)
 {
     static const int shade[3] = {256, 208, 172};
-    int step[FAR_WIDE][3];
-    for (int b = 0; b < B_FAR; b++)
+    int step[FAR_WIDE][3], fog[FAR_WIDE], blend[2][FAR_WIDE], tint[3][3];
+    for (int band = 0; band < bands; band++) {
+        const int dist = from + (to - from) * (2 * band + 1) / (2 * bands);
+        fog[band] = open_fog(dist * 16);
+        /* a step's side runs into its top as it gets too small to see: dirt under
+         * grass or snow would else be stripes that shimmer (none of the top's
+         * colour at 50 blocks, two thirds from 130 on; later where it hangs over
+         * the side and is drawn so, far_lip) */
+        blend[0][band] = clampi((dist - 50) * 2, 0, 170), blend[1][band] = clampi((dist - 88) * 4, 0, 170);
+    }
+    for (int f = 0; f < 3; f++)
+        for (int k = 0; k < 3; k++)
+            tint[f][k] = FACE_TINT[f ? f + 1 : 0][k];
+    for (int b = 0; b < B_FAR; b++) {
+        const int *const mixes = blend[far_lip(b)], leafs = far_leaf(b);
+        int tops[3], sides[3];
+        for (int k = 0; k < 3; k++)
+            sides[k] = src[BLOCK_TEX[b][1]][LOD_FLAT][0][k], tops[k] = src[BLOCK_TEX[b][0]][LOD_FLAT][0][k];
         for (int f = 0; f < 3; f++) {
-            const int t = BLOCK_TEX[b][f == 0 ? 0 : 1];
+            const int t = BLOCK_TEX[b][f == 0 ? 0 : 1], glows = tex_glows(t) != 0;
+            const int *const light = t == TEX_GLASS ? d->window : d->light;
             for (int band = 0; band < bands; band++) {
-                const int dist = from + (to - from) * (2 * band + 1) / (2 * bands);
-                const int fog = open_fog(dist * 16);
-                /* a step's side runs into its top as it gets too small to see: dirt under
-                 * grass or snow would else be stripes that shimmer (none of the top's
-                 * colour at 50 blocks, two thirds from 130 on; later where it hangs over
-                 * the side and is drawn so, far_lip) */
-                const int mix = clampi(far_lip(b) ? (dist - 88) * 4 : (dist - 50) * 2, 0, 170);
+                const int mix = mixes[band], haze = fog[band];
                 int c[3];
                 for (int k = 0; k < 3; k++) {
-                    const int side = src[BLOCK_TEX[b][1]][LOD_FLAT][0][k], top = src[BLOCK_TEX[b][0]][LOD_FLAT][0][k];
-                    c[k] = clampi((f ? side + (top - side) * mix / 256 : top) * shade[f] / 256 * FACE_TINT[f ? f + 1 : 0][k] / 256, 0, 255);
-                    if (!tex_glows(t))
-                        c[k] = c[k] * (t == TEX_GLASS ? d->window : d->light)[k] / 256;
+                    const int side = sides[k], top = tops[k], mixed = side + (top - side) * mix / 256;
+                    c[k] = clampi((f ? mixed : top) * shade[f] / 256 * tint[f][k] / 256, 0, 255);
+                    if (!glows)
+                        c[k] = c[k] * light[k] / 256;
                     if (f == 0 && band & 1) {
                         step[band][k] = step[band - 1][k];      /* (each does for two: they take the time) */
                     } else if (f == 0) {
                         /* a step darker or lighter: a thirteenth (leaves: a seventeenth) of the top's colour and the side's,
                          * halfway (less of what is near white) */
                         const int room = clampi((255 - c[k]) / 2, 8, 255);
-                        const int as_side = (side + (top - side) * mix / 256) * d->light[k] / 256;
-                        const int s = (c[k] + (tex_glows(t) ? c[k] : as_side)) / (far_leaf(b) ? 34 : 26);
-                        step[band][k] = b == B_WATER ? 0 : (s < room ? s : room) * (256 - fog) / 256;
+                        const int both = c[k] + (glows ? c[k] : mixed * d->light[k] / 256);
+                        const int s = leafs ? both / 34 : both / 26;         /* (by what is known here: a division by either is a call) */
+                        step[band][k] = b == B_WATER ? 0 : (s < room ? s : room) * (256 - haze) / 256;
                     }
-                    c[k] += (d->fog[k] - c[k]) * fog / 256;
+                    c[k] += (d->fog[k] - c[k]) * haze / 256;
                 }
                 const uint16_t v = RGB(c[0], c[1], c[2]);
                 lit[band][b][f] = v;
@@ -7959,6 +7995,7 @@ __attribute__((noinline)) static void far_colours(const DayColours *d, uint16_t 
                 }
             }
         }
+    }
 }
 
 /* What a cliff shows more than FAR_SKIN blocks under its top, by its top block. */
@@ -8086,7 +8123,8 @@ typedef struct {
  * row painted. *sea: down to it from *low there is nothing but water (*low: none), and that is
  * painted without the sky in it when plain: mirror_draw does it. sea[1], sea[2]: the lowest and
  * the highest row of water behind an island (0: none). Returns whether land further on could show. ask: tiles hidden whole are crossed
- * without a look (from high up hardly any are, and the asking cost 0.4 ms). */
+ * without a look (from over all the land hardly any are, and the asking costs: two copies, for a question more
+ * in this loop is a register less all through it). */
 static inline __attribute__((always_inline)) int
 far_walk(const int ask, const FarWalk *q0, uint16_t *fcol, fix dx, fix dz, fix ilen, fix s, int l0, int l1, int vs, int *low, int *top,
          int *sea, const int plain)
@@ -8115,7 +8153,8 @@ far_walk(const int ask, const FarWalk *q0, uint16_t *fcol, fix dx, fix dz, fix i
             continue;
         const FarLevel *const v = &q0->m->lv[l];
         const uint32_t *const map = v->cell;
-        const int cs = l;
+        const int cs = l, tl = FAR_TLOG[l];
+#define FAR_TILE_OF(AT, TL) (((AT) >> (TL) & (FAR_N - 1) >> (TL)) | ((AT) >> (16 + (TL)) & (FAR_N - 1) >> (TL)) * FAR_TILES)
         /* the cells: where it starts, and when it crosses the next x and z cell edges */
         const fix px = q0->x + fmul(dx, s), pz = q0->z + fmul(dz, s);
         const int cx = px >> (FIX_SHIFT + cs), cz = pz >> (FIX_SHIFT + cs);
@@ -8139,12 +8178,12 @@ far_walk(const int ask, const FarWalk *q0, uint16_t *fcol, fix dx, fix dz, fix i
              * Going down (q < 0) a surface shows highest at its far edge. */
             uint32_t cell;
             fix s_next, h;
-            if (!ask || q < 0) {         /* (looking down little is hidden: no use asking the tiles) */
+            if (!ask) {
                 for (;;) {
                     s_next = snx < snz ? snx : snz;
                     cell = map[FAR_AT(at)];
                     h = (fix)(cell >> 25 << 16) - eye;
-                    if (h > fmul(ask || q < 0 ? s_next : s, q))
+                    if (h > fmul(q < 0 ? s_next : s, q))
                         break;
                     if (snx < snz)
                         snx += tcx, at += stx, face = 1;
@@ -8158,24 +8197,26 @@ far_walk(const int ask, const FarWalk *q0, uint16_t *fcol, fix dx, fix dz, fix i
                 /* a tile's highest surface tells whether all of it is hidden: then it is crossed without a look */
                 const uint8_t *const highest = v->top;
                 const uint32_t tile = l ? 0x00F800F8u : 0x00F000F0u;
-                const int tl = FAR_TLOG[l];
                 const int short_steps = (tcx | tcz) < 1 << 26;      /* (sixteen of them fit in a fix) */
                 uint32_t seen = 0xFFFFFFFFu; /* the tile last asked (since something was painted: it may be hidden now) */
                 for (;;) {
                 s_next = snx < snz ? snx : snz;
                 cell = map[FAR_AT(at)];
                 h = (fix)(cell >> 25 << 16) - eye;               /* its highest */
-                if (h > fmul(s, q))
+                if (h > fmul(q < 0 ? s_next : s, q))
                     break;
                 if ((at ^ seen) & tile) {
                     seen = at;
-                    const int t = highest[(at >> tl & (FAR_N - 1) >> tl) | (at >> (16 + tl) & (FAR_N - 1) >> tl) * FAR_TILES];
-                    if (t && FIX(t) - eye <= fmul(s, q)) {
+                    const int t = highest[FAR_TILE_OF(at, tl)];
+                    const fix rise = FIX(t) - eye;
+                    if (t && rise <= fmul(s, q)) {
                         if (short_steps) {
                             /* where it leaves the tile: only the crossings the other way have to be counted */
                             const int in = (1 << tl) - 1, jx = at & in, jz = at >> 16 & in;
                             const int nx = dx > 0 ? in - jx : jx, nz = dz > 0 ? in - jz : jz;
                             const fix lx = snx + nx * tcx, lz = snz + nz * tcz;
+                            if (q < 0 && rise > fmul(lx < lz ? lx : lz, q))
+                                goto cell_done;              /* (looking down, its far end has to be hidden too) */
                             if (lx < lz) {
                                 if (lx < s_stop) {
                                     for (; snz <= lx; snz += tcz)
@@ -8189,6 +8230,8 @@ far_walk(const int ask, const FarWalk *q0, uint16_t *fcol, fix dx, fix dz, fix i
                                 at += (uint32_t)(nz + 1) * stz, s = lz, snz = lz + tcz, face = 2;
                                 continue;
                             }
+                        } else if (q < 0) {
+                            goto cell_done;
                         }
                         do {
                             if (snx < snz)
@@ -8201,6 +8244,7 @@ far_walk(const int ask, const FarWalk *q0, uint16_t *fcol, fix dx, fix dz, fix i
                         continue;
                     }
                 }
+cell_done:
                 if (snx < snz)
                     snx += tcx, at += stx, face = 1;
                 else
@@ -8641,7 +8685,10 @@ static inline __attribute__((always_inline)) void far_draw_of(const int ask, uin
     far_strip(fb, rw - 8, rh, scale);
 }
 
-#define FAR_HIGH 40                      /* an eye above this looks down on nearly everything */
+/* An eye well over the land looks down on nearly everything; one on high ground (a meadow on a plateau) doesn't: there the
+ * hills hide as much as anywhere (25,000 cells walked for the 1,900 that showed) */
+#define FAR_HIGH 40
+#define FAR_ALOFT 12
 static __attribute__((noinline)) void far_draw_high(uint16_t *fb, const FarMap *m, const Camera *cam, const DayColours *d, fix fx, fix fy,
                      fix fz, fix rx, fix rz, fix ux, fix uy, fix uz, fix k, int rw, int rh,
                      int scale, int view, int mirror)
@@ -8656,11 +8703,12 @@ static __attribute__((noinline)) void far_draw_low(uint16_t *fb, const FarMap *m
     far_draw_of(1, fb, m, cam, d, fx, fy, fz, rx, rz, ux, uy, uz, k, rw, rh, scale, view, mirror);
 }
 
-static void far_draw(uint16_t *fb, const FarMap *m, const Camera *cam, const DayColours *d, fix fx, fix fy,
+static void far_draw(const World *w, uint16_t *fb, const FarMap *m, const Camera *cam, const DayColours *d, fix fx, fix fy,
                      fix fz, fix rx, fix rz, fix ux, fix uy, fix uz, fix k, int rw, int rh,
                      int scale, int view, int mirror)
 {
-    (cam->y > FIX(FAR_HIGH) ? far_draw_high : far_draw_low)(fb, m, cam, d, fx, fy, fz, rx, rz, ux, uy, uz, k, rw, rh, scale, view, mirror);
+    const int gx = FLOOR(cam->x), gz = FLOOR(cam->z), ground = world_loaded(w, gx, gz) ? w->cols[COL_AT(gx, gz)] : 0;
+    (cam->y > FIX(FAR_HIGH) && cam->y > FIX(ground + FAR_ALOFT) ? far_draw_high : far_draw_low)(fb, m, cam, d, fx, fy, fz, rx, rz, ux, uy, uz, k, rw, rh, scale, view, mirror);
 }
 #else
 void render_set_far(const struct FarMap *m) { (void)m; }
@@ -8805,15 +8853,15 @@ static int beam_seen(const BeamSight *s, int y)
     return !world_pick(s->w, s->cam->x, s->cam->y, s->cam->z, over(x, r), over(up, r), over(z, r), reach).hit;
 }
 
-/* how high over the eye the land up to it hides it, past BEAM_NEAR */
-static fix beam_over_land(const BeamSight *s)
+/* how high over the eye the land up to it hides it, past `from` */
+static fix beam_over_land(const BeamSight *s, fix from)
 {
     fix best = -FIX(WORLD_H * 4);
-    if (s->flat <= BEAM_NEAR)
+    if (s->flat <= from)
         return best;
     const uint32_t r = box_recip(s->flat);
     const fix ux = over(s->dx, r), uz = over(s->dz, r);
-    for (fix t = BEAM_NEAR; t < s->flat - FIX_ONE; t += FIX_ONE) {
+    for (fix t = from; t < s->flat - FIX_ONE; t += FIX_ONE) {
         const int x = FLOOR(s->cam->x + fmul(ux, t)), z = FLOOR(s->cam->z + fmul(uz, t));
         int top;
         if (world_loaded(s->w, x, z))
@@ -8840,7 +8888,13 @@ static __attribute__((noinline)) void draw_beam(uint16_t *fb, const World *w, co
     const fix side = fmul(s.dx, v->r[0]) + fmul(s.dz, v->r[2]);
     if (!clear || s.flat < FIX_ONE / 2 || (s.fa < FIX(-1) && (v->f[1] < 0 ? -v->f[1] : v->f[1]) < FIX_FRAC(1, 4)))
         return;
-    const fix land = beam_over_land(&s);
+    /* on the move the rays know how far the land is at every dot (63 blocks at most): nothing else to look along */
+#ifdef SPLIT
+    const int known = far_known && !memcmp(&far_from, cam, sizeof far_from);
+#else
+    const int known = 0;
+#endif
+    const fix land = beam_over_land(&s, known ? (fix)(far_end << 14) - FIX_ONE : BEAM_NEAR);      /* (past the rays' end: the columns) */
     s.low = b->y - cam->y, s.high = BEAM_HIGH;
     if (land > s.low)
         s.low = land;
@@ -8849,12 +8903,16 @@ static __attribute__((noinline)) void draw_beam(uint16_t *fb, const World *w, co
     const fix east = over(s.dx, rf), north = over(s.dz, rf), ct = fcos(b->turn), st = fsin(b->turn);
     const fix c = fmul(ct, north) + fmul(st, east), n = fmul(st, north) - fmul(ct, east), ac = c < 0 ? -c : c, an = n < 0 ? -n : n;
     const fix half = ac + an, edge = (c < 0) == (n < 0) ? an - ac : ac - an;           /* (in halves of its width) */
-    const int strips = s.flat < FIX(4) ? 5 : s.flat < FIX(10) ? 3 : 1;
+    const int strips = known ? 1 : s.flat < FIX(4) ? 5 : s.flat < FIX(10) ? 3 : 1;
     int8_t seen[5], next[5];
+#define WIDE(R, G, B) ((RGB(R, G, B) | (uint32_t)RGB(R, G, B) << 16) & 0x07E0F81Fu)
+    const int lr = (b->r * 2 + 255) / 3, lg = (b->g * 2 + 255) / 3, lb = (b->b * 2 + 255) / 3;
+    const uint32_t pale = WIDE(b->r, b->g, b->b), left = WIDE(lr, lg, lb), right = WIDE(lr - 12, lg - 12, lb - 12);
+#undef WIDE
     for (int q = 0; q < strips; q++)
         seen[q] = -1;
     for (int y = 0; y < SCREEN_H; y++) {
-        if (y % 4 == 0) {
+        if (y % 4 == 0 && !known) {
             for (int q = 0; q < strips; q++) {
                 s.part = strips > 1 ? fmul(half, FIX_FRAC(3, 10)) * (2 * q - strips + 1) / strips : 0;
                 if (seen[q] < 0)
@@ -8880,6 +8938,24 @@ static __attribute__((noinline)) void draw_beam(uint16_t *fb, const World *w, co
         static const uint8_t RUN[8] = {0, 10, 22, 12, 4, 18, 8, 26};
         const int run = along < FIX(40) ? RUN[(FLOOR(up + cam->y) * 2 - b->turn / 64) & 7] : 12;
         uint16_t *const row = fb + y * SCREEN_W;
+        const uint32_t rim = (uint32_t)((84 + run) * clear) >> 11, core = (uint32_t)((204 + run) * clear) >> 11;     /* (of 32) */
+        const int c0 = mid - in, c1 = mid + in;
+#define GLOW(X) do {                                                                             \
+            const int in_ = (X) >= c0 && (X) <= c1;                                              \
+            const uint32_t a_ = in_ ? core : rim, d_ = row[X];                                   \
+            const uint32_t p_ = (((d_ | d_ << 16) & 0x07E0F81Fu) * (32 - a_) + (in_ ? (X) < fold ? left : right : pale) * a_) >> 5 & 0x07E0F81Fu; \
+            row[X] = (uint16_t)(p_ | p_ >> 16);                                                  \
+        } while (0)
+#ifdef SPLIT
+        if (known) {
+            const int x1 = clampi(mid + out + 1, 0, SCREEN_W), least = clampi((along - FIX_ONE / 2) >> 14, 0, (int)far_end);
+            const uint8_t *const far = ray_far[y >> 1];
+            for (int x = clampi(mid - out, 0, SCREEN_W); x < x1; x++)
+                if (far[x >> 1] >= least)
+                    GLOW(x);
+            continue;
+        }
+#endif
         for (int q = 0; q < strips; q++) {
             int now = seen[q];
             if (seen[q] != next[q] && y % 4) {
@@ -8889,14 +8965,10 @@ static __attribute__((noinline)) void draw_beam(uint16_t *fb, const World *w, co
             if (!now)
                 continue;
             const int x0 = clampi(mid - out + 2 * out * q / strips, 0, SCREEN_W), x1 = clampi(mid - out + 2 * out * (q + 1) / strips + (q == strips - 1), 0, SCREEN_W);
-            for (int x = x0; x < x1; x++) {
-                const int core = x >= mid - in && x <= mid + in, lit = x < fold ? 0 : 12;
-                if (core)
-                    row[x] = mix565(row[x], (b->r * 2 + 255) / 3 - lit, (b->g * 2 + 255) / 3 - lit, (b->b * 2 + 255) / 3 - lit, (204 + run) * clear >> 8);
-                else
-                    row[x] = mix565(row[x], b->r, b->g, b->b, (84 + run) * clear >> 8);
-            }
+            for (int x = x0; x < x1; x++)
+                GLOW(x);
         }
+#undef GLOW
     }
 }
 
@@ -9282,7 +9354,7 @@ static __attribute__((noinline)) void draw_part(uint16_t *fb, const World *w, co
     render_sky_shown = 0;
 #ifndef NO_FAR
     if (far_on) {                           /* (FAR_NO_DRAW, a benchmark variant: the fog only) */
-        far_draw(fb, far_map, cam, &dc, fx, fy, fz, rx, rz, ux, uy, uz, k, rw, rh, scale, view, r.mirror);
+        far_draw(w, fb, far_map, cam, &dc, fx, fy, fz, rx, rz, ux, uy, uz, k, rw, rh, scale, view, r.mirror);
     }
 #endif
     if (day_things && !cave && !r.skip_water) {

@@ -1206,7 +1206,8 @@ int village_far(const Village *v, int x, int z, int *ground, int *top)
     if (kind == PLOT_FIELD && on) {
         const int edge = du == 0 || du == PLOT - 1 || dv == 0 || dv == PLOT - 1;
         *ground = edge ? s->post : dv == 3 ? B_WATER : B_PEAT;
-        *top = edge || dv == 3 ? 0 : crop(v, i, dv);
+        const Block of = edge || dv == 3 ? B_AIR : crop(v, i, dv);
+        *top = of < B_FAR ? of : B_BERRY_BUSH;          /* (the shaped ones: something green. Their own numbers made the cell wrong, and too high) */
         return *top != 0;
     }
     if (full() && plot_house(kind)) {

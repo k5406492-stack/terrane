@@ -1506,7 +1506,7 @@ int worldgen_far_rows(uint32_t seed, int tx, int tz, int log, uint32_t *cell, in
             if (vil)                            /* its paths, and its houses as solid roofs */
                 up = village_far(vil, x0 + mid + i * step, z0 + mid + j * step, &b, &on);
             const uint32_t o = FAR_CELL(b, y);
-            cell[j * stride + i] = up ? FAR_CROWNED(o, up, 1, on, 0) : o;
+            cell[j * stride + i] = up ? FAR_CROWNED(o, up, 1, on < B_FAR ? on : B_SLATE, 0) : o;
             high = y + up + 1 > high ? y + up + 1 : high;
         }
     if (land_kind >= LAND_LUSH && !vil) {

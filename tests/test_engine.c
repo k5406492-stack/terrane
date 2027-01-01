@@ -3236,6 +3236,24 @@ static void test_far(void)
     CHECK(game_init(&fg, 20261218u, MODE_CREATIVE) == 0, "a world for the far land");
     const World *w = &fg.world;
     const int x0 = FLOOR(fg.player.x), z0 = FLOOR(fg.player.z);
+    /* villages from far off: every cell a block the far land knows, and none higher than its tile says (crops were) */
+    {
+        int villages = 0, odd = 0, over = 0;
+        for (int ax = -12; ax < 12; ax++)
+            for (int az = -12; az < 12; az++) {
+                if (!village_in_area(w->seed, ax, az))
+                    continue;
+                villages++;
+                const int n = (1 << VILLAGE_LOG) / 16;
+                for (int k = 0; k < n * n; k++) {
+                    static uint32_t cells[64];
+                    const int high = worldgen_far_tile(w->seed, ax * n + k % n, az * n + k / n, 1, cells, 8);
+                    for (int i = 0; i < 64; i++)
+                        over += FAR_TOP(cells[i]) > high, odd += FAR_HI(cells[i]) > 15 || (FAR_HI(cells[i]) && !FAR_LEAF(cells[i]));
+                }
+            }
+        CHECK(villages > 3 && !odd && !over, "far villages: %d of them, %d odd cells, %d over their tile", villages, odd, over);
+    }
     /* the maps from the seed against the blocks of the world: the ground at each sample, and
      * the trees over it */
     int land = 0, land_ok = 0, leaves = 0, leaves_ok = 0, world_leaves = 0, found = 0, near_leaves = 0, near_ok = 0;
