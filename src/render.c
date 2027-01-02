@@ -5475,13 +5475,16 @@ static int shape_rect(const BoxScene *s, const fix lo[3], const fix hi[3], int r
     const fix near = FIX_ONE / 32;
     fix q[8][3];
     int in = 0;
-    for (int i = 0; i < 8; i++) {
-        const fix x = i & 1 ? hi[0] : lo[0], y = i & 2 ? hi[1] : lo[1], z = i & 4 ? hi[2] : lo[2];
-        q[i][0] = fmul(x, s->v.r[0]) + fmul(z, s->v.r[2]);
-        q[i][1] = fmul(x, s->v.u[0]) + fmul(y, s->v.u[1]) + fmul(z, s->v.u[2]);
-        q[i][2] = fmul(x, s->v.f[0]) + fmul(y, s->v.f[1]) + fmul(z, s->v.f[2]);
-        in |= (q[i][2] >= near) << i;
+    for (int k = 0; k < 3; k++) {                            /* (the corners' sums share their parts) */
+        const fix *const to = k == 0 ? s->v.r : k == 1 ? s->v.u : s->v.f;
+        const fix xl = fmul(lo[0], to[0]), xh = fmul(hi[0], to[0]), zl = fmul(lo[2], to[2]), zh = fmul(hi[2], to[2]);
+        const fix yl = k ? fmul(lo[1], to[1]) : 0, yh = k ? fmul(hi[1], to[1]) : 0;
+        const fix a = yl + zl, b = yh + zl, c = yl + zh, d = yh + zh;
+        q[0][k] = xl + a, q[1][k] = xh + a, q[2][k] = xl + b, q[3][k] = xh + b;
+        q[4][k] = xl + c, q[5][k] = xh + c, q[6][k] = xl + d, q[7][k] = xh + d;
     }
+    for (int i = 0; i < 8; i++)
+        in |= (q[i][2] >= near) << i;
     if (!in)
         return 0;
     r[0] = r[1] = 1 << 20, r[2] = r[3] = -(1 << 20);
@@ -5596,6 +5599,40 @@ static int way_clear(const World *w, const BoxScene *s, const int e[3], const fi
     return 1;
 }
 
+#ifdef SPLIT
+/* ... and nothing is nearer than `open` along it (the land's rays went by here): from there on */
+static int way_clear_from(const World *w, const BoxScene *s, const int e[3], const fix d[3], const uint32_t inv[3],
+                          const int to[3], int water, fix open)
+{
+    const fix o[3] = {s->ex, s->ey, s->ez};
+    int left = 0, p[3];
+    uint32_t next[3];
+    for (int i = 0; i < 3; i++) {
+        const int q = FLOOR(o[i] + fmul(d[i], open));
+        const int up = to[i] > e[i];
+        p[i] = up ? q < e[i] ? e[i] : q > to[i] ? to[i] : q : q > e[i] ? e[i] : q < to[i] ? to[i] : q;
+        left += up ? to[i] - p[i] : p[i] - to[i];
+        if (p[i] == to[i]) {
+            next[i] = T_INF;
+            continue;
+        }
+        const uint64_t t = (uint64_t)(uint32_t)(up ? FIX(p[i] + 1) - o[i] : o[i] - FIX(p[i])) * inv[i] >> 16;
+        next[i] = t > T_INF ? T_INF : (uint32_t)t;
+    }
+    while (--left > 0) {
+        const int i = next[0] <= next[1] ? (next[0] <= next[2] ? 0 : 2) : (next[1] <= next[2] ? 1 : 2);
+        p[i] += to[i] > e[i] ? 1 : -1;
+        next[i] = p[i] == to[i] ? T_INF : next[i] + inv[i];
+        if ((unsigned)p[1] < WORLD_H) {
+            const uint8_t b = w->blocks[WIDX(p[0], p[1], p[2])];
+            if (b && !(water && b == B_WATER))
+                return 0;
+        }
+    }
+    return 1;
+}
+#endif
+
 /* One of them, and whether something can stand before it. */
 typedef struct {
     const World *w;
@@ -5658,11 +5695,12 @@ static int sees(const Sight *g, int x, int y)
 {
     const View *v = &g->s->v;
 #ifdef SPLIT
+    int far = -1, too = -1;
     /* The rays that went by here: this pixel's, and the next one up or down, whichever is
      * nearer. Where they don't agree, at an edge or on ground seen flat, it is looked at (where the land was left out too). */
     const int row = y >> 1, by = y & 1 ? (row < SCREEN_H / 2 - 1 ? row + 1 : row) : (row > 0 ? row - 1 : 0);
     if (g->past && !(land_hidden && (land_hid[row >> 2][x >> 3] | land_hid[by >> 2][x >> 3]))) {
-        const int far = ray_far[row][x >> 1], too = ray_far[by][x >> 1];
+        far = ray_far[row][x >> 1], too = ray_far[by][x >> 1];
         if (far >= g->past && too >= g->past)
             return 1;
         if (far < g->near && too < g->near)
@@ -5673,6 +5711,27 @@ static int sees(const Sight *g, int x, int y)
     const fix d[3] = {v->f[0] + fmul(v->u[0], vy) + fmul(v->r[0], hx), v->f[1] + fmul(v->u[1], vy),
                       v->f[2] + fmul(v->u[2], vy) + fmul(v->r[2], hx)};
     const uint32_t inv[3] = {inverse(d[0]), inverse(d[1]), inverse(d[2])};
+#ifdef SPLIT
+    /* Mostly the land behind a plant is the ground it stands on, in its own cell: not as far as that one ends, but farther than
+     * where this dot's way comes into it. The same question once more, with that (a way goes one block ahead for each of t). */
+    if (far >= 0) {
+        uint32_t in = 0;
+        for (int i = 0; i < 3; i++)
+            if (g->to[i] != g->e[i]) {
+                const fix o = i == 0 ? g->s->ex : i == 1 ? g->s->ey : g->s->ez;
+                const uint32_t gap = (uint32_t)(g->to[i] > g->e[i] ? FIX(g->to[i]) - o : o - FIX(g->to[i] + 1));
+                const uint32_t t = (uint32_t)((uint64_t)gap * inv[i] >> 30);
+                in = t > in ? t : in;
+            }
+        if (far > (int)in && too > (int)in)
+            return 1;
+        if (far < (int)in && too < (int)in)
+            return 0;
+        far = (far < too ? far : too) - 1;              /* (nothing before that, by a quarter of a block to be sure) */
+        if (far > 8)
+            return way_clear_from(g->w, g->s, g->e, d, inv, g->to, g->water, far << 14);
+    }
+#endif
     return way_clear(g->w, g->s, g->e, d, inv, g->to, g->water);
 }
 
@@ -5765,7 +5824,18 @@ static __attribute__((noinline)) int side_corners(const BoxScene *s, const Side 
 {
     const fix near = FIX_ONE / 16;
     fix q[4][3];
-    for (int i = 0; i < 4; i++) {
+    const fix *const r = s->v.r, *const up = s->v.u, *const f = s->v.f;
+    if (!o->skew && o->axis > 2) {                     /* (a plant's: a across, b up, and its corners' sums share their parts) */
+        const int turned = o->axis != 3;
+        for (int i = 0; i < 2; i++) {
+            const fix x = i ? o->hi[0] : o->lo[0], z = turned ? o->c - x : x - o->c;
+            q[i][0] = q[3 - i][0] = fmul(x, r[0]) + fmul(z, r[2]);
+            q[i][1] = q[3 - i][1] = fmul(x, up[0]) + fmul(z, up[2]);
+            q[i][2] = q[3 - i][2] = fmul(x, f[0]) + fmul(z, f[2]);
+        }
+        const fix ul = fmul(o->lo[1], up[1]), uh = fmul(o->hi[1], up[1]), fl = fmul(o->lo[1], f[1]), fh = fmul(o->hi[1], f[1]);
+        q[0][1] += ul, q[1][1] += ul, q[2][1] += uh, q[3][1] += uh, q[0][2] += fl, q[1][2] += fl, q[2][2] += fh, q[3][2] += fh;
+    } else for (int i = 0; i < 4; i++) {
         fix at[3];
         const fix a = i == 1 || i == 2 ? o->hi[0] : o->lo[0], b = i >= 2 ? o->hi[1] : o->lo[1];
         if (o->axis == 5)
@@ -5774,9 +5844,9 @@ static __attribute__((noinline)) int side_corners(const BoxScene *s, const Side 
             at[o->axis] = o->c, at[o->a] = a, at[o->b] = o->skew ? o->skew[i] : b;
         else
             at[0] = a, at[1] = b, at[2] = o->axis == 3 ? a - o->c : o->c - a;
-        q[i][0] = fmul(at[0], s->v.r[0]) + fmul(at[2], s->v.r[2]);
-        q[i][1] = fmul(at[0], s->v.u[0]) + fmul(at[1], s->v.u[1]) + fmul(at[2], s->v.u[2]);
-        q[i][2] = fmul(at[0], s->v.f[0]) + fmul(at[1], s->v.f[1]) + fmul(at[2], s->v.f[2]);
+        q[i][0] = fmul(at[0], r[0]) + fmul(at[2], r[2]);
+        q[i][1] = fmul(at[0], up[0]) + fmul(at[1], up[1]) + fmul(at[2], up[2]);
+        q[i][2] = fmul(at[0], f[0]) + fmul(at[1], f[1]) + fmul(at[2], f[2]);
     }
     int n = 0;
 #define ON_SCREEN(H, V, A) do {                                                                  \
@@ -6119,28 +6189,30 @@ static int draw_side(uint16_t *fb, const Sight *g, const Side *o)
         return 0;
     const View *v = &g->s->v;
     const uint32_t c = (uint32_t)(o->c < 0 ? -o->c : o->c);
-    const fix per = o->axis == 5 ? fmul(v->r[0], o->sx) + fmul(v->r[2], o->sz) : o->axis < 3 ? v->r[o->axis] : o->axis == 3 ? v->r[0] - v->r[2] : v->r[0] + v->r[2];
     /* the picture's rows and columns along a and b, either way round */
     const int across = o->sa == 1 || o->sa == -1;             /* its columns run along a */
     const uint32_t flip_a = o->sa < 0 ? ~0u : 0, flip_b = o->sb < 0 ? ~0u : 0;
     const uint16_t *const px = g->lit ? aimed_px(o->px) : o->px;
     const int keyed = o->keyed || g->lit, level = o->axis == 1;
-    /* where the ray at pixel (X, Y) meets it: along a and b, from the eye */
-    fix row[3], den0 = 0;
-#define TO_ROW(Y) do {                                                                           \
-        const fix vy = (SCREEN_H / 2 - (Y)) * PIX_K - PIX_K / 2;                                 \
-        for (int k = 0; k < 3; k++)                                                              \
-            row[k] = v->f[k] + fmul(v->u[k], vy);                                                \
-        den0 = o->axis == 5 ? row[1] + fmul(row[0], o->sx) + fmul(row[2], o->sz)                 \
-             : o->axis < 3 ? row[o->axis] : o->axis == 3 ? row[0] - row[2] : row[0] + row[2];    \
-    } while (0)
+    /* The ray at pixel (X, Y) meets it c * (its way along a, along b) / (its way across) from the eye: each grows evenly along
+     * a row and from row to row (4.28; at dot 0 of row 0, half a dot in) */
+#define ACROSS(V) (o->axis == 5 ? V[1] + fmul(V[0], o->sx) + fmul(V[2], o->sz) : o->axis < 3 ? V[o->axis] : o->axis == 3 ? V[0] - V[2] : V[0] + V[2])
+#define WAY(AT, X, Y, F, U, R)                                                                   \
+    const int32_t X = (R) * PIX_K >> 4, Y = -((U) * PIX_K >> 4);                                 \
+    const int32_t AT = (F) * 4096 - X * (SCREEN_W / 2) + X / 2 - Y * (SCREEN_H / 2) + Y / 2;
+    const fix flat_r[3] = {v->r[0], 0, v->r[2]};
+    WAY(n0, nx, ny, ACROSS(v->f), ACROSS(v->u), ACROSS(flat_r))
+    WAY(ma, max_, may_, v->f[o->a], v->u[o->a], flat_r[o->a])
+    WAY(mb, mbx, mby, v->f[o->b], v->u[o->b], flat_r[o->b])
+#undef WAY
+#undef ACROSS
+    int32_t rn = 0, ra = 0, rb = 0;                           /* ... at dot 0 of this row */
+#define TO_ROW(Y) (rn = n0 + ny * (Y), ra = ma + may_ * (Y), rb = mb + mby * (Y))
+#define DEN(X) ((rn + nx * (X)) >> 12)
 #define MEET(X, T, PA, PB) do {                                                                  \
-        const fix hx = ((X) - SCREEN_W / 2) * PIX_K + PIX_K / 2;                                 \
         const uint32_t t = (T);                                                                  \
-        PA = (fix)((int64_t)(row[o->a] + fmul(v->r[o->a], hx)) * t >> 16);                       \
-        PB = (fix)((int64_t)(o->b == 1 ? row[1] : row[2] + fmul(v->r[2], hx)) * t >> 16);        \
+        PA = (fix)((int64_t)(ra + max_ * (X)) * t >> 28), PB = (fix)((int64_t)(rb + mbx * (X)) * t >> 28); \
     } while (0)
-#define DEN(X) (den0 + fmul(per, ((X) - SCREEN_W / 2) * PIX_K + PIX_K / 2))
     /* Nearly the same distance all over (a quarter more at most, less where its texels are
      * big): then the picture lies on it evenly, wrong by half a texel at most, and its slopes
      * are worked out once. */
@@ -6244,7 +6316,7 @@ static int draw_side(uint16_t *fb, const Sight *g, const Side *o)
             MEET(x_mid, (uint32_t)((uint64_t)c * inverse(DEN(x_mid)) >> 16), pa, pb);
             (void)pa, aside = bent(g, (uint32_t)(clampi(pb, o->lo[1], o->hi[1] - 1) - o->from[1]) ^ flip_b);
         }
-        const uint32_t flat = level ? (uint32_t)((uint64_t)c * inverse(den0) >> 16) : 0;
+        const uint32_t flat = level ? (uint32_t)((uint64_t)c * inverse(rn >> 12) >> 16) : 0;
         /* where the middle of pixel X looks, row and column of the picture in 16.16 of all of it */
 #define LOOK(X, ROW, COL) do {                                                                   \
             fix pa, pb;                                                                          \
@@ -6255,12 +6327,17 @@ static int draw_side(uint16_t *fb, const Sight *g, const Side *o)
             ROW = across ? ub : ua, COL = across ? ua : ub;                                      \
         } while (0)
         LOOK(x0, r0, c0);
+        int step = x1 - x0;
+        if (step > SPAN && !level) {                          /* (it hardly gets farther along the row: in one go) */
+            const int32_t here = rn + nx * x0, by = nx * step, d = here < 0 ? -here : here, turn = by < 0 ? -by : by;
+            step = turn < d >> 5 ? step : turn < d >> 3 ? 2 * SPAN : SPAN;
+        }
         for (int x = x0; x < x1;) {
-            int k = x1 - 1 - x;                               /* on to the last pixel, or SPAN further */
+            int k = x1 - 1 - x;                               /* on to the last pixel, or a step further */
             int32_t dr = 0, dc = 0;
             r1 = r0, c1 = c0;
-            if (k > SPAN && !level)
-                k = SPAN;
+            if (k > step)
+                k = step;
             if (k > 0) {
                 LOOK(x + k, r1, c1);
                 if (k == SPAN)
@@ -7988,25 +8065,31 @@ __attribute__((noinline)) static void far_colours(const DayColours *d, uint16_t 
         for (int f = 0; f < 3; f++) {
             const int t = BLOCK_TEX[b][f == 0 ? 0 : 1], glows = tex_glows(t) != 0;
             const int *const light = t == TEX_GLASS ? d->window : d->light;
+            int mix = -1, own[3] = {0, 0, 0}, dark[3] = {0, 0, 0};    /* without the fog: the same for most bands */
             for (int band = 0; band < bands; band++) {
-                const int mix = mixes[band], haze = fog[band];
+                const int haze = fog[band];
                 int c[3];
-                for (int k = 0; k < 3; k++) {
-                    const int side = sides[k], top = tops[k], mixed = side + (top - side) * mix / 256;
-                    c[k] = clampi((f ? mixed : top) * shade[f] / 256 * tint[f][k] / 256, 0, 255);
-                    if (!glows)
-                        c[k] = c[k] * light[k] / 256;
-                    if (f == 0 && band & 1) {
-                        step[band][k] = step[band - 1][k];      /* (each does for two: they take the time) */
-                    } else if (f == 0) {
+                for (int k = 0; k < 3 && mix != mixes[band]; k++) {
+                    const int side = sides[k], top = tops[k], mixed = side + (top - side) * mixes[band] / 256;
+                    if (f || mix < 0) {
+                        own[k] = clampi((f ? mixed : top) * shade[f] / 256 * tint[f][k] / 256, 0, 255);
+                        if (!glows)
+                            own[k] = own[k] * light[k] / 256;
+                    }
+                    if (f == 0) {
                         /* a step darker or lighter: a thirteenth (leaves: a seventeenth) of the top's colour and the side's,
                          * halfway (less of what is near white) */
-                        const int room = clampi((255 - c[k]) / 2, 8, 255);
-                        const int both = c[k] + (glows ? c[k] : mixed * d->light[k] / 256);
+                        const int room = clampi((255 - own[k]) / 2, 8, 255);
+                        const int both = own[k] + (glows ? own[k] : mixed * d->light[k] / 256);
                         const int s = leafs ? both / 34 : both / 26;         /* (by what is known here: a division by either is a call) */
-                        step[band][k] = b == B_WATER ? 0 : (s < room ? s : room) * (256 - haze) / 256;
+                        dark[k] = b == B_WATER ? 0 : s < room ? s : room;
                     }
-                    c[k] += (d->fog[k] - c[k]) * haze / 256;
+                }
+                mix = mixes[band];
+                for (int k = 0; k < 3; k++) {
+                    if (f == 0 && !(band & 1))
+                        step[band][k] = dark[k] * (256 - haze) / 256;        /* (each does for two: they take the time) */
+                    c[k] = own[k] + (d->fog[k] - own[k]) * haze / 256;
                 }
                 const uint16_t v = RGB(c[0], c[1], c[2]);
                 lit[band][b][f] = v;
@@ -8613,6 +8696,7 @@ static inline __attribute__((always_inline)) void far_draw_of(const int ask, uin
                     const uint32_t v = far_lit[band][b][i] - FAR_EVEN * far_lit[band][b][3];
                     far_dark[band][b][i] = self_lit[b] ? (uint16_t)v : (uint16_t)shade2(v);
                 }
+        }
         for (int band = 0; band <= FAR_SHADED; band++)
             for (int b = 0; b < B_FAR; b++) {
                 const uint32_t s = far_lit[band][b][3];
@@ -8624,7 +8708,6 @@ static inline __attribute__((always_inline)) void far_draw_of(const int ask, uin
                 }
                 far_dark[band][b][3] = t;
             }
-        }
         sun_keep = was;
     }
     if (far_wide_level != day_level && (!keep || far_wide_level < 0))
