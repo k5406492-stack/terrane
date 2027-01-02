@@ -13,7 +13,7 @@ not for passing on.
 Copy the file beside terrane.tns; delete it there and the game has its own pictures again. Pictures
 the pack doesn't have stay the game's own. Creatures get the pack's pictures and the shape those are
 made for (tools/pack_creatures.py), so a file with some needs a game newer than 2.0; --no-creatures
-leaves them out. The chest keeps its own always. Needs Pillow."""
+leaves them out. Needs Pillow."""
 import io, os, re, struct, sys, zipfile
 from PIL import Image
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -34,9 +34,10 @@ BLOCKS = {
     "LEAVES": ("oak_leaves leaves_oak", LEAF), "PLANKS": ("oak_planks planks_oak", None), "WATER": ("water_still", WATER),
     "COAL ORE": ("coal_ore", None), "GRAVEL": ("gravel", None), "CLAY": ("clay", None), "SANDSTONE": ("sandstone sandstone_normal", None),
     "SANDSTONE TOP": ("sandstone_top", None), "SNOW": ("snow", None), "SNOW SIDE": ("grass_block_snow grass_side_snowed", None), "ICE": ("ice", None),
-    "SLATE": ("deepslate", None), "COBBLE": ("cobblestone", None), "BRICKS": ("bricks brick", None), "MOSSY BRICKS": ("mossy_stone_bricks stonebrick_mossy", None),
+    "SLATE": ("deepslate", None), "COBBLE": ("cobblestone", None), "BRICKS": ("stone_bricks stonebrick", None), "CLAY TILES": ("bricks brick", None), "MOSSY BRICKS": ("mossy_stone_bricks stonebrick_mossy", None),
     "NEEDLES": ("spruce_leaves leaves_spruce", PINE), "IRON ORE": ("iron_ore", None), "COPPER ORE": ("copper_ore", None), "AMBER ORE": ("emerald_ore", None),
-    "CRYSTAL ORE": ("diamond_ore", None), "MUD": ("mud", None), "PEAT": ("podzol_top dirt_podzol_top", None), "DRY GRASS TOP": ("grass_block_top grass_top", DRY),
+    "CRYSTAL ORE": ("lapis_ore", None), "UMBRITE ORE": ("deepslate_diamond_ore diamond_ore", None), "SCREE": ("andesite stone_andesite", None), "MUD": ("mud", None), "PEAT": ("podzol_top dirt_podzol_top", None), "DRY GRASS TOP": ("grass_block_top grass_top", DRY), "DRY GRASS SIDE": ("grass_block_side grass_side", None),
+    "AMBER LEAVES": ("oak_leaves leaves_oak", "ours"), "RUST LEAVES": ("oak_leaves leaves_oak", "ours"),
     "RED SAND": ("red_sand", None), "PACKED SNOW": ("snow", None), "PACKED ICE": ("packed_ice ice_packed", None), "CHALK": ("calcite", None),
     "RED ROCK": ("red_terracotta hardened_clay_stained_red", None), "OCHRE ROCK": ("orange_terracotta hardened_clay_stained_orange", None),
     "CREAM ROCK": ("white_terracotta hardened_clay_stained_white", None), "BASALT SIDE": ("basalt_side", None), "BASALT TOP": ("basalt_top", None),
@@ -45,8 +46,8 @@ BLOCKS = {
     "SAVANNA LEAVES": ("acacia_leaves leaves_acacia", DRY), "RAIN LOG SIDE": ("jungle_log log_jungle", None), "RAIN LOG TOP": ("jungle_log_top log_jungle_top", None),
     "RAIN LEAVES": ("jungle_leaves leaves_jungle", RAIN), "THORN SIDE": ("cactus_side", None), "THORN TOP": ("cactus_top", None), "GLASS": ("glass", None),
     "GLOW MOSS": ("warped_nylium", None), "GLOW MOSS SIDE": ("warped_nylium_side", None), "STALK SIDE": ("warped_stem", None), "STALK TOP": ("warped_stem_top", None),
-    "CAP TOP": ("warped_wart_block", None), "BONE SIDE": ("bone_block_side", None), "BONE TOP": ("bone_block_top", None),
-    "RUIN BRICKS": ("cracked_stone_bricks stonebrick_cracked", None), "PATH TOP": ("dirt_path_top grass_path_top", None), "HAY SIDE": ("hay_block_side", None),
+    "CAP TOP": ("warped_wart_block", None), "CAP UNDER": ("warped_wart_block", None), "CINDER": ("blackstone", None), "GLOAM": ("smooth_basalt", None), "RIFT STONE": ("crying_obsidian", None), "BONE SIDE": ("bone_block_side", None), "BONE TOP": ("bone_block_top", None),
+    "RUIN BRICKS": ("polished_blackstone_bricks cracked_stone_bricks stonebrick_cracked", None), "PATH TOP": ("dirt_path_top grass_path_top", None), "HAY SIDE": ("hay_block_side", None),
     "HAY TOP": ("hay_block_top", None), "DARK PLANKS": ("dark_oak_planks planks_big_oak", None), "SAVANNA PLANKS": ("acacia_planks planks_acacia", None),
     "DOOR": ("oak_door_bottom door_wood_lower", None), "DOOR TOP": ("oak_door_top door_wood_upper", None), "BOOKSHELF": ("bookshelf", None),
     "WORKBENCH TOP": ("crafting_table_top", None), "WORKBENCH SIDE": ("crafting_table_side", None), "FURNACE": ("furnace_front furnace_front_off", None),
@@ -55,7 +56,7 @@ BLOCKS = {
     "OBSIDIAN": ("obsidian", None), "SPARK ORE": ("redstone_ore", None), "SPARK BLOCK": ("redstone_block", None), "LAMP": ("redstone_lamp redstone_lamp_off", None),
     "LAMP LIT": ("redstone_lamp_on", None), "KEG SIDE": ("tnt_side", None), "KEG TOP": ("tnt_top", None), "GOLD ORE": ("gold_ore", None),
     "PALE PLANKS": ("birch_planks planks_birch", None), "RAIN PLANKS": ("jungle_planks planks_jungle", None), "IRON BLOCK": ("iron_block", None),
-    "GOLD BLOCK": ("gold_block", None), "COAL BLOCK": ("coal_block", None), "CRYSTAL BLOCK": ("diamond_block", None), "EMBER ROCK": ("netherrack", None),
+    "GOLD BLOCK": ("gold_block", None), "COAL BLOCK": ("coal_block", None), "CRYSTAL BLOCK": ("lapis_block", None), "EMBER ROCK": ("netherrack", None),
     "EMBER BRICKS": ("nether_bricks nether_brick", None), "GLOWROCK": ("glowstone", None), "LAVA": ("lava_still", None), "ASH SAND": ("soul_sand", None),
     "QUARTZ ORE": ("nether_quartz_ore quartz_ore", None), "QUARTZ": ("quartz_block_side", None), "BLOSSOM LEAVES": ("cherry_leaves", None),
     "DARK LEAVES": ("dark_oak_leaves leaves_big_oak", LEAF), "DARK LOG SIDE": ("dark_oak_log log_big_oak", None), "DARK LOG TOP": ("dark_oak_log_top log_big_oak_top", None),
@@ -132,8 +133,11 @@ PARTS = {
     **{"VASE_" + ours: (f"decorated_pot/{theirs}_pottery_pattern", (0, 0, 16, 16), 16) for ours, theirs in
        (("FOX", "howl"), ("SUN", "burn"), ("WAVE", "angler"), ("BLADE", "blade"), ("SKULL", "skull"), ("WHEAT", "sheaf"), ("EYE", "explorer"), ("PEAK", "miner"))},
 }
+PAINTINGS = (("kebab", 1, 1), ("aztec", 1, 1), ("sea", 2, 1), ("sunset", 2, 1), ("graham", 1, 2), ("stage", 2, 2), ("skull_and_roses", 2, 2))
+BEDS = {"BED_": "cyan", "BED_0_": "white", "BED_1_": "red", "BED_2_": "yellow", "BED_3_": "blue", "BED_4_": "black"}
+CLAD = (("leather", (160, 101, 64)), ("copper iron", (255, 158, 112)), ("iron", None), ("diamond", None), ("gold", None), ("netherite", None))
 ITEMS = {
-    "STICK": "stick", "COAL": "coal", "AMBER": "emerald", "IRON": "iron_ingot", "COPPER": "copper_ingot", "CRYSTAL": "diamond", "UMBRITE": "echo_shard netherite_ingot", "EMBERITE": "netherite_ingot", "EMBERITE SCRAP": "netherite_scrap", "EMBERITE PATTERN": "netherite_upgrade_smithing_template",
+    "STICK": "stick", "COAL": "coal", "AMBER": "emerald", "IRON": "iron_ingot", "COPPER": "copper_ingot", "CRYSTAL": "lapis_lazuli dye_powder_blue", "UMBRITE": "diamond", "EMBERITE": "netherite_ingot", "EMBERITE SCRAP": "netherite_scrap", "EMBERITE PATTERN": "netherite_upgrade_smithing_template",
     "SEEDS": "wheat_seeds seeds_wheat", "RAW IRON": "raw_iron", "RAW COPPER": "raw_copper", "RAW BEEF": "beef beef_raw", "STEAK": "cooked_beef beef_cooked",
     "RAW PORK": "porkchop porkchop_raw", "COOKED PORK": "cooked_porkchop porkchop_cooked", "RAW MUTTON": "mutton mutton_raw", "COOKED MUTTON": "cooked_mutton mutton_cooked",
     "RAW CHICKEN": "chicken chicken_raw", "COOKED CHICKEN": "cooked_chicken chicken_cooked", "BREAD": "bread", "BERRIES": "sweet_berries", "LEATHER": "leather",
@@ -157,14 +161,15 @@ ITEMS = {
     "POPPED VOID FRUIT": "popped_chorus_fruit", "LURKER SHELL": "shulker_shell", "LAST COMPASS": "recovery_compass_00",
     "NIGHT STAR": "nether_star", "BRUSH": "brush", "TRIAL KEY": "trial_key", "GALE ROD": "breeze_rod", "WIND CHARGE": "wind_charge", "MACE": "mace", "MANSION MAP": "filled_map map_filled",
     "RESIN": "resin_clump", "HONEYCOMB": "honeycomb", "HONEY BOTTLE": "honey_bottle", "SHELLBACK EGG": "turtle_egg", "ROCKET": "firework_rocket fireworks",
-    "SPYGLASS": "spyglass", "FUNGUS ROD": "warped_fungus_on_a_stick", "ROCKET CROSSBOW": "crossbow_firework",
+    "SPYGLASS": "spyglass", "BOAT": "oak_boat", "MAP": "filled_map map_filled", "TREASURE MAP": "filled_map map_filled", "COMPASS": "compass_00 compass_16 compass", "FISHING ROD": "fishing_rod",
+    "ECHO SHARD": "echo_shard", "FUNGUS ROD": "warped_fungus_on_a_stick", "ROCKET CROSSBOW": "crossbow_firework",
     **{ours + " SHERD": theirs + "_pottery_sherd" for ours, theirs in
        (("FOX", "howl"), ("SUN", "burn"), ("WAVE", "angler"), ("BLADE", "blade"), ("SKULL", "skull"), ("WHEAT", "sheaf"), ("EYE", "explorer"), ("PEAK", "miner"))},
 }
 for ours, theirs in (("WOOD", "wooden wood"), ("STONE", "stone"), ("IRON", "iron"), ("UMBRITE", "diamond"), ("EMBERITE", "netherite")):
     for tool, name in (("PICK", "pickaxe"), ("AXE", "axe"), ("SPADE", "shovel"), ("SWORD", "sword"), ("HOE", "hoe")):
         ITEMS[ours + " " + tool] = " ".join(t + "_" + name for t in theirs.split())
-for ours, theirs in (("LEATHER", "leather"), ("COPPER", "copper chainmail"), ("IRON", "iron"), ("UMBRITE", "diamond"), ("EMBERITE", "netherite")):
+for ours, theirs in (("LEATHER", "leather"), ("COPPER", "copper"), ("IRON", "iron"), ("UMBRITE", "diamond"), ("EMBERITE", "netherite")):
     for part, name in (("HELMET", "helmet"), ("COAT", "chestplate"), ("LEGGINGS", "leggings"), ("BOOTS", "boots")):
         ITEMS[ours + " " + part] = " ".join(t + "_" + name for t in theirs.split())
 # potions: the flask's own picture over what is in it, in its colour
@@ -261,6 +266,16 @@ class Pack:
                 return im.convert("RGBA")
         return None
 
+    def picture(self, name):
+        """textures/<name>.png, whole."""
+        for f in self.files:
+            if f.endswith("/textures/" + name + ".png") or f == "textures/" + name + ".png":
+                im = Image.open(io.BytesIO(self.files[f]()))
+                if im.width > 4096 or im.height > 4096:
+                    raise ValueError("too big")
+                return im.convert("RGBA")
+        return None
+
     def own(self, kind, name):
         return self.files.get(FOLDERS[kind] + "/" + name.lower() + ".png") and self.open(FOLDERS[kind] + "/" + name.lower() + ".png")
 
@@ -303,18 +318,176 @@ def numbers(im, solid):
     return out
 
 
+def like(im, was):
+    """A grey picture in the colours of the game's own one."""
+    def mean(q):
+        px = [p for p in dots(q) if p[3] > 127]
+        return [sum(p[k] for p in px) / max(1, len(px)) for k in range(3)]
+    return tinted(im, tuple(min(255, int(255 * a / max(1, b))) for a, b in zip(mean(was), mean(im))))
+
+
+def fitted(whole, wide, at, size=(16, 16)):
+    """That part of a big picture (its corners as if it was so wide), so many dots big."""
+    k = whole.width / wide
+    return whole.crop(tuple(int(v * k) for v in at)).resize(size, Image.NEAREST)
+
+
+def filled(im):
+    """What is see-through in it: the mean of the rest."""
+    px = [p for p in dots(im) if p[3] > 127] or [(0, 0, 0, 255)]
+    under = Image.new("RGBA", im.size, tuple(sum(p[k] for p in px) // len(px) for k in range(3)) + (255,))
+    return Image.alpha_composite(under, im)
+
+
+def built(pack, kind, name):
+    """The pictures put together from those of other things: chests, beds, lanterns, paintings, boxes, signs..."""
+    new = lambda: Image.new("RGBA", (16, 16))
+    if kind == BLOCK and name in ("CHEST SIDE", "CHEST TOP"):
+        whole = pack.creature("chest/normal")
+        if not whole or whole.width != whole.height:
+            return None
+        im = new()
+        if name == "CHEST TOP":
+            im.paste(fitted(whole, 64, (28, 0, 42, 14), (14, 14)), (1, 1))
+        else:                                       # (upside down in there: the lid, and the box under it)
+            im.paste(fitted(whole, 64, (14, 33, 28, 43), (14, 10)).transpose(Image.FLIP_TOP_BOTTOM), (1, 6))
+            im.paste(fitted(whole, 64, (14, 14, 28, 19), (14, 5)).transpose(Image.FLIP_TOP_BOTTOM), (1, 2))
+            im.paste(im.crop((0, 2, 16, 4)), (0, 0))
+        im.paste(im.crop((1, 0, 2, 16)), (0, 0)), im.paste(im.crop((14, 0, 15, 16)), (15, 0))
+        im.paste(im.crop((0, 1, 16, 2)), (0, 0)), name == "CHEST TOP" and im.paste(im.crop((0, 14, 16, 15)), (0, 15))
+        return filled(im)
+    if kind == SPRITE and name.startswith("BED_"):
+        of = max((b for b in BEDS if name.startswith(b)), key=len)
+        whole, foot = pack.creature("bed/" + BEDS[of]), 0 if name.endswith("HEAD") else 22
+        if not whole:
+            return None
+        if "SIDE" not in name:
+            return filled(fitted(whole, 64, (6, 6 + foot, 22, 22 + foot)))
+        side, im = fitted(whole, 64, (0, 6 + foot, 6, 22 + foot), (6, 16)).transpose(Image.ROTATE_90), new()
+        im.paste(side, (0, 7)), im.paste(side.crop((0, 0, 16, 1)).resize((16, 7)), (0, 0)), im.paste(side.crop((0, 5, 16, 6)).resize((16, 3)), (0, 13))
+        return filled(im)
+    if kind == SPRITE and name.startswith("LANTERN"):
+        if name == "LANTERN_ITEM":
+            return pack.find("i", "lantern")
+        whole, im = pack.find("b", "lantern"), new()
+        if not whole:
+            return None
+        if name == "LANTERN_TOP":
+            im = Image.new("RGBA", (16, 16), whole.getpixel((1, 10)))
+            im.paste(whole.crop((0, 9, 6, 15)), (5, 5))
+            return filled(im)
+        im.paste(whole.crop((0, 2, 6, 9)), (5, 9)), im.paste(whole.crop((1, 0, 5, 2)), (6, 7))
+        for y in range(0, 7):
+            if y % 4 < 3:
+                im.paste(whole.crop((1, 11, 3, 12)), (7, y))
+        return im
+    if kind == SPRITE and name == "BELL_ITEM":
+        return pack.find("i", "bell")
+    if kind == SPRITE and name.startswith("PAINT_"):
+        k = int(name[6:])
+        for of, w, h in PAINTINGS:
+            if k < w * h:
+                whole = pack.picture("painting/" + of)
+                return whole and filled(whole.resize((16 * w, 16 * h), Image.BOX if whole.width > 16 * w else Image.NEAREST).crop((k % w * 16, k // w * 16, k % w * 16 + 16, k // w * 16 + 16)))
+            k -= w * h
+    if kind == SPRITE and name.startswith("CLAD_") and int(name[5:]) < len(CLAD):
+        of, tint = CLAD[int(name[5:])]
+        for n in of.split():
+            whole = pack.creature("equipment/humanoid/" + n) or pack.picture("models/armor/" + n + "_layer_1")
+            if whole:
+                return tinted(filled(fitted(whole, 64, (20, 20, 28, 32))), None if n == "copper" else tint)
+    if kind == SPRITE and name.startswith("BOX_"):
+        whole = pack.creature("shulker/shulker" + ("", "_red", "_yellow", "_blue", "_green", "_black")[int(name[4])])
+        if not whole:
+            return None
+        if not name.endswith("SIDE"):
+            return filled(fitted(whole, 64, (16, 0, 32, 16)))
+        im = new()
+        im.paste(fitted(whole, 64, (16, 44, 32, 52), (16, 8)), (0, 8))
+        return filled(Image.alpha_composite(im, (lambda lid: (lid.paste(fitted(whole, 64, (16, 16, 32, 28), (16, 12)), (0, 0)), lid)[1])(new())))
+    if kind == SPRITE and name == "SIGN":
+        whole = pack.creature("signs/oak") or pack.creature("sign")
+        if whole:
+            im = new()
+            im.paste(fitted(whole, 64, (2, 2, 26, 14), (16, 9)), (0, 0)), im.paste(fitted(whole, 64, (2, 2, 26, 14), (16, 7)), (0, 9))
+            return filled(im)
+    if kind == SPRITE and name.startswith("STEM_"):
+        bent = name in ("STEM_WEST", "STEM_EAST")
+        whole = pack.find("b", "attached_melon_stem melon_stem_connected" if bent else "melon_stem melon_stem_disconnected")
+        if not whole:
+            return None
+        whole = tinted(whole, (224, 199, 28) if bent else (32 * 2 * int(name[5:]), 255 - 16 * int(name[5:]), 8 * int(name[5:])))
+        if bent:
+            return whole.transpose(Image.FLIP_LEFT_RIGHT) if name == "STEM_EAST" else whole
+        im, high = new(), 4 + 4 * int(name[5:])
+        im.paste(whole.crop((0, 0, 16, high)), (0, 16 - high))
+        return im
+    if kind == SPRITE and name == "VOID_ROD":
+        whole, im = pack.find("b", "end_rod"), new()
+        if whole:
+            for x in range(0, 16, 2):
+                im.paste(whole.crop((0, 0, 2, 15)), (x, 0))
+            im.paste(im.crop((0, 14, 16, 15)), (0, 15))
+            return filled(im)
+    if kind == SPRITE and name in ("LECTERN", "POT"):
+        im = pack.find("b", "lectern_top" if name == "LECTERN" else "flower_pot")
+        return im and filled(im)
+    if kind == ITEM and name == "LEVER":
+        return pack.find("b", "lever")
+    if kind == ITEM and name == "SHIELD":
+        whole = pack.creature("shield_base_nopattern") or pack.creature("shield_base")
+        if whole:
+            im = new()
+            im.paste(fitted(whole, 64, (1, 1, 13, 23), (9, 16)), (3, 0))
+            return im
+    if kind == ITEM and name.split()[0] in ("LEATHER", "COPPER") and len(name.split()) == 2 and name.split()[1] in ("HELMET", "COAT", "LEGGINGS", "BOOTS"):
+        part = {"HELMET": "helmet", "COAT": "chestplate", "LEGGINGS": "leggings", "BOOTS": "boots"}[name.split()[1]]
+        if name.startswith("LEATHER"):              # (kept grey, its seams in another picture)
+            im, over = pack.find("i", "leather_" + part), pack.find("i", f"leather_{part}_overlay")
+            im = im and tinted(im, (160, 101, 64))
+            return Image.alpha_composite(im, over) if im and over else im
+        im = pack.find("i", "copper_" + part)
+        return im or (lambda q: q and tinted(q, (255, 158, 112)))(pack.find("i", "iron_" + part))
+    return None
+
+
+def baked(pictures):
+    """Slabs, stairs, walls, tables and all that is shown as it stands in the world, seen from a corner:
+    the pack's pictures on the shapes of art/make_icons.py. Name -> picture."""
+    sys.path.insert(0, os.path.join(HERE, "art"))
+    try:
+        import make_art, make_icons, make_sprites
+    except ImportError:                             # (only this file was copied)
+        return {}
+    for kind, name, v in pictures:
+        rows = [[None if p[3] < 128 else p[:3] for p in dots(picture(v))[16 * y:16 * y + 16]] for y in range(16)]
+        if kind == SPRITE and name in make_sprites.SPRITES:
+            make_sprites.SPRITES[name] = rows
+        elif kind == BLOCK:
+            for k in make_art.TEX:
+                if k.replace("_", " ").upper() == name:
+                    make_art.TEX[k] = rows
+    names, out = [n for k, n in ours() if k == ITEM], {}
+    for name, (_, art, of) in zip(names, make_icons.ICONS + make_icons.BLOCKS):
+        if isinstance(art, str) and art.startswith(("shape", "sprite")):
+            im = Image.new("RGBA", (16, 16))
+            im.putdata([(0, 0, 0, 0) if c is None else tuple(c[:3]) + (255,) for c in make_icons.pixels(art, of)])
+            out[name] = im
+    return out
+
+
 def make(pack):
     """[(kind, name, numbers)] of what the pack has."""
     game, out, sprites = ours(), [], {}
     for (kind, name) in game:
-        im = pack.own(kind, name)
+        im = pack.own(kind, name) or built(pack, kind, name)
         if im is None and kind == BLOCK and name in BLOCKS:
             im = pack.find("b", BLOCKS[name][0])
-            im = im and tinted(im, BLOCKS[name][1])
-            if im and name == "GRASS SIDE":
+            im = im and (like(im, picture(game[kind, name])) if BLOCKS[name][1] == "ours" else tinted(im, BLOCKS[name][1]))
+            if im and name in ("GRASS SIDE", "DRY GRASS SIDE"):
                 over = pack.find("b", "grass_block_side_overlay grass_side_overlay")
                 if over:
-                    im = Image.alpha_composite(im, tinted(over, GRASS))
+                    im = Image.alpha_composite(im, tinted(over, GRASS if name == "GRASS SIDE" else DRY))
             if im and name == "WATER":
                 im.putalpha(255)
         elif im is None and kind == SPRITE and name in SPRITES:
@@ -351,6 +524,10 @@ def make(pack):
             if kind == SPRITE:
                 sprites[name] = im
             out.append((kind, name, numbers(im, kind == BLOCK)))
+    have = {n for k, n, _ in out if k == ITEM}
+    for name, im in (baked([p for p in out if p[0] != ITEM]) if any(p[0] == BLOCK for p in out) else {}).items():
+        if name not in have:
+            out.append((ITEM, name, numbers(im, False)))
     return out
 
 

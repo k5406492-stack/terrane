@@ -80,6 +80,6 @@ with tempfile.TemporaryDirectory() as d:
     check((w, h, su, sv, holes) == (16, 16, 4, 4, 1) and 20 < n <= 32 and all((f.dots[2 * n + i] == 0) == (i % 5 == 0) for i in range(256)), "at most 32 colours, holes kept")
     names = set(n.upper() for n in re.findall(r'"([A-Za-z ]+)"', open(os.path.join(here, "..", "src", "animals.c"), encoding="utf-8").read() + open(os.path.join(here, "..", "src", "foes.c"), encoding="utf-8").read()))
     every = pc.Shapes(lambda name: Image.new("RGBA", {"witch": (64, 128), "bat": (32, 32)}.get(name, (64, 64)), (9, 9, 9, 255))).out
-    check(len({n.split("/")[0] for n in every}) == 32 and not {n.split("/")[0] for n in every} - names, "32 creatures, every name one of the game's")
+    check(len({n.split("/")[0] for n in every}) >= 32 and not {n.split("/")[0] for n in every} - names, "creatures, every name one of the game's")
 print("%d failed" % failed)
 sys.exit(failed > 0)

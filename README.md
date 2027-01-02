@@ -58,7 +58,8 @@ A first-person 3D block-building game for the TI-Nspire CX II calculator, writte
 ![The items](docs/items.png)
 
 (Drawn by the PC build, which runs the same game code, with the creatures put in place for the
-picture; shown at twice the calculator's 320 x 240. Some of the pictures further down were made with earlier versions.)
+picture; shown at twice the calculator's 320 x 240. A few of them (riding, the raid, the dragon, the old mine, the crystal hollow, the farm, the
+map, the wiring and four of the buildings) were made with earlier versions, whose textures were a little different.)
 
 ## What's in it
 

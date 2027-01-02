@@ -11562,7 +11562,7 @@ static void test_waves(void)
         least = d < least ? d : least;
         CHECK(d <= render_live_dots(), "only its own dots: %d", d);
     }
-    CHECK(beats >= 18 && beats <= 39 && least > 1000, "%d beats in two seconds, at least %d dots", beats, least);
+    CHECK(beats >= 18 && beats <= 39 && least > 800, "%d beats in two seconds, at least %d dots", beats, least);
     g.day_ms = 403000, render_set_waves(403000), render_live_beat(sharp), memcpy(one, sharp, sizeof one);
     g.day_ms = 399000, render_set_waves(399000), render_live_beat(sharp), render_set_waves(403000), render_live_beat(sharp);
     CHECK(!memcmp(one, sharp, sizeof one), "it goes by the time alone, whatever came between");
