@@ -137,7 +137,7 @@ void player_place(Player *p, const World *w, fix x, fix y, fix z)
     p->running = p->tap_ms = p->fwd_was = p->off_ms = 0;
     p->turn_v[0] = p->turn_v[1] = p->turn_rem[0] = p->turn_rem[1] = 0;
     p->step_phase = 0, p->step_amp = p->dip = p->dip_v = 0;
-    p->lift_ms = p->flying = p->up_ms = p->up_was = p->on_ladder = p->slowed = p->sneaking = p->jumped = p->gliding = 0, p->duck = 0;
+    p->lift_ms = p->flying = p->up_ms = p->up_was = p->on_ladder = p->slowed = p->sneaking = p->jumped = p->gliding = p->boost_ms = p->scope = p->look_rem[0] = p->look_rem[1] = 0, p->duck = 0;
     while (box_hits(w, p->x, p->y, p->z) && p->y < FIX(WORLD_H))
         p->y += FIX_ONE;
     p->fall_top = p->y;
@@ -188,9 +188,9 @@ void player_push(Player *p, fix vx, fix vy, fix vz)
 }
 
 /* a turning key: the speed eased toward want (-1, 0, 1), and the angle turned in ms */
-static int ease_turn(int *v, int *rem, int want, int ms)
+static int ease_turn(int *v, int *rem, int want, int scope, int ms)
 {
-    const int to = want * TURN_SPEED;
+    const int to = want * (scope > 1 ? TURN_SPEED / scope : TURN_SPEED);
     const int most = (want && (want > 0) == (*v >= 0) ? TURN_START : TURN_STOP) * ms / 1000;
     *v = *v < to - most ? *v + most : *v > to + most ? *v - most : to;
     if (!*v)
@@ -282,6 +282,13 @@ static void glide(Player *p, int ms)
 {
     const fix k = FIX_FRAC(ms, 50), sn = fsin(p->pitch), cs = fcos(p->pitch), c2 = fmul(cs, cs), hx = fsin(p->yaw), hz = fcos(p->yaw);
     fix flat = fsqrt(fmul(p->vx, p->vx) + fmul(p->vz, p->vz));
+    if (p->boost_ms > 0) {                              /* a rocket: soon as fast as they bear, the way you look */
+        const fix s = fmul(k, FIX_FRAC(3, 10));
+        p->boost_ms -= ms;
+        p->vx += fmul(s, fmul(fmul(hx, cs), GLIDE_MOST) - p->vx), p->vz += fmul(s, fmul(fmul(hz, cs), GLIDE_MOST) - p->vz);
+        p->vy += fmul(s, fmul(sn, GLIDE_MOST) - p->vy);
+        return;
+    }
     p->vy += fmul(k, fmul(FIX_FRAC(16, 10), c2 * 3 / 4 - FIX_ONE));
     if (p->vy < 0) {                                    /* the air under them: falling turns into going on */
         const fix lift = fmul(k, fmul(-p->vy / 10, c2));
@@ -301,8 +308,8 @@ static void glide(Player *p, int ms)
 static void step(Player *p, const World *w, const Input *in, int ms)
 {
     fix dt = FIX_FRAC(ms, 1000);
-    p->yaw = (p->yaw + ease_turn(&p->turn_v[0], &p->turn_rem[0], in->turn_x, ms)) & ANGLE_MASK;
-    p->pitch = clampi(p->pitch + ease_turn(&p->turn_v[1], &p->turn_rem[1], in->turn_y, ms),
+    p->yaw = (p->yaw + ease_turn(&p->turn_v[0], &p->turn_rem[0], in->turn_x, p->scope, ms)) & ANGLE_MASK;
+    p->pitch = clampi(p->pitch + ease_turn(&p->turn_v[1], &p->turn_rem[1], in->turn_y, p->scope, ms),
                       -PITCH_MAX, PITCH_MAX);
     const int was_in_water = p->in_water;
     const int knee = water_at(w, p->x, p->y + FIX_FRAC(1, 2), p->z), foot = water_at(w, p->x, p->y + FIX_FRAC(1, 16), p->z);
@@ -338,6 +345,8 @@ static void step(Player *p, const World *w, const Input *in, int ms)
     p->jump_was = in->jump;
     if (!p->winged || p->on_ground || p->flying || p->in_water || p->in_lava || p->on_ladder || web)
         p->gliding = 0;
+    if (!p->gliding)
+        p->boost_ms = 0;
     if (!p->gliding)
         p->vx = toward(p->vx, fmul(wx, speed) + along_x, acc), p->vz = toward(p->vz, fmul(wz, speed) + along_z, acc);
 
@@ -417,8 +426,10 @@ static void step(Player *p, const World *w, const Input *in, int ms)
 
 void player_update(Player *p, const World *w, const Input *in, int dt_ms)
 {
-    p->yaw = (p->yaw + in->look_dx) & ANGLE_MASK;
-    p->pitch = clampi(p->pitch + in->look_dy, -PITCH_MAX, PITCH_MAX);
+    const int slow = p->scope > 1 ? p->scope : 1, lx = in->look_dx + p->look_rem[0], ly = in->look_dy + p->look_rem[1];
+    p->look_rem[0] = lx % slow, p->look_rem[1] = ly % slow;
+    p->yaw = (p->yaw + lx / slow) & ANGLE_MASK;
+    p->pitch = clampi(p->pitch + ly / slow, -PITCH_MAX, PITCH_MAX);
     p->landed = p->splash = 0, p->jumped = 0;
     p->sneaking = in->sneak && !p->flying && !p->in_water;
     /* running: two taps forward, until forward is let go */

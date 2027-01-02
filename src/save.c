@@ -188,7 +188,7 @@ static int pets_kept(const Game *g)
         n += g->animals.a[i].alive && g->animals.a[i].kept && has_pet_bytes(&g->animals.a[i]);
     return n;
 }
-static int has_horse_bytes(const Animal *a) { return animal_horse(a->kind) || a->tied; }
+static int has_horse_bytes(const Animal *a) { return animal_horse(a->kind) || a->tied || (a->kind == A_WADER && a->saddle); }
 static int horses_kept(const Game *g)
 {
     int n = 0;
@@ -256,7 +256,7 @@ static long horses_out(const Game *g, uint8_t *buf, long at)
         const int me = which++;
         if (!has_horse_bytes(a))
             continue;
-        p[0] = (uint8_t)me, p[1] = a->look, p[2] = a->whole, p[3] = a->pace, p[4] = a->leap, p[5] = a->temper, p[6] = a->tame, p[7] = a->saddle;
+        p[0] = (uint8_t)me, p[1] = a->look, p[2] = a->whole ? a->whole : 255, p[3] = a->pace ? a->pace : 1, p[4] = a->leap ? a->leap : 1, p[5] = a->temper, p[6] = a->tame, p[7] = a->saddle;
         p[8] = a->clad, p[9] = a->pack, p[10] = a->tied, p[11] = (uint8_t)clampi(a->hp, 1, 255), p[12] = a->ridden, p[13] = (uint8_t)a->py;
         put32(p + 16, (uint32_t)a->px), put32(p + 20, (uint32_t)a->pz);
         p += HORSE_BYTES;
@@ -284,6 +284,8 @@ static int horses_in(Game *g, const uint8_t *q, uint32_t size, long kept)
             if (animal_horse(a->kind))
                 a->look = a->kind == A_HORSE ? q[1] % 21 : 0, a->whole = q[2], a->pace = q[3], a->leap = q[4], a->temper = q[5], a->tame = q[6], a->saddle = q[7],
                 a->clad = a->kind == A_HORSE ? q[8] : 0, a->pack = a->kind == A_DONKEY ? q[9] : 0, a->hp = q[11] < q[2] ? q[11] : q[2], a->ridden = q[12];
+            else if (a->kind == A_WADER)
+                a->look = q[1] & 1, a->tame = q[6], a->saddle = q[7], a->hp = q[11] < q[2] ? q[11] : q[2], a->ridden = q[12];
             a->tied = q[10], a->px = x, a->py = q[13], a->pz = z;
         }
     }

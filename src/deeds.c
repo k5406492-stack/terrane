@@ -1,6 +1,7 @@
 #include "deeds.h"
 #include <string.h>
 #include "game.h"
+#include "worldgen.h"
 #include "ui.h"
 
 #define LOOK_MS 500
@@ -65,11 +66,19 @@ static const Deed ALL[DEEDS] = {
     [DEED_VAULT] = {"Turn of the Key", "Open a vault", I_KEY},
     [DEED_MACE] = {"From Above", "Strike with a mace after falling 10 blocks", I_MACE},
     [DEED_POT] = {"Put Back Together", "Make a pot of four sherds", I_SHERD},
+    [DEED_HEART] = {"Knock on Wood", "Break a gnarl's heart while it hunts you", I_HEART},
+    [DEED_HONEY] = {"Sweet and Golden", "Take honey from a nest or a hive", I_HONEY},
+    [DEED_EGGS] = {"Small Steps", "See shellback eggs hatch", I_CLUTCH},
+    [DEED_FROG] = {"Lunch", "See a frog eat a small slime", I_SLIMEBALL},
+    [DEED_ROCKET] = {"Lift-Off", "Fly on wings with a rocket", I_ROCKET},
+    [DEED_SPY] = {"From Afar", "Look through a spyglass", I_SPYGLASS},
+    [DEED_BLUE] = {"Cool Shade", "Find the blue forest of the Ember", I_BLUE_FUNGUS},
+    [DEED_WADER] = {"Hot Feet", "Ride a wader across the lava", I_FUNGUS_ROD},
 };
 
 const char *deed_group(int group)
 {
-    static const char *const NAMES[DEED_GROUPS] = {"First Steps", "Living Well", "Far and Wide", "In a Fight", "Other Worlds", "Wind and Weather", "Danger and Treasure"};
+    static const char *const NAMES[DEED_GROUPS] = {"First Steps", "Living Well", "Far and Wide", "In a Fight", "Other Worlds", "Wind and Weather", "Danger and Treasure", "Into the Wild"};
     return NAMES[group];
 }
 const char *deed_name(int deed) { return ALL[deed].name; }
@@ -174,7 +183,11 @@ static void look(Game *g)
             deed_do(g, DEED_FAR);
         break;
     case REALM_DEEPS: deed_do(g, DEED_DEEPS); break;
-    case REALM_EMBER: deed_do(g, DEED_EMBER); break;
+    case REALM_EMBER:
+        deed_do(g, DEED_EMBER);
+        if (!g->world.hand_built && worldgen_ember_land(g->world.seed, FLOOR(g->player.x), FLOOR(g->player.z)) == EK_BLUE)
+            deed_do(g, DEED_BLUE);
+        break;
     case REALM_HOLLOW: deed_do(g, DEED_HOLLOW); break;
     case REALM_END: deed_do(g, DEED_END); break;
     }

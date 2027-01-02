@@ -95,6 +95,13 @@ enum {
     I_SHERD,                                                     /* SHERDS of them */
     I_KEY = I_SHERD + 8, I_GALE_ROD, I_CHARGE, I_CORE, I_MACE,   /* out of the trial chambers */
     I_MANSION_MAP,
+    /* 3.2 */
+    I_WILDS,
+    I_HEART = I_WILDS, I_RESIN,                                  /* a gnarl's */
+    I_COMB, I_HONEY, I_HIVE, I_NEST, I_CLUTCH,                   /* bees, shellbacks */
+    I_ROCKET, I_SPYGLASS,
+    I_EMBER_FUNGUS, I_BLUE_FUNGUS, I_FUNGUS_ROD,                 /* (a wader goes after the rod) */
+    I_ROCKET_BOW,                                                /* (the crossbow with a rocket in it) */
     I_NEW_END,
     I_END = I_NEW_END
 };

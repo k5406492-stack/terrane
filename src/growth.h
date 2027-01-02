@@ -44,4 +44,6 @@ int growth_wet(const World *w, int x, int y, int z);
 /* May a plant (a shaped block) stand on ground? */
 int growth_holds(Block plant, Block ground);
 /* A tree of this kind (SAP_*) from the sapling at (x, y, z): 1, or 0 with no room for it. */
+/* A small fungus at (x, y, z) becomes a big one. 0: no room. */
+int growth_fungus(World *w, int x, int y, int z, int blue, uint32_t r);
 int growth_tree(World *w, int x, int y, int z, int kind, uint32_t rnd);

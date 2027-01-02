@@ -158,6 +158,46 @@ class Shapes:
         assert len(boxes) <= MOST, (name, len(boxes))
         self.out[name] = (boxes, hip, shoulder, neck)
 
+    def wilds(self):
+        """Bees (/1 with pollen, /2 cross), the white bear, frogs (/1 of the warm forests), waders (/1 cold, /2 the saddle)."""
+        for k, pic in enumerate(("bee/bee", "bee/bee_nectar", "bee/bee_angry")):
+            t = self.tex(pic)
+            if t:
+                on = (0, 19, 0)
+                self.put("BEE" + ("/%d" % k if k else ""), [
+                    bake(t, (0, 0), (-3.5, -4, -5), (7, 7, 10), on), bake(t, (26, 7), (0, -1, 5), (0, 1, 2), on),
+                    bake(t, (2, 0), (1.5, -4, -8), (1, 2, 3), on), bake(t, (2, 3), (-2.5, -4, -8), (1, 2, 3), on), bake(t, (26, 1), (-3.5, 3, -2), (7, 2, 0), on),
+                    bake(t, (0, 18), (-9, 0, 0), (9, 0, 6), (-1.5, 15, -3), part="WING"), bake(t, (0, 18), (0, 0, 0), (9, 0, 6), (1.5, 15, -3), mirror=True, part="WING")], 0, 0, 0)
+        t = self.tex("bear/polarbear:128")
+        if t:
+            on = (0, 10, -16)
+            legs = [bake(t, uv, (-2, 0, -2), size, (x, 14, z), part=p) for uv, size, x, z, p in (
+                ((50, 22), (4, 10, 8), -4.5, 6, "LEFT"), ((50, 22), (4, 10, 8), 4.5, 6, "RIGHT"), ((50, 40), (4, 10, 6), -3.5, -8, "RIGHT"), ((50, 40), (4, 10, 6), 3.5, -8, "LEFT"))]
+            self.put("POLAR BEAR", [bake(t, (0, 19), (-5, -13, -7), (14, 14, 11), (-2, 9, 12), 90), bake(t, (39, 0), (-4, -25, -7), (12, 12, 10), (-2, 9, 12), 90),
+                                    bake(t, (0, 0), (-3.5, -3, -3), (7, 7, 7), on, part="HEAD"), bake(t, (0, 44), (-2.5, 1, -6), (5, 3, 3), on, part="HEAD"),
+                                    bake(t, (26, 0), (-4.5, -4, -1), (2, 2, 1), on, part="EARS"), bake(t, (26, 0), (2.5, -4, -1), (2, 2, 1), on, mirror=True, part="EARS")] + legs, 10, 0, 13)
+        for k, pic in enumerate(("frog/temperate_frog:48", "frog/warm_frog:48")):
+            t = self.tex(pic)
+            if t:
+                feet = [bake(t, uv, (-4, 0, -4), (8, 0, 8), j, part=p) for uv, j, p in (((2, 32), (5.5, 23.9, 4), "LEFT"), ((18, 32), (-5.5, 23.9, 4), "RIGHT"),
+                                                                                       ((18, 40), (4, 23.9, -3.5), "RIGHT"), ((2, 40), (-4, 23.9, -3.5), "LEFT"))]
+                legs = [bake(t, uv, (-1, 0, z), size, j, part=p) for uv, z, size, j, p in (((14, 25), -2, (3, 3, 4), (3.5, 21, 4), "LEFT"), ((0, 25), -2, (3, 3, 4), (-4.5, 21, 4), "RIGHT"),
+                                                                                          ((0, 32), -1, (2, 3, 3), (4, 21, -2.5), "RIGHT"), ((0, 38), -1, (2, 3, 3), (-4, 21, -2.5), "LEFT"))]
+                self.put("FROG" + ("/%d" % k if k else ""), [bake(t, (3, 1), (-3.5, 0, 0), (7, 3, 9), (0, 20, -4)), bake(t, (0, 13), (-3.5, 0, 0), (7, 3, 9), (0, 17, -4)),
+                                                             bake(t, (0, 0), (-1.5, 0, 0), (3, 2, 3), (-2, 15, -3)), bake(t, (0, 5), (-1.5, 0, 0), (3, 2, 3), (2, 15, -3))] + legs + feet, 0, 0, 0)
+        for k, pic in enumerate(("strider/strider", "strider/strider_cold", "strider/strider_saddle")):
+            t = self.tex(pic)
+            if not t:
+                continue
+            body = bake(t, (0, 0), (-8, -6, -8), (16, 14, 16), (0, 1, 0), grow=.4 if k == 2 else 0)
+            hair = []
+            for v, high, out in ((33, 27.5, 8.2), (65, 20, 8.7)) if k < 2 else ():      # strands that hang down its sides
+                im = t.crop((32, v, 44, v + 16)).transpose(Image.ROTATE_90)
+                if im.getextrema()[3][1] > 127:
+                    hair += [Box([x * out, high - 6, 0], [.05, 6, 8], [im, im, None, None, None, None]) for x in (-1, 1)]
+            self.put("WADER" + ("/%d" % k if k else ""), [body] + hair + ([] if k == 2 else [
+                bake(t, (0, 32), (-2, 0, -2), (4, 16, 4), (-4, 8, 0), part="RIGHT"), bake(t, (0, 55), (-2, 0, -2), (4, 16, 4), (4, 8, 0), part="LEFT")]), 16, 0, 0)
+
     # ---- the village: work (animals.h JOB_*) and kind of land (village.c STYLE) ----
     def folk(self):
         base = self.tex("villager/villager")
@@ -238,10 +278,12 @@ class Shapes:
                                  bake(t, (14, 0), (-2, -4, -4), (4, 2, 2), on, part="HEAD"), bake(t, (14, 4), (-1, -2, -3), (2, 2, 2), on, part="HEAD"),
                                  bake(t, (24, 13), (0, 0, -3), (1, 4, 6), (-4, 13, 0)), bake(t, (24, 13), (-1, 0, -3), (1, 4, 6), (4, 13, 0), mirror=True),
                                  bake(t, (26, 0), (-1, 0, -3), (3, 5, 3), (-2, 19, 1), part="RIGHT"), bake(t, (26, 0), (-1, 0, -3), (3, 5, 3), (1, 19, 1), part="LEFT")], 5, 0, 4)
-        t = self.tex("rabbit/brown", "rabbit/rabbit_brown")
-        if t:
+        for k, names in enumerate((("brown", "rabbit_brown"), ("white", "rabbit_white"), ("gold", "rabbit_gold"))):      # (by the land they live in)
+            t = self.tex(*["rabbit/" + n for n in names])
+            if not t:
+                continue
             on = (0, 16, -1)
-            self.put("TUMBLER", [bake(t, (0, 0), (-3, -2, -10), (6, 5, 10), (0, 19, 8), lean=-20), bake(t, (32, 0), (-2.5, -4, -5), (5, 4, 5), on, part="HEAD"),
+            self.put("TUMBLER" + ("/%d" % k if k else ""), [bake(t, (0, 0), (-3, -2, -10), (6, 5, 10), (0, 19, 8), lean=-20), bake(t, (32, 0), (-2.5, -4, -5), (5, 4, 5), on, part="HEAD"),
                                  bake(t, (52, 0), (-2.5, -9, -1), (2, 5, 1), on, part="EARS"), bake(t, (58, 0), (.5, -9, -1), (2, 5, 1), on, part="EARS"),
                                  bake(t, (32, 9), (-.5, -2.5, -5.5), (1, 1, 1), on, part="HEAD"), bake(t, (52, 6), (-1.5, -1.5, 0), (3, 3, 2), (0, 20, 7), lean=-20, part="TAIL"),
                                  bake(t, (30, 15), (-1, 0, 0), (2, 4, 5), (3, 17.5, 3.7), lean=-20, part="LEFT"), bake(t, (16, 15), (-1, 0, 0), (2, 4, 5), (-3, 17.5, 3.7), lean=-20, part="RIGHT"),
@@ -324,6 +366,7 @@ class Shapes:
                 ((49, 2), (0, 0, 0), (3, 10, 3), (1, 14, -6), "LEFT"), ((35, 2), (0, 0, 0), (3, 10, 3), (-3, 14, -6), "RIGHT"))]
             self.put("GOAT", [bake(t, (1, 1), (-4, -17, -7), (9, 11, 16), (0, 24, 0)), bake(t, (0, 28), (-5, -18, -8), (11, 14, 11), (0, 24, 0))] + head + legs, 10, 0, 8)
         self.horses()
+        self.wilds()
         for name, pic, glow in (("SQUID", "squid/squid", 0), ("SQUID/1", "squid/glow_squid", 1)):
             t = self.tex(pic)
             if not t:
@@ -635,6 +678,17 @@ class Shapes:
             self.put("GALE", [bake(t, (0, 0), (-4, -8, -4), (8, 8, 8), on, part="HEAD"), bake(t, (4, 24), (-5, -5, -4.2), (10, 3, 4), on, part="HEAD")] + rods +
                              [bake(wind, (1, 83), (-2.5, -7, -2.5), (5, 7, 5), (0, 24, 0)), bake(wind, (74, 28), (-6, -6, -6), (12, 6, 12), (0, 17, 0)),
                               bake(wind, (0, 0), (-9, -8, -9), (18, 8, 18), (0, 11, 0))], 0, 20, 0)
+        # the gnarl: a trunk with a crown of bare twigs, one arm longer than the other
+        t = self.worn(self.tex("creaking/creaking"), "creaking/creaking_eyes")
+        if t:
+            on, up = (-4, -6, 0), (-1, -5, 0)                 # (its head; its body)
+            self.put("GNARL", [bake(t, (0, 0), (-3, -10, -3), (6, 10, 6), on, part="HEAD"), bake(t, (28, 31), (-3, -13, -3), (6, 3, 6), on, part="HEAD"),
+                               bake(t, (12, 40), (3, -13, 0), (9, 14, 0), on, part="HEAD"), bake(t, (34, 12), (-12, -14, 0), (9, 14, 0), on, part="HEAD"),
+                               bake(t, (0, 16), (0, -3, -3), (6, 13, 5), (-1, -2, 1)), bake(t, (24, 0), (-6, -4, -3), (6, 7, 5), (-1, -2, 1)),
+                               bake(t, (22, 13), (-2, -1.5, -1.5), (3, 21, 3), (-8, -4.5, 1.5), part="ARM_R"), bake(t, (46, 0), (-2, 19.5, -1.5), (3, 4, 3), (-8, -4.5, 1.5), part="ARM_R"),
+                               bake(t, (30, 40), (0, -1, -1.5), (3, 16, 3), (5, -4, .5), part="ARM_L"), bake(t, (52, 12), (0, -5, -1.5), (3, 4, 3), (5, -4, .5), part="ARM_L"),
+                               bake(t, (52, 19), (0, 15, -1.5), (3, 4, 3), (5, -4, .5), part="ARM_L"),
+                               bake(t, (42, 40), (-1.5, 0, -1.5), (3, 16, 3), (1.5, 8, .5), part="LEG_L"), bake(t, (0, 34), (-3, -1.5, -1.5), (3, 19, 3), (-1, 6.5, .5), part="LEG_R")], 16, 28, 29)
         t = self.tex("end_crystal/end_crystal")
         if t:
             j = (0, 24, 0)

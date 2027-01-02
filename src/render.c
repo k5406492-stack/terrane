@@ -258,7 +258,19 @@ static uint8_t no_skip[TOP_SIZE(TOP_LEVELS - 1)]; /* all WORLD_H: height maps th
 static uint8_t no_cols[WORLD_XZ * WORLD_XZ];      /* ... and columns that never say "open" */
 
 /* tan(35 degrees) / 160 in 16.16: the ray spread per pixel for a 70-degree-wide view */
-#define PIX_K 287
+#define PIX_WIDE 287
+/* (the same as a rule; less through a spyglass: Camera.zoom, see_through. The divisions by it are by the
+ * plain number then, which the compiler does without dividing.) */
+static HOT_WORD int pix_k = PIX_WIDE;
+static HOT_WORD int pix_over = (int)(65536ll * 65536 / PIX_WIDE);
+#define PIX_K pix_k
+static void see_through(const Camera *c)
+{
+    const int k = c->zoom > 1 ? PIX_WIDE / c->zoom : PIX_WIDE;
+    if (k != pix_k)
+        pix_k = k, pix_over = (int)(65536ll * 65536 / k);
+}
+static inline int pix_of(fix h) { return __builtin_expect(pix_k == PIX_WIDE, 1) ? h / PIX_WIDE : h / pix_k; }
 #define T_INF 0x3FFFFFFFu
 
 static void unpack(uint16_t c, int *r, int *g, int *b)
@@ -1151,6 +1163,7 @@ void camera_forward(const Camera *c, fix *fx, fix *fy, fix *fz)
 
 int render_ball_seen(const Camera *c, fix x, fix y, fix z, fix radius)
 {
+    see_through(c);
     const fix sy = fsin(c->yaw), cy = fcos(c->yaw), sp = fsin(c->pitch), cp = fcos(c->pitch);
     const fix dx = x - c->x, dy = y - c->y, dz = z - c->z;
     const fix a = fmul(dx, fmul(sy, cp)) + fmul(dy, sp) + fmul(dz, fmul(cy, cp));  /* ahead */
@@ -1230,7 +1243,7 @@ static inline __attribute__((always_inline)) int over_fix(fix v, fix a, uint32_t
         return (int)((int64_t)v * 65536 / ((int64_t)a * by));
     uint32_t q = (uint32_t)(m >> 16);
     if (by != 1)
-        q = (uint32_t)((uint64_t)q * (uint32_t)(((uint64_t)1 << 32) / (uint32_t)by) >> 32);
+        q = (uint32_t)((uint64_t)q * (uint32_t)pix_over >> 32);
     int32_t left = (int32_t)((u << 16) - q * d);
     while (left < 0)
         q--, left += (int32_t)d;
@@ -4072,8 +4085,8 @@ static int to_screen(const View *v, const fix d[3], int *px, int *py)
     const uint32_t inv = inverse(a);
     const fix h = over_fix(fmul(d[0], v->r[0]) + fmul(d[2], v->r[2]), a, inv, 1);
     const fix w = over_fix(fmul(d[0], v->u[0]) + fmul(d[1], v->u[1]) + fmul(d[2], v->u[2]), a, inv, 1);
-    *px = SCREEN_W / 2 + h / PIX_K;
-    *py = SCREEN_H / 2 - w / PIX_K;
+    *px = SCREEN_W / 2 + pix_of(h);
+    *py = SCREEN_H / 2 - pix_of(w);
     return *px > -40 && *px < SCREEN_W + 40 && *py > -40 && *py < SCREEN_H + 40;
 }
 
@@ -4139,10 +4152,11 @@ static __attribute__((noinline)) void sky_glow(uint16_t *fb, const View *v, cons
     if (!dc->wide && along < FIX_FRAC(45, 100))
         return;                          /* (by day it is only 20 degrees wide) */
     static int16_t x2[SCREEN_W / 8];     /* how far a way to look is off the middle, squared: the same in all rows */
-    if (!x2[0])
+    static int x2_k;
+    if (x2_k != PIX_K)
         for (int i = 0; i < SCREEN_W / 8; i++) {
             const fix hx = (8 * i + 4 - SCREEN_W / 2) * PIX_K;
-            x2[i] = (int16_t)(fmul(hx, hx) >> 6);
+            x2[i] = (int16_t)(fmul(hx, hx) >> 6), x2_k = PIX_K;
         }
     for (int y = 0; y < SCREEN_H; y += 2) {
         const fix vy = (SCREEN_H / 2 - 1 - y) * PIX_K;
@@ -4310,6 +4324,7 @@ static void draw_sky_things(uint16_t *fb, const View *v, const DayColours *dc)
 
 static View view_from(const Camera *c)
 {
+    see_through(c);
     const fix sy = fsin(c->yaw), cy = fcos(c->yaw), sp = fsin(c->pitch), cp = fcos(c->pitch);
     return (View){{fmul(sy, cp), sp, fmul(cy, cp)}, {cy, 0, -sy}, {-fmul(sy, sp), cp, -fmul(cy, sp)}};
 }
@@ -4783,8 +4798,8 @@ static int corner_px(const BoxScene *s, fix x, fix y, fix z, int *px, int *py)
     const fix w = over(fmul(d[0], v->u[0]) + fmul(d[1], v->u[1]) + fmul(d[2], v->u[2]), ra);
     if (h > FIX(8) || h < -FIX(8) || w > FIX(8) || w < -FIX(8))
         return 0;                                   /* far off the side of the screen */
-    *px = SCREEN_W / 2 + h / PIX_K;
-    *py = SCREEN_H / 2 - w / PIX_K;
+    *px = SCREEN_W / 2 + pix_of(h);
+    *py = SCREEN_H / 2 - pix_of(w);
     return 1;
 }
 
@@ -5140,6 +5155,7 @@ __attribute__((noinline)) static void draw_crack(uint16_t *fb, const World *w, c
 
 int render_spot(const Camera *cam, fix x, fix y, fix z, int *px, int *py)
 {
+    see_through(cam);
     const fix sy = fsin(cam->yaw), cy = fcos(cam->yaw), sp = fsin(cam->pitch), cp = fcos(cam->pitch);
     const BoxScene s = {.v = {{fmul(sy, cp), sp, fmul(cy, cp)}, {cy, 0, -sy}, {-fmul(sy, sp), cp, -fmul(cy, sp)}},
                         .ex = cam->x, .ey = cam->y, .ez = cam->z};
@@ -5184,6 +5200,8 @@ static void group_shadow(const World *w, const BoxScene *s, const RBox *b, fix f
     q->shadow = fall > 1 ? 2 : 3;
 }
 
+#define TALL_FROM FIX_FRAC(23, 10)
+#define TALL_TO FIX_FRAC(32, 10)
 static void draw_group(const World *w, const BoxScene *s, int at, int all, const fix *far)
 {
     enum { MOST = 24 };
@@ -5243,12 +5261,20 @@ static void draw_group(const World *w, const BoxScene *s, int at, int all, const
             else if (nearer < 0)
                 behind[j] |= 1u << i;
         }
-    /* one look per animal, along the line to its body */
-    const int blocked = box_hidden(w, s, body);
+    /* one look per animal, along the line to its body; one as tall as a low branch (TALL_FROM) is looked for piece by piece,
+     * or a leaf before its head would hide the whole of it */
+    if (!n)
+        return;
+    fix feet = mid[0][1] - half[0][1], top = mid[0][1] + half[0][1];
+    int low = 0;
+    for (int i = 1; i < n; i++) {
+        top = mid[i][1] + half[i][1] > top ? mid[i][1] + half[i][1] : top;
+        if (mid[i][1] - half[i][1] < feet)
+            feet = mid[i][1] - half[i][1], low = i;
+    }
+    const int tall = n > 3 && top - feet > TALL_FROM && top - feet < TALL_TO;
+    const int blocked = box_hidden(w, s, tall ? box[low] : body);
     if (!blocked) {
-        fix feet = mid[0][1] - half[0][1];
-        for (int i = 1; i < n; i++)
-            feet = mid[i][1] - half[i][1] < feet ? mid[i][1] - half[i][1] : feet;
         group_shadow(w, s, body, feet + s->ey);
     }
     while (left) {
@@ -5264,8 +5290,8 @@ static void draw_group(const World *w, const BoxScene *s, int at, int all, const
         }
         left &= ~(1u << next);
         const RBox *b = box[next];
-        if (!blocked)
-            draw_box(w, s, b, 0);
+        if (!blocked || tall)
+            draw_box(w, s, b, tall);
         else if (b != body && b->y + b->hy > body->y + body->hy)
             draw_box(w, s, b, 1);   /* stands up above the body: may show over the top */
     }
@@ -5756,8 +5782,8 @@ static __attribute__((noinline)) int side_corners(const BoxScene *s, const Side 
 #define ON_SCREEN(H, V, A) do {                                                                  \
         const uint32_t inv = inverse(A);                                                         \
         const fix h = (fix)((int64_t)(H) * inv >> 16), u = (fix)((int64_t)(V) * inv >> 16);      \
-        out[n].x = FIX(SCREEN_W / 2) + (fix)((int64_t)h * (int)(65536ll * 65536 / PIX_K) >> 16); \
-        out[n++].y = FIX(SCREEN_H / 2) - (fix)((int64_t)u * (int)(65536ll * 65536 / PIX_K) >> 16); \
+        out[n].x = FIX(SCREEN_W / 2) + (fix)((int64_t)h * pix_over >> 16); \
+        out[n++].y = FIX(SCREEN_H / 2) - (fix)((int64_t)u * pix_over >> 16); \
     } while (0)
     for (int i = 0; i < 4; i++) {
         const fix *a = q[i], *b = q[(i + 1) & 3];
@@ -6903,7 +6929,7 @@ static __attribute__((noinline)) void shapes_look(const World *w, const BoxScene
                 const uint32_t inv = inverse(near);
                 const fix h = fmul(mx, v->r[0]) + fmul(mz, v->r[2]), u = fmul(mx, v->u[0]) + fmul(my, v->u[1]) + fmul(mz, v->u[2]);
                 /* (to a dot or two; between where it would be at its near end and at its far one) */
-#define DOTS(V, INV) (int)(((int64_t)(V) * (INV) >> 16) * (65536ll * 65536 / PIX_K) >> 32)
+#define DOTS(V, INV) (int)(((int64_t)(V) * (INV) >> 16) * pix_over >> 32)
                 const uint32_t far_inv = inverse(near + 2 * in);
                 const int px = SCREEN_W / 2 + DOTS(h, inv), py = SCREEN_H / 2 - DOTS(u, inv), qx = SCREEN_W / 2 + DOTS(h, far_inv), qy = SCREEN_H / 2 - DOTS(u, far_inv);
                 const int ow = DOTS(wide, inv) + 2, oh = DOTS(high, inv) + 2;
@@ -8929,9 +8955,9 @@ static __attribute__((noinline)) void draw_beam(uint16_t *fb, const World *w, co
         const fix across = over(side, r);
         if (across > FIX(3) || across < -FIX(3))
             continue;
-        const int mid = SCREEN_W / 2 + across / PIX_K;
-        int out = over(fmul(half, FIX_FRAC(3, 10)), r) / PIX_K, in = over(fmul(half, FIX_FRAC(2, 10)), r) / PIX_K;
-        const int fold = mid + over(fmul(edge, FIX_FRAC(2, 10)), r) / PIX_K;
+        const int mid = SCREEN_W / 2 + pix_of(across);
+        int out = pix_of(over(fmul(half, FIX_FRAC(3, 10)), r)), in = pix_of(over(fmul(half, FIX_FRAC(2, 10)), r));
+        const int fold = mid + pix_of(over(fmul(edge, FIX_FRAC(2, 10)), r));
         if (out < 1)
             out = 1;
         /* light runs up it, near by */
@@ -8974,6 +9000,7 @@ static __attribute__((noinline)) void draw_beam(uint16_t *fb, const World *w, co
 
 void render_boxes_over(uint16_t *fb, const World *w, const Camera *cam)
 {
+    see_through(cam);
     render_boxes_drawn = 0;
     const int x = FLOOR(cam->x), y = FLOOR(cam->y), z = FLOOR(cam->z);
     if ((box_n > 0 || crack.stage || sprite_n || fall_n) && world_loaded(w, x, z) && y >= 0) {
@@ -9081,6 +9108,7 @@ static __attribute__((noinline)) void draw_part(uint16_t *fb, const World *w, co
         fly_hitc[i] = fly_hitt[i] = 0xFFFFFFFFu;
 #endif
     render_init();
+    see_through(cam);
     if (!part)
         places_seek(w, scale != 2, cam->x, cam->z);        /* (a picture that stays up is right from the start) */
     far_known = 0;

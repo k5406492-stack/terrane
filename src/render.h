@@ -21,6 +21,7 @@ typedef struct {
     fix x, y, z;       /* eye position */
     int yaw;           /* 0 looks toward +z, a quarter turn (1024) looks toward +x */
     int pitch;         /* + looks up; keep within +-DEG(89) */
+    int zoom;          /* so many times as near (a spyglass); 0 or 1: as the eye sees */
 } Camera;
 
 /* 1 (default): rays skimming over the ground jump across 16x16 patches (world.h).

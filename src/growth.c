@@ -50,6 +50,29 @@ static void leaf(World *w, int x, int y, int z, Block b)
         world_edit(w, x, y, z, b);
 }
 
+int growth_fungus(World *w, int x, int y, int z, int blue, uint32_t r)
+{
+    const int top = y + 4 + (int)(r % 4);
+    if (top + 2 >= WORLD_H)
+        return 0;
+    for (int k = y + 1; k <= top + 1; k++)
+        if (block_firm(world_get(w, x, k, z)))
+            return 0;
+    for (int k = y; k <= top; k++)
+        world_edit(w, x, k, z, blue ? B_GLOWCAP_STALK : B_EMBER_STALK);
+    for (int dx = -2; dx <= 2; dx++)
+        for (int dz = -2; dz <= 2; dz++) {
+            const int ax = dx < 0 ? -dx : dx, az = dz < 0 ? -dz : dz, far = ax > az ? ax : az;
+            const uint32_t k = ((uint32_t)(dx * 7 + dz * 13 + 64) * 2654435761u ^ r * 2246822519u) >> 9;
+            if (ax + az == 4)
+                continue;
+            for (int q = far < 2; q >= (far == 2 ? -(int)(k >> 8 & 1) - (int)(k >> 9 & 1) : 0); q--)
+                if (world_get(w, x + dx, top + q, z + dz) == B_AIR)
+                    world_edit(w, x + dx, top + q, z + dz, q == 0 && k % 11 == 0 ? B_GLOWROCK : blue ? B_GLOWCAP : B_EMBER_CAP);
+        }
+    return 1;
+}
+
 int growth_tree(World *w, int x, int y, int z, int kind, uint32_t r)
 {
     static const uint8_t TALL[SAPLINGS] = {4, 6, 5, 4, 7, 4, 5},

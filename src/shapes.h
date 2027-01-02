@@ -148,8 +148,17 @@ enum {
     S_VASE = S_LOOSE + 2 * 4,              /* a pot with pictures (fixtures.h), + the side its first one looks to */
     S_TRIAL = S_VASE + 4,                  /* a trial's cage: + 0 asleep, 1 at work, 2 at rest */
     S_VAULT = S_TRIAL + 3,                 /* + 0 shut, 1 open to you, 2 yours already */
-    S_END = S_VAULT + 3
+    /* 3.2 */
+    S_WILDS = S_VAULT + 3,
+    S_GNARL = S_WILDS,                     /* a gnarl's heart in its tree: + 1 awake */
+    S_HIVE = S_GNARL + 2,                  /* + the side its bees come out of + 4 * how full of honey (0 .. HONEY_FULL) + HIVES: a wild nest */
+    S_CLUTCH = S_HIVE + 2 * 4 * 6,         /* shellbacks' eggs: + how many - 1 (4) + 4 * how cracked (3) */
+    S_SPROUT = S_CLUTCH + 12,              /* what grows in the Ember: SPROUT_* */
+    S_END = S_SPROUT + 5
 };
+#define HONEY_FULL 5
+#define HIVES (4 * (HONEY_FULL + 1))
+enum { SPROUT_BLUE_ROOTS, SPROUT_BLUE_FUNGUS, SPROUT_EMBER_ROOTS, SPROUT_EMBER_FUNGUS, SPROUT_LOW, SPROUTS };
 #define LOOSE_STEPS 4
 #define POTS 17
 #define BED_COLOURS 5
@@ -234,12 +243,22 @@ static inline int shape_rod(Block b) { return IN_RANGE(b, S_ROD, 6); }
 static inline int shape_box(Block b) { return IN_RANGE(b, S_BOX, 6); }
 static inline int shape_sensor(Block b) { return IN_RANGE(b, S_SENSOR, 2); }
 /* 3.1 */
-static inline int shape_trove(Block b) { return IN_RANGE(b, S_TROVE, S_END - S_TROVE); }
+static inline int shape_trove(Block b) { return IN_RANGE(b, S_TROVE, S_WILDS - S_TROVE); }
 static inline int shape_skull(Block b) { return IN_RANGE(b, S_SKULL, 8); }
 static inline int shape_loose(Block b) { return IN_RANGE(b, S_LOOSE, 2 * LOOSE_STEPS); }
 static inline int shape_vase(Block b) { return IN_RANGE(b, S_VASE, 4); }
 static inline int shape_trial(Block b) { return IN_RANGE(b, S_TRIAL, 3); }
 static inline int shape_vault(Block b) { return IN_RANGE(b, S_VAULT, 3); }
+/* what bees go to */
+static inline int shape_flower(Block b) { return b == S_PLANT + PLANT_RED || b == S_PLANT + PLANT_YELLOW || b == S_WILD + WILD_BLUE || b == S_WILD + WILD_WHITE; }
+/* 3.2 */
+static inline int shape_wilds(Block b) { return IN_RANGE(b, S_WILDS, S_END - S_WILDS); }
+static inline int shape_gnarl(Block b) { return IN_RANGE(b, S_GNARL, 2); }
+static inline int shape_hive(Block b) { return IN_RANGE(b, S_HIVE, 2 * HIVES); }
+static inline int hive_honey(Block b) { return (b - S_HIVE) % HIVES / 4; }
+static inline int hive_wild(Block b) { return b >= S_HIVE + HIVES; }
+static inline int shape_clutch(Block b) { return IN_RANGE(b, S_CLUTCH, 12); }
+static inline int shape_sprout(Block b) { return IN_RANGE(b, S_SPROUT, SPROUTS); }
 /* how it looks is kept beside the world (fixtures.h): world_joins asks there */
 static inline int shape_fixture(Block b) { return IN_RANGE(b, S_HANG, S_BED_2 - S_HANG) || shape_vase(b); }
 /* what grows in a pot of that number (0: nothing), and the number for it (0: that doesn't) */

@@ -37,7 +37,7 @@ int bag_creative_tab(int tab, Item *out)
 {
     int n = 0, level;
     for (int b = B_AIR + 1; b < I_END; b++) {
-        if (!item_valid(b) || b == I_LOADED)
+        if (!item_valid(b) || b == I_LOADED || b == I_ROCKET_BOW)
             continue;
         const int of = item_food(b) || item_potion(b) ? TAB_FOOD : item_life(b) || item_tool(b, &level) || item_worn(b) || b == I_ARROW || (b >= I_BOAT && b <= I_COMPASS) || b == I_TREASURE_MAP || b == I_SEA_MAP || (b >= I_SADDLE && b <= I_CHARM) || b == I_SCUTE ? TAB_TOOLS
                      : item_is_block(b) ? TAB_BLOCKS : TAB_REST;
@@ -748,7 +748,7 @@ static const char *what_for(const Slot *a)
         append(line, &i, "Hold Enter, let go to shoot");
     else if (a->item == I_CROSSBOW)
         append(line, &i, "Hold Enter to load it");
-    else if (a->item == I_LOADED)
+    else if (a->item == I_LOADED || a->item == I_ROCKET_BOW)
         append(line, &i, "Enter: shoot");
     else if (a->item == I_SHIELD)
         append(line, &i, "On your arm: hold Enter to block");

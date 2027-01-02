@@ -24,9 +24,10 @@
 #include "world.h"
 #include "render.h"
 
-#define ANIMALS_MAX 14           /* alive at once: */
+#define ANIMALS_MAX 17           /* alive at once: */
 #define WILD_MOST 6              /* that many come by themselves */
 #define KEPT_MOST 8              /* and that many can be yours */
+#define BEES_MOST 3              /* and besides them so many bees, round the nests near you (wilds.c brings them) */
 #define ANIMAL_NEAR 40           /* they come no nearer than 14 blocks and go past 48 */
 #define ANIMAL_FED_MS 60000      /* fed: follows you this long */
 #define ANIMAL_BOXES 20          /* boxes in the biggest animal, with its heart */
@@ -35,7 +36,8 @@ enum { A_TUMBLER, A_SHELLBACK, A_FOLK, A_COW, A_PIG, A_SHEEP, A_CHICKEN,
        A_WOLF, A_CAT, A_GOAT, A_SQUID, A_BAT, A_GUARD, A_NEWT, A_COD, A_SALMON,              /* (the fish 3.0) */
        A_HORSE, A_DONKEY,                                                                          /* (to ride: horse.h) */
        A_PARROT, A_FOX,                                                                             /* (pets.h) */
-       A_TRADER, A_KINDS };                                                                        /* (folk.h) */
+       A_TRADER,                                                                                   /* (folk.h) */
+       A_BEE, A_BEAR, A_FROG, A_WADER, A_KINDS };                                                  /* 3.2 (wilds.h) */
 #define FOLK_ASTRAY INT16_MIN
 #define FOLK_IDLE 64             /* in a villager's look: it has no work */
 /* one of those who talk: nobody hurts them */
@@ -91,6 +93,10 @@ typedef struct {
     uint8_t collar;              /* 0 as it came; 1 + WOOL_* */
     uint8_t plate;               /* a wolf's armour: blows it still takes (WOLF_PLATE new), 0 none */
     uint8_t perch;               /* a parrot on your shoulder (pets.c moves it): 1 while you still hold Shift, 2 */
+    /* 3.2. A bee's look: 1 with pollen, 2 cross; a tumbler's the coat of its land; a wader's 1 off the lava. A bee's
+     * home is (px, py, pz) while `spot` is set, its flower (nx, home, nz) while it is `going`. */
+    int cross_ms;                /* a bee or a bear: after you for so long */
+    uint8_t eggs;                /* a shellback looks for sand to lay them in */
 } Animal;
 
 enum { TIED_NOT, TIED_YOU, TIED_POST };
@@ -115,6 +121,12 @@ typedef struct {
     int hush;                    /* set by the game: you sneak, so a fox stays */
     int shed;                    /* a shellback grew up in it, at sx .. sz: it leaves a scute */
     fix sx, sy, sz;
+    /* 3.2 (wilds.c reads and sets these) */
+    int wet;                     /* set: it rains, so bees stay in */
+    int hunted;                  /* set: you can be hurt */
+    int honey, hon_x, hon_y, hon_z;      /* a bee brought pollen home to that nest in the last update */
+    int laid, laid_x, laid_y, laid_z;    /* eggs, there */
+    int bites, biter;            /* so many points you were bitten for, by that one */
     fix bx, by, bz;
 } Animals;
 
@@ -156,6 +168,9 @@ void animals_update(Animals *z, const World *w, fix px, fix py, fix pz, int play
 /* Put one at (x, y, z) facing yaw (tests and pictures); its index, or -1 if all in use. */
 int animals_put(Animals *z, int kind, fix x, fix y, fix z_, int yaw);
 int animals_count(const Animals *z);
+int animals_of(const Animals *z, int kind);      /* how many of a kind are about */
+/* Struck, or its nest broken: a bee or a bear is after you for so long. */
+void animals_cross(Animals *z, int i, int ms);
 /* The animal a ray from the eye (direction unit length) meets first within max_dist, and
  * how far; -1 if none. */
 int animals_pick(const Animals *z, fix ox, fix oy, fix oz, fix dx, fix dy, fix dz,

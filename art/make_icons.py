@@ -2041,6 +2041,121 @@ ICONS += [(f"SHERD_{n.upper()}", sherd_icon(n), {"o": (70, 34, 24), "X": (200, 1
 ICONS += [("KEY", KEY_ICON, {"o": (34, 66, 58), "X": (152, 214, 192), "Y": (98, 166, 146), "Z": (62, 116, 102)}), ("GALE_ROD", GALE_ROD, GALES), ("CHARGE", CHARGE, GALES),
           ("CORE", CORE, HEAVY), ("MACE", MACE, {**HEAVY, "a": (176, 216, 232), "b": (112, 168, 198), "B": (64, 116, 148)}),
           ("MANSION_MAP", HUNTMAP, "PAPER")]
+# 3.2
+RESIN = """
+................
+................
+.......oooo.....
+.....ooXXXYo....
+....oXXSXXYYo...
+...oXXSSXYYYo...
+...oXXSXXYYZo...
+..oXXXXXYYYZo...
+..oXXYYYYYYZZo..
+..oXYYYXXYYYZo..
+.oXXYYXXSXYYZo..
+.oXYYYXXXXYYZo..
+.oYYYYYXXYYZZo..
+.oZYYZZYYYZZo...
+..ooZZZooZZo....
+....ooo..oo....."""
+COMB = """
+................
+....ooo..ooo....
+...oXXYooXXYo...
+..oXkkYoXkkYYo..
+..oXkkYYXkkYZo..
+..oYYYYoYYYYZo..
+.ooXXYooXXYooo..
+.oXkkYoXkkYXXYo.
+.oXkkYYXkkYkkYo.
+.oYYYYoYYYYkkZo.
+..ooXXYoXXYYYZo.
+...oXkkYkkYYoo..
+...oXkkYkkYZo...
+...oYYYYYYZZo...
+....oooooooo....
+................"""
+ROCKET = """
+................
+...........ooo..
+..........oRRRo.
+.........oRRrRo.
+........oWWrRo..
+.......oWRRWo...
+......oRRrWo....
+.....oWWrRo.....
+.....oWRRWo.....
+......orWo......
+.....osoo.......
+....os..........
+...os...........
+..os............
+.os.............
+.o.............."""
+SPYGLASS = """
+................
+............ooo.
+...........oBBSo
+..........oXBBSo
+.........oXYYBBo
+........oXYYZoo.
+.......oPPYZo...
+......oPPQZo....
+.....oXPQQo.....
+....oXYZQo......
+...oXYYZo.......
+..oXYYZo........
+.oXYYZo.........
+.oBYZo..........
+.oBBo...........
+..oo............"""
+FUNGUS_ROD = """
+..............o.
+.............oWo
+............oWdo
+...........oWdo8
+..........oWdo.8
+.........oWdo..8
+........oWdo...8
+.......oWdo....8
+......oWdo.....8
+.....oWdo....ccc
+....oWdo....cTcm
+...oWdo.....ccmc
+..oWdo.......sk.
+.oWdo........sk.
+.odo.........sk.
+..o............."""
+
+
+def rocket_bow():
+    """The crossbow with a rocket where the arrow lies."""
+    rows = [list(r) for r in crossbow(1).split("\n")]
+    for y, r in enumerate(rows):
+        for x, c in enumerate(r):
+            if c == "a":
+                r[x] = "R" if (x + y // 2) % 2 else "W"
+            elif c == "A":
+                r[x] = "R"
+    for k in range(6):
+        if rows[8 - k][7 + k] in ".ewd8":
+            rows[8 - k][7 + k] = "r"
+    return "\n".join("".join(r) for r in rows)
+
+
+ICONS += [("HEART", "shape cube HEART_TOP HEART_SIDE", None),
+          ("RESIN", RESIN, {"o": (110, 42, 10), "X": (255, 162, 58), "Y": (236, 118, 30), "Z": (186, 78, 18), "S": (255, 222, 150)}),
+          ("COMB", COMB, {"o": (116, 62, 10), "X": (255, 206, 94), "Y": (240, 166, 46), "Z": (196, 118, 24), "k": (168, 92, 16)}),
+          ("HONEY", FLASK, potion((244, 160, 32))), ("HIVE", "shape hive HIVE_END HIVE_SIDE HIVE_FRONT", None),
+          ("NEST", "shape hive NEST_TOP NEST_SIDE NEST_FRONT", None), ("CLUTCH", "shape clutch", None),
+          ("ROCKET", ROCKET, {"o": (50, 26, 24), "R": (214, 54, 46), "r": (150, 30, 30), "W": (240, 236, 226), "s": (128, 96, 58)}),
+          ("SPYGLASS", SPYGLASS, {"o": (62, 32, 20), "X": (244, 168, 120), "Y": (208, 122, 78), "Z": (150, 80, 50), "B": (140, 96, 190), "S": (214, 186, 246),
+                                  "P": (196, 150, 108), "Q": (134, 96, 64)}),
+          ("EMBER_FUNGUS", "sprite EMBER_FUNGUS", None), ("BLUE_FUNGUS", "sprite BLUE_FUNGUS", None),
+          ("FUNGUS_ROD", FUNGUS_ROD, {"o": (60, 40, 16), "W": (178, 134, 78), "d": (118, 84, 44), "8": (226, 226, 220), "c": (34, 150, 140), "m": (20, 98, 96),
+                                      "T": (250, 158, 72), "s": (196, 90, 88), "k": (132, 52, 62)}),
+          ("ROCKET_BOW", rocket_bow(), {**XBOW, "R": (214, 54, 46), "r": (150, 30, 30), "W": (240, 236, 226)})]
 BLOCKS = [("DOOR", DOOR, None)]    # after them: blocks shown by a picture (icons.h, item_icon)
 
 KEY = 0xF81F   # see-through
@@ -2070,6 +2185,11 @@ def shape(what):
         boxes = [((0, 0, 0), (16, 8, 16), of[0], of[-1]), ((0, 8, 8), (16, 16, 16), of[0], of[-1])]
     elif kind == "front":
         boxes = [((0, 0, 0), (16, 16, 16), of[0], of[0], of[1])]
+    elif kind == "hive":
+        boxes = [((0, 0, 0), (16, 16, 16), of[0], of[1], of[2])]
+    elif kind == "clutch":
+        big = 12
+        boxes = [((a, 0, c), (a + w, h, c + w), "CLUTCH_0", "CLUTCH_0") for a, c, w, h in ((4, 3, 5, 8), (9, 8, 5, 7), (2, 10, 4, 6))]
     elif kind == "station":
         boxes = [((0, 0, 0), (16, 16, 16), of[0] + "_TOP", of[0])]
     elif kind == "composter":

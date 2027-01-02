@@ -1436,6 +1436,148 @@ NEW.update({"VASE_TOP": vase("top"), "TRIAL": trial("side", 0), "TRIAL_ON": tria
 SPRITES.update(NEW)
 
 
+# ---- 3.2: creatures' places, and what grows in the Ember's newer lands ----
+GREY_BARK = ((84, 78, 74), (104, 97, 92), (122, 114, 108), (142, 133, 126))
+RESIN = ((150, 62, 10), (206, 96, 20), (244, 138, 40), (255, 190, 96))
+
+
+def gnarl_heart(side, awake):
+    """A knot in grey wood with resin running round it; awake, the knot is an open eye that glows."""
+    rnd, px = random.Random(901), blank()
+    if side:
+        for x in range(16):
+            at = rnd.randrange(4)
+            for y in range(16):
+                if rnd.random() < .3:
+                    at = rnd.randrange(4)
+                px[y][x] = GREY_BARK[at]
+    else:
+        for y in range(16):
+            for x in range(16):
+                d = int(max(abs(x - 7.5), abs(y - 7.5)))
+                px[y][x] = GREY_BARK[0] if d == 7 else ((178, 166, 152), (156, 144, 131))[(d + (rnd.random() < .12)) % 2]
+    for y in range(16):
+        for x in range(16):
+            d = math.hypot(x - 7.5, (y - 7.5) * (.8 if side else 1))
+            if d < 5.6 and rnd.random() < .9 - max(0, d - 4) * .4:
+                px[y][x] = RESIN[(1 if d > 4.4 else 2) if awake else (0 if d > 4.4 else 1)]
+            if d < 3.4:
+                px[y][x] = ((RESIN[3] if d < 1.8 else RESIN[2]) if awake else ((38, 28, 24) if d < 2.2 else (70, 44, 26)))
+    for x in range(6, 10):
+        if side and awake:
+            px[7][x] = px[8][x] = (255, 236, 176) if 6 < x < 9 else RESIN[3]
+    return px
+
+
+def hive_side(kind, face, full=False):
+    """A beekeeper's box of planks ("box"), or a nest of paper ("nest"); its front has the way in, full honey runs out of it."""
+    rnd = random.Random(910 + (kind == "nest") * 7)
+    px = blank()
+    if kind == "box":
+        pal = ((112, 84, 46), (162, 128, 76), (184, 148, 92), (204, 168, 108))
+        for y in range(16):
+            for x in range(16):
+                px[y][x] = pal[0] if (y in (0, 15) or x in (0, 15)) else pal[1] if y % 5 == 0 else pal[2 + (rnd.random() < .3)]
+        if face == "end":
+            for k in range(3, 13):
+                px[3][k] = px[12][k] = px[k][3] = px[k][12] = pal[1]
+        rows = (6, 7, 8) if face == "front" else ()
+        for y in rows:
+            for x in range(3, 13):
+                px[y][x] = (52, 34, 18) if y != 8 else (88, 60, 32)
+    else:
+        pal = ((138, 94, 26), (192, 138, 46), (220, 168, 68), (240, 196, 102))
+        for y in range(16):
+            at = (y // 2 + (1 if y % 4 == 3 else 0)) % 3
+            for x in range(16):
+                px[y][x] = pal[0] if y % 4 == 3 and rnd.random() < .7 else pal[1 + (at + (rnd.random() < .3)) % 3]
+        if face == "top":
+            for y in range(16):
+                for x in range(16):
+                    px[y][x] = pal[1 + int(max(abs(x - 7.5), abs(y - 7.5)) + (rnd.random() < .2)) % 3]
+        if face == "bottom":
+            for y in range(16):
+                for x in range(16):
+                    px[y][x] = pal[0] if (x + 2 * (y % 2)) % 4 == 0 else pal[2]
+        if face == "front":
+            for y in range(6, 11):
+                for x in range(5, 11):
+                    if (x in (5, 10)) + (y in (6, 10)) < 2:
+                        px[y][x] = (60, 36, 10) if (x in (5, 10)) + (y in (6, 10)) == 0 else pal[0]
+    if full:
+        top = 8 if kind == "box" else 9
+        for x, long in zip(range(3, 13), (3, 5, 2, 6, 7, 3, 5, 2, 4, 1)):
+            for y in range(top, min(16, top + long)):
+                px[y][x] = (255, 214, 92) if y == top else (246, 166, 28) if x % 3 else (255, 190, 54)
+    return px
+
+
+def clutch(crack):
+    """The shell of a shellback's egg: pale with green spots; cracked a little, a lot."""
+    rnd = random.Random(920)
+    px = [[(226, 224, 198) if rnd.random() < .7 else (208, 206, 178) for _ in range(16)] for _ in range(16)]
+    for _ in range(13):
+        x, y, c = rnd.randrange(16), rnd.randrange(16), ((118, 156, 102), (150, 180, 128))[rnd.randrange(2)]
+        for dx, dy in ((0, 0), (1, 0), (0, 1)):
+            px[(y + dy) % 16][(x + dx) % 16] = c
+    for k in range(3 * crack):
+        x, y = rnd.randrange(16), rnd.randrange(3)
+        while y < 16:
+            px[y][x] = (92, 84, 66)
+            x, y = (x + rnd.choice((-1, 0, 1))) % 16, y + rnd.choice((1, 1, 0))
+            if rnd.random() < .08:
+                break
+    return px
+
+
+EMBER_PLANT = {"ember": ((84, 10, 14), (134, 18, 24), (176, 34, 36), (222, 78, 62)), "blue": ((8, 76, 82), (16, 110, 112), (26, 148, 140), (88, 204, 182))}
+
+
+def ember_roots(hue):
+    px, pal, rnd = blank(), EMBER_PLANT[hue], random.Random(930 + len(hue))
+    for x0, high in ((1, 5), (3, 9), (5, 12), (7, 8), (8, 14), (10, 10), (12, 12), (14, 6)):
+        x = x0
+        for k in range(high):
+            px[15 - k][min(15, max(0, x))] = pal[min(3, k * 4 // high)]
+            if k > 3 and rnd.random() < .28:
+                x += -1 if x0 < 8 else 1
+    return px
+
+
+def ember_fungus(hue):
+    px, pal = blank(), EMBER_PLANT[hue]
+    stem, spot = ((150, 110, 84), (118, 82, 62)), (255, 176, 60)
+    for y in range(9, 16):
+        px[y][7], px[y][8] = stem[0], stem[1]
+    for y, (a, b) in {3: (6, 10), 4: (4, 12), 5: (3, 13), 6: (2, 14), 7: (2, 14), 8: (3, 6), 9: (4, 5)}.items():
+        for x in range(a, b):
+            px[y][x] = pal[3 if y < 5 and x < 8 else 1 if y > 6 or x > 11 else 2]
+    for x in range(10, 13):
+        px[8][x] = pal[0]
+    px[9][11] = pal[0]
+    for x, y in ((5, 5), (9, 4), (11, 6), (7, 6), (4, 8)):
+        px[y][x] = spot
+    return px
+
+
+def ember_sprouts():
+    px, pal, rnd = blank(), EMBER_PLANT["blue"], random.Random(941)
+    for x in range(16):
+        high = rnd.randrange(1, 6)
+        for k in range(high):
+            px[15 - k][min(15, x + (k > 2))] = pal[min(3, 1 + k * 3 // (high + 1))]
+    return px
+
+
+NEW = {"HEART_SIDE": gnarl_heart(True, False), "HEART_SIDE_ON": gnarl_heart(True, True), "HEART_TOP": gnarl_heart(False, False), "HEART_TOP_ON": gnarl_heart(False, True),
+       "HIVE_FRONT": hive_side("box", "front"), "HIVE_FRONT_FULL": hive_side("box", "front", True), "HIVE_SIDE": hive_side("box", "side"), "HIVE_END": hive_side("box", "end"),
+       "NEST_FRONT": hive_side("nest", "front"), "NEST_FRONT_FULL": hive_side("nest", "front", True), "NEST_SIDE": hive_side("nest", "side"), "NEST_TOP": hive_side("nest", "top"),
+       "NEST_BOTTOM": hive_side("nest", "bottom"),
+       "CLUTCH_0": clutch(0), "CLUTCH_1": clutch(1), "CLUTCH_2": clutch(2),
+       "BLUE_ROOTS": ember_roots("blue"), "BLUE_FUNGUS": ember_fungus("blue"), "EMBER_ROOTS": ember_roots("ember"), "EMBER_FUNGUS": ember_fungus("ember"), "SPROUTS": ember_sprouts()}
+SPRITES.update(NEW)
+
+
 def rgb565(c):
     return (c[0] >> 3) << 11 | (c[1] >> 2) << 5 | (c[2] >> 3)
 

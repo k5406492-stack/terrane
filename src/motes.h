@@ -12,13 +12,15 @@
 #include "lamps.h"
 
 #define MOTES_MAX 96
+#define MOTES_ROOM 184                 /* ... and a firework or two besides */
 #define MOTES_FEW 32
 #define MOTE_PLACES 40                 /* torches and the like known near you */
 #define MOTES_FAR 20                   /* blocks: none is drawn farther off */
+#define STARS_FAR 72                   /* ... but a firework's stars */
 #define MOTES_BEAT 83                  /* ms: how often they move over a still picture */
 
 enum { M_NONE, M_SMOKE, M_EMBER, M_ASH, M_SPORE, M_PETAL, M_LEAF, M_BUBBLE, M_DUST, M_SPARK, M_HEART, M_CRIT, M_SWIRL, M_SPLASH,
-       M_POP, M_DRIP, M_RUNE, M_PORTAL, M_CLOUD, MOTE_KINDS };
+       M_POP, M_DRIP, M_RUNE, M_PORTAL, M_CLOUD, M_STAR, MOTE_KINDS };
 
 typedef struct {
     fix x, y, z;
@@ -28,7 +30,7 @@ typedef struct {
 } Mote;
 
 typedef struct {
-    Mote m[MOTES_MAX];
+    Mote m[MOTES_ROOM];
     int n, most;                       /* alive: the first n */
     uint32_t rng, frame;
     int ms, realm, region, rcx, rcz;   /* the biome of the chunk you are in */
@@ -53,6 +55,9 @@ void motes_reset(Motes *z);
 void motes_update(Motes *z, const MotesAt *at, int dt_ms);
 /* n of a kind round (x, y, z), anywhere within `out`, going off up to `fast` 256ths of a block a second; colour 0: the kind's own. */
 void motes_add(Motes *z, int kind, fix x, fix y, fix zz, fix out, int fast, int colour, int n);
+/* A firework bursts at (x, y, z): a ball of n stars of two colours, going off at `fast` 256ths of a block a second. They take
+ * the place of others where there is no room. */
+void motes_burst(Motes *z, fix x, fix y, fix zz, int fast, int colour, int other, int n);
 /* n of a block's colours off its top at (x, y, z) */
 void motes_dust(Motes *z, int block, fix x, fix y, fix zz, int fast, int n);
 /* It changes when a still picture should be shown anew for them; 0: none can be on it. */

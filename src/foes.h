@@ -39,6 +39,9 @@
  *     sentinel        one eye, spines out and in; its beam takes two seconds to gather
  *   in the cities of the World's End:
  *     lurker          a box that never moves; opens and lets go a slow bolt that finds you and lifts you
+ *   in the pale woods, by night (wilds.c calls it):
+ *     gnarl           tall, of wood; stands still while you look at it, and is quick when you don't. No blow
+ *                     hurts it while its heart beats in a tree near by
  *
  * They come in out of sight and never near a lantern, nor in a village; at sunrise those
  * under the open sky burn up. Every blow is announced: arms go up, a body crouches or swells.
@@ -68,6 +71,7 @@ enum { F_ZOMBIE, F_SKELETON, F_SPIDER, F_SLIME, F_WITCH, F_MUMMY, F_FROST, F_GLO
        F_DRAGON, F_CRYSTAL,      /* never among these: dragon.c's, here for their names and looks */
        F_BLIGHT,                 /* (blight.c; not among these either) */
        F_GALE,                   /* 3.1: only in the trial chambers: leaps, throws wind, and arrows come back from it */
+       F_GNARL,                  /* 3.2: a walking tree of the pale woods (wilds.c): it moves only while you don't look at it */
        F_KINDS };
 
 /* what one is about: wandering, after you, drawing back for a blow (WIND), in it, getting
@@ -155,6 +159,10 @@ void foes_anger(Foes *z, const World *w, const Prey *you);
 int foes_near(Foes *z, const World *w, int kind, int x, int y, int zz, int r, Chips *chips);
 /* That stonegrim is a woken one: blind, it goes by what it hears, through any wall; three times as hard. */
 void foes_wake(Foes *z, int i);
+/* It falls to dust (a gnarl whose heart is gone, or at daybreak). */
+void foes_crumble(Foes *z, int i, Chips *chips);
+/* Do you look at it, with nothing between? (A gnarl stands still then.) */
+int foes_watched(const Foe *f, const World *w, const Prey *you);
 /* A rune of force: thrown back so much more, after foes_strike. */
 /* An arrow comes back from it, at (x, y, z): 1 if there was room for it. */
 int foes_return(Foes *z, int i, fix x, fix y, fix zz);

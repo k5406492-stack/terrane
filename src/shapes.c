@@ -20,7 +20,7 @@ const uint8_t BLOCK_SHAPED[S_END] = {
     [S_WART ... S_WART + WART_STAGES - 1] = 1, [S_BREWER ... S_BREWER + 7] = 2,
     [S_NEW ... S_SIGN - 1] = 2, [S_SIGN ... S_ANVIL - 1] = 1, [S_ANVIL ... S_CROP - 1] = 2, [S_CROP ... S_HOPPER - 1] = 1, [S_HOPPER ... S_SEA - 1] = 2, [S_SEA ... S_SEA_END - 1] = 1, [S_SNOW ... S_HOME - 1] = 2,
     [S_HOME ... S_HANG - 1] = 2, [S_HANG ... S_STAND - 1] = 1, [S_STAND ... S_RUG - 1] = 2, [S_RUG ... S_STALK - 1] = 1, [S_STALK] = 2, [S_BLOOM] = 2,
-    [S_ROD ... S_TROVE - 1] = 2, [S_SKULL ... S_SKULL + 7] = 1, [S_BEACON ... S_END - 1] = 2
+    [S_ROD ... S_TROVE - 1] = 2, [S_SKULL ... S_SKULL + 7] = 1, [S_BEACON ... S_SPROUT - 1] = 2, [S_SPROUT ... S_END - 1] = 1
 };
 
 static const uint8_t MAT_BLOCK[MATS] = {B_PLANKS, B_COBBLE, B_BRICKS, B_DARK_PLANKS, B_SAVANNA_PLANKS, B_PALE_PLANKS, B_RAIN_PLANKS, B_STONE,
@@ -86,8 +86,23 @@ static Block trove_like(Block b)
     return shape_skull(b) ? B_COAL_BLOCK : b == S_BEACON ? B_GLASS : shape_loose(b) ? b < S_LOOSE + LOOSE_STEPS ? B_SAND : B_GRAVEL : shape_vase(b) ? B_BRICKS : B_TUFF_BRICKS;
 }
 
+/* ---- 3.2: creatures' places, and what grows in the Ember ---- */
+static const char *wilds_name(Block b)
+{
+    static const char *const SPROUT[SPROUTS] = {"Blue Roots", "Blue Fungus", "Ember Roots", "Ember Fungus", "Ember Sprouts"};
+    return shape_gnarl(b) ? "Gnarl Heart" : shape_hive(b) ? hive_wild(b) ? "Bee Nest" : "Beehive" : shape_clutch(b) ? "Shellback Egg" : SPROUT[b - S_SPROUT];
+}
+
+static Block wilds_like(Block b)
+{
+    return shape_gnarl(b) ? B_PALE_LOG : shape_hive(b) ? hive_wild(b) ? B_HAY : B_PLANKS : shape_clutch(b) ? B_CHALK
+         : b == S_SPROUT + SPROUT_EMBER_ROOTS || b == S_SPROUT + SPROUT_EMBER_FUNGUS ? B_EMBER_CAP : B_LEAVES;
+}
+
 static const char *new_name(Block b)
 {
+    if (b >= S_WILDS)
+        return wilds_name(b);
     if (b >= S_TROVE)
         return trove_name(b);
     if (b >= S_HOME)
@@ -141,6 +156,8 @@ const char *shape_name(Block b)
 
 Block shape_like(Block b)
 {
+    if (b >= S_WILDS)
+        return wilds_like(b);
     if (b >= S_TROVE)
         return trove_like(b);
     if (b >= S_HOME)
@@ -569,10 +586,39 @@ static int trove_parts(Block b, int joins, ShapePart *out)
     return n;
 }
 
+static int wilds_parts(Block b, ShapePart *out)
+{
+    int n = 0;
+    if (shape_gnarl(b)) {
+        const int on = b - S_GNARL;
+        out[n++] = cube_of(SPRITE + SPR_HEART_TOP + on, SPRITE + SPR_HEART_SIDE + on, SPRITE + SPR_HEART_TOP + on);
+    } else if (shape_hive(b)) {
+        const int side = (b - S_HIVE) & 3, wild = hive_wild(b), full = hive_honey(b) == HONEY_FULL;
+        const int front = 1 << (2 * (side < SIDE_N ? 0 : 2) + (side & 1));       /* (the way in has a picture of its own) */
+        out[n++] = wild ? cube_of(SPRITE + SPR_NEST_TOP, SPRITE + SPR_NEST_SIDE, SPRITE + SPR_NEST_BOTTOM) : cube_of(SPRITE + SPR_HIVE_END, SPRITE + SPR_HIVE_SIDE, SPRITE + SPR_HIVE_END);
+        out[n] = out[0];
+        out[0].hide = (uint8_t)front;
+        out[n].tex[1] = (uint16_t)(SPRITE + (wild ? SPR_NEST_FRONT : SPR_HIVE_FRONT) + full), out[n++].hide = (uint8_t)(63 & ~front);
+    } else if (shape_clutch(b)) {
+        static const uint8_t EGG[4][4] = {{5, 4, 4, 7}, {1, 8, 4, 5}, {11, 7, 3, 4}, {7, 11, 3, 4}};       /* from x, from z, so wide, so high */
+        const int k = b - S_CLUTCH, t = SPRITE + SPR_CLUTCH_0 + k / 4;
+        for (int i = 0; i <= (k & 3); i++) {
+            const uint8_t *const e = EGG[i];
+            out[n++] = box(e[0], 0, e[1], e[0] + e[2], e[3], e[1] + e[2], t, t, t);
+        }
+    } else {
+        const int s = SPR_BLUE_ROOTS + b - S_SPROUT;
+        out[n++] = sheet(PART_D1, 0, s), out[n++] = sheet(PART_D2, 0, s);
+    }
+    return n;
+}
+
 static int new_parts(Block b, int joins, ShapePart *out)
 {
     int n = 0;
-    if (b >= S_TROVE) {
+    if (b >= S_WILDS) {
+        return wilds_parts(b, out);
+    } else if (b >= S_TROVE) {
         return trove_parts(b, joins, out);
     } else if (b >= S_HOME) {
         return home_parts(b, joins, out);
@@ -969,6 +1015,9 @@ int shape_bumps(Block b, int joins, ShapeBox *out)
     } else if (shape_slab(b)) {
         const int up = slab_up(b) ? 8 : 0;
         out[n++] = sixteenths(0, up, 0, 16, up + 8, 16);
+    } else if (shape_wilds(b)) {
+        if (!shape_sprout(b))
+            out[n++] = shape_clutch(b) ? sixteenths(1, 0, 3, 15, 7, 15) : sixteenths(0, 0, 0, 16, 16, 16);
     } else if (shape_trove(b)) {
         if (!shape_skull(b))
             out[n++] = shape_vase(b) ? sixteenths(1, 0, 1, 15, 16, 15) : sixteenths(0, 0, 0, 16, 16, 16);
@@ -1049,8 +1098,8 @@ void shape_bounds(Block b, int joins, ShapeBox *out)
         *out = !at ? sixteenths(0, 0, 0, 16, 2, 16) : at == 5 ? sixteenths(0, 14, 0, 16, 16, 16) : side_box(at - 1, 2, 0, 16);
         return;
     }
-    if (shape_sapling(b) || shape_plant(b)) {
-        *out = sixteenths(3, 0, 3, 13, shape_plant(b) ? 11 : 13, 13);
+    if (shape_sapling(b) || shape_plant(b) || shape_sprout(b)) {
+        *out = sixteenths(3, 0, 3, 13, b == S_SPROUT + SPROUT_LOW ? 5 : shape_plant(b) ? 11 : 13, 13);
         return;
     }
     if (shape_hang(b) || shape_paint(b) || shape_rug(b) || shape_pot(b) || shape_campfire(b)) {

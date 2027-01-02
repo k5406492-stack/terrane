@@ -58,6 +58,9 @@ typedef struct {
                               * falling softly. The game sets them (brew.h) */
     int lift_ms;             /* a lurker's bolt (3.0): you rise, whether you want to or not */
     int jump_was;
+    int boost_ms;            /* a rocket pushes your wings on (3.2): left of it */
+    int look_rem[2];         /* ... and by pad or mouse: what that left over */
+    int scope;               /* a spyglass at your eye: turning is so many times slower */
 } Player;
 
 /* 0: the eyes keep level (no bob, no dip); for the pause menu's STEP SWAY button */

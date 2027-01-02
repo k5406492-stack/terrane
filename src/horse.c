@@ -16,7 +16,7 @@
 #define SAFE FIX(6)                   /* it falls so far without harm */
 
 /* your feet over its, when you sit (you.h: the hip is at 0.7) and how high both are together */
-static fix back_of(const Animal *a) { return a->kind == A_HORSE ? F(80) : F(48); }
+static fix back_of(const Animal *a) { return a->kind == A_WADER ? F(100) : a->kind == A_HORSE ? F(80) : F(48); }
 static fix high_of(const Animal *a) { return back_of(a) + F(165); }
 
 void horse_reset(Horse *h)
@@ -98,13 +98,13 @@ static int64_t root(int64_t v)
 static fix leap_speed(fix high) { return (fix)root((int64_t)2 * FALLS * high); }
 
 /* Is there ground within DROP blocks under (x, z), or a step up to it? (Water is no ground to a horse that trots.) */
-static int ground_ahead(const World *w, fix x, fix y, fix z)
+static int ground_ahead(const World *w, fix x, fix y, fix z, int wades)
 {
     const int bx = FLOOR(x), bz = FLOOR(z), at = FLOOR(y + F(10));
     for (int k = 1; k >= -DROP; k--) {
         const Block b = world_get(w, bx, at + k, bz);
         if (block_liquid(b))
-            return 0;
+            return wades && b == B_LAVA;
         if (block_solid(b))
             return 1;
     }
@@ -139,10 +139,11 @@ static void go_on(Game *g, Animal *a, int ms)
 {
     Horse *const h = &g->horse;
     const World *const w = &g->world;
+    const int wades = a->kind == A_WADER;
     const fix t = FIX_FRAC(ms, 1000), s = fsin(a->yaw), c = fcos(a->yaw), step = fmul(h->speed, t);
     const Block in = world_get(w, FLOOR(a->x), FLOOR(a->y + FIX_ONE), FLOOR(a->z)), low = world_get(w, FLOOR(a->x), FLOOR(a->y + F(20)), FLOOR(a->z));
     if (step) {
-        if (h->down && !h->gallop && h->speed > 0 && !block_liquid(low) && !ground_ahead(w, a->x + s * 3 / 4, a->y, a->z + c * 3 / 4))
+        if (h->down && !h->gallop && h->speed > 0 && !block_liquid(low) && !ground_ahead(w, a->x + s * 3 / 4, a->y, a->z + c * 3 / 4, wades))
             h->speed = 0;                               /* a drop: not at this pace */
         else if (slide(w, a, h->down, fmul(step, s), 0) + slide(w, a, h->down, 0, fmul(step, c)) == 2)
             h->speed = 0;
@@ -151,6 +152,8 @@ static void go_on(Game *g, Animal *a, int ms)
     if (block_wet(low)) {                               /* it swims, its back out of it */
         h->vy = toward(h->vy, block_wet(in) ? F(250) : 0, FIX(20) / 1000 * ms), h->top = a->y;
         h->speed = clampi(h->speed, -F(120), F(260));
+    } else if (wades && low == B_LAVA) {                /* (under it: up again) */
+        h->vy = F(300), h->top = a->y;
     } else {
         h->vy = h->vy - fmul(FALLS, t) < -FIX(40) ? -FIX(40) : h->vy - fmul(FALLS, t);
     }
@@ -158,6 +161,11 @@ static void go_on(Game *g, Animal *a, int ms)
     for (fix left = fmul(h->vy, t); left;) {
         const fix by = clampi(left, -FIX_ONE / 4, FIX_ONE / 4);
         left -= by;
+        const int to = FLOOR(a->y + by);
+        if (wades && by < 0 && to < FLOOR(a->y) && world_get(w, FLOOR(a->x), to, FLOOR(a->z)) == B_LAVA) {
+            a->y = FIX(to + 1), h->down = 1, h->vy = 0, h->top = a->y;      /* it stands on it, and so lands softly */
+            break;
+        }
         if (!body_touches(w, a->x, a->y + by, a->z, HALF, high_of(a), &e)) {
             a->y += by;
             continue;
@@ -177,7 +185,13 @@ static void go_on(Game *g, Animal *a, int ms)
             game_strike_animal(g, h->riding, points, a->x, a->z);
         }
     }
-    if (block_liquid(low) && !block_wet(low) && (h->burn_ms -= ms) <= 0) {
+    if (wades && h->down && world_get(w, FLOOR(a->x), FLOOR(a->y - F(5)), FLOOR(a->z)) == B_LAVA) {
+        if (a->saddle)
+            deed_do(g, DEED_WADER);
+        h->burn_ms = 500;
+        return;
+    }
+    if (!wades && block_liquid(low) && !block_wet(low) && (h->burn_ms -= ms) <= 0) {
         h->burn_ms = 500;
         game_hurt(g, 4, HURT_LAVA);
         game_strike_animal(g, h->riding, 4, a->x, a->z);
@@ -220,12 +234,22 @@ int horse_ride(Game *g, const Input *in, int dt)
             ride_out(g, x, y, z);
         return 1;
     }
+    const int wades = a->kind == A_WADER, rod = game_held(g) == I_FUNGUS_ROD;
     if (in->sneak && h->down) {
-        get_off(g);
-        return 1;
+        int dry = !wades;
+        for (int k = 0; k < 75 && !dry; k++) {          /* (not off it into the lava) */
+            const int x = FLOOR(a->x) + k % 5 - 2, y = FLOOR(a->y + F(30)) + k / 25 - 1, z = FLOOR(a->z) + k / 5 % 5 - 2;
+            dry = block_solid(world_get(&g->world, x, y - 1, z)) && !block_solid(world_get(&g->world, x, y, z)) && !block_liquid(world_get(&g->world, x, y, z)) &&
+                  !block_solid(world_get(&g->world, x, y + 1, z));
+        }
+        if (dry) {
+            get_off(g);
+            return 1;
+        }
+        game_note(g, "Not here: there is only lava");
     }
     dt = dt > 250 ? 250 : dt;
-    const int led = a->tame && a->saddle, was_at = FLOOR(a->x) ^ FLOOR(a->z) * 65536;
+    const int led = a->tame && a->saddle && (!wades || rod), was_at = FLOOR(a->x) ^ FLOOR(a->z) * 65536;
     h->turn = toward(h->turn, clampi(in->turn_x + in->move_x, -1, 1) * TURN, TURN * 5 * dt / 1000 + 1);
     p->yaw = (p->yaw + h->turn * dt / 1000 + in->look_dx) & ANGLE_MASK;
     p->pitch = clampi(p->pitch + in->look_dy + in->turn_y * DEG(90) * dt / 1000, -PITCH_MAX, PITCH_MAX);
@@ -237,15 +261,29 @@ int horse_ride(Game *g, const Input *in, int dt)
     if (in->move_z > 0 && !h->fwd_was)
         h->tap_ms = TAP_MS;
     h->fwd_was = in->move_z > 0;
+    h->dash_ms = h->dash_ms > dt ? h->dash_ms - dt : 0;
+    if (wades) {
+        h->gallop = 0;
+        if (rod && in->place_held && !h->use_was && !h->dash_ms) {     /* the fungus held out further: off it goes */
+            h->dash_ms = 4000;
+            if (g->mode == MODE_SURVIVAL && slot_wear(&g->inv[g->slot], 1, game_rnd(g) >> 4))
+                game_note(g, "Your fungus rod is worn through");
+        }
+        h->use_was = in->place_held;
+    }
     int want = a->yaw, turned;
     fix fast = 0;
     if (led) {
-        const fix most = F(10) * a->pace, trot = most * 6 / 10 < F(520) ? most * 6 / 10 : F(520);
+        const fix most = wades ? F(260) : F(10) * a->pace, trot = most * 6 / 10 < F(520) ? most * 6 / 10 : F(520);
         fast = in->move_z > 0 ? h->gallop ? most : trot : in->move_z < 0 ? -F(120) : 0;
+        if (wades && fast > 0)
+            fast = (world_get(&g->world, FLOOR(a->x), FLOOR(a->y - F(5)), FLOOR(a->z)) == B_LAVA ? F(480) : F(260)) * (h->dash_ms ? 7 : 4) / 4;
         if (fast || h->speed || size_of(turn_to(a->yaw, p->yaw)) > DEG(70))
             want = p->yaw;
         /* the jump: the longer you gather, the higher */
-        if (in->jump && h->down)
+        if (wades)
+            ;
+        else if (in->jump && h->down)
             h->gather_ms = h->gather_ms + dt < GATHER_MS ? h->gather_ms + dt : GATHER_MS;
         else if (h->gather_ms) {
             if (h->down && !in->jump)
@@ -256,7 +294,7 @@ int horse_ride(Game *g, const Input *in, int dt)
         a->walk_ms -= dt;
         if (a->walk_ms <= 0)
             a->walk_ms = 500 + (int)(game_rnd(g) % 900u), a->want = (int)(game_rnd(g) & ANGLE_MASK);
-        want = a->want, fast = a->tame ? FIX_ONE : F(450);
+        want = a->want, fast = wades ? F(60) : a->tame ? FIX_ONE : F(450);
     }
     const int before = a->yaw, off = turn_to(a->yaw, want);
     a->yaw = (want - ease_to(off, 0, FOLLOW, dt)) & ANGLE_MASK;
@@ -328,9 +366,31 @@ int horse_use(Game *g, int i, int item, const char **note)
         *note = "You take the lead off";
         return 1;
     }
+    const int sneak = g->player.sneaking;
+    if (a->kind == A_WADER && !a->baby_ms && (item == I_SADDLE || (a->saddle && !animal_likes(a->kind, item)))) {
+        if (item == I_SADDLE && !a->saddle) {
+            if (!a->kept && animals_kept(&g->animals) >= KEPT_MOST) {
+                *note = "You keep enough animals";
+                return 1;
+            }
+            game_use_one(g), g->changes++;
+            a->saddle = a->tame = a->kept = 1;
+            *note = "Saddled. A fungus on a rod shows it the way";
+        } else if (sneak) {
+            if (bag_takes(g, I_SADDLE)) {
+                a->saddle = 0, g->changes++;
+                *note = "You take it off";
+            } else {
+                *note = "Your bag is full";
+            }
+        } else if (g->boats.riding < 0 && g->carts.riding < 0) {
+            get_on(g, i);
+            *note = item == I_FUNGUS_ROD ? "It goes where you look. Enter: faster" : "Hold a fungus on a rod, and it goes where you look";
+        }
+        return 1;
+    }
     if (!animal_horse(a->kind))
         return 0;
-    const int sneak = g->player.sneaking;
     if (item == I_SADDLE || (item >= I_BARDING && item <= I_BARDING + 2)) {
         const int k = item == I_SADDLE ? 0 : item - I_BARDING + 1;
         if (!a->tame || a->baby_ms) {

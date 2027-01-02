@@ -18,6 +18,7 @@ typedef struct {
     fix speed, vy, top;           /* along the way it faces; up; the highest since it last stood */
     int down, gallop, tap_ms, fwd_was, jump_was;
     int burn_ms;
+    int dash_ms, use_was;         /* a wader: in a hurry for so long; Enter was down */
 } Horse;
 
 #define GATHER_MS 900

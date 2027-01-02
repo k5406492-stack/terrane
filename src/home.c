@@ -2,6 +2,7 @@
 #include "game.h"
 #include "bag.h"
 #include "trove.h"
+#include "wilds.h"
 #include <string.h>
 
 static const uint8_t RIGHT_OF[4] = {[SIDE_W] = SIDE_S, [SIDE_E] = SIDE_N, [SIDE_N] = SIDE_W, [SIDE_S] = SIDE_E};     /* of who looks that way (yaw 0 is south, and turns to the east) */
@@ -37,6 +38,8 @@ static int firm(const World *w, int x, int y, int z) { return block_solid(get(w,
 
 int home_stands(const World *w, Block b, int x, int y, int z)
 {
+    if (shape_wilds(b))
+        return wilds_stands(w, b, x, y, z);
     if (shape_trove(b))
         return 1;
     const Block under = get(w, x, y - 1, z);
@@ -79,6 +82,8 @@ static int is_free(const Game *g, int x, int y, int z)
 
 int home_lay(Game *g, int item, int x, int y, int z, int side, int against, int up, const char **note)
 {
+    if (shape_wilds((Block)item_shape(item)))
+        return wilds_lay(g, item, side, against, up, note);
     if (shape_trove((Block)item_shape(item)))
         return trove_lay(g, item, side, against, up, note);
     World *const w = &g->world;
@@ -174,7 +179,7 @@ void home_laid(Game *g, Block b, int item, int x, int y, int z)
 {
     if (shape_trove(b))
         trove_laid(g, b, x, y, z);
-    if (!shape_home(b) || shape_trove(b))
+    if (!shape_home(b) || shape_trove(b) || shape_wilds(b))
         return;
     const uint32_t box = g->home_put.enchant;
     const int wear = g->home_put.wear;
@@ -213,6 +218,10 @@ static void fall_item(Game *g, int item, int n, int x, int y, int z)
 
 void home_lost(Game *g, Block b, int x, int y, int z, int fall)
 {
+    if (shape_wilds(b)) {
+        wilds_lost(g, b, x, y, z, fall);
+        return;
+    }
     if (shape_trove(b)) {
         trove_lost(g, b, x, y, z, fall);
         return;
@@ -383,6 +392,8 @@ static int use_fire(Game *g, Block b, int item)
 
 int home_use(Game *g, Block b, int press)
 {
+    if (shape_wilds(b))
+        return wilds_use(g, b, press);
     if (shape_trove(b))
         return trove_use(g, b, press);
     static const char *const TIPS[] = {
@@ -476,6 +487,8 @@ int home_use(Game *g, Block b, int press)
 
 const char *home_hint(const Game *g, Block b)
 {
+    if (shape_wilds(b))
+        return wilds_hint(g, b);
     if (shape_trove(b))
         return trove_hint(g, b);
     const int item = game_held(g);

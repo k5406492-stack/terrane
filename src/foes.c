@@ -109,6 +109,8 @@ static const struct {
     [F_BLIGHT] = {"Blight", S_SWOOPS, 255, 8, 70, 56, 10, 0, 16, 9, 0, 0, 0, 1, 0, 0, PACE(70, 80), DEG(160), 0, 0, 0, 0},
     [F_GALE] = {"Gale", S_THROWS, 30, 1, 20, 28, 5, 0, 16, 1, 1, 0, 0, 0, 500, 1500,
                 PACE(12, 26), DEG(360), I_GALE_ROD, 1, 2, I_GALE_ROD},
+    [F_GNARL] = {"Gnarl", S_BITES, 10, 4, 24, 42, 6, 16, 16, 9, 1, 12, 130, 0, 450, 1000,
+                 PACE(10, 34), DEG(300), I_RESIN, 1, 2, I_RESIN},
 #undef PACE
 };
 
@@ -382,7 +384,7 @@ static void burst_colour(int kind, int *r, int *g, int *b)
         {84, 80, 92}, {236, 120, 40}, {92, 86, 102},
         {255, 164, 52}, {240, 214, 206}, {214, 140, 118}, {150, 60, 52},
         [F_AXER] = {96, 112, 122}, {60, 58, 72}, {160, 184, 202}, {96, 96, 94}, {214, 140, 118}, {178, 102, 82}, {92, 142, 128}, {176, 170, 146}, {214, 196, 226},
-        [F_BLIGHT] = {58, 54, 62}, [F_GALE] = {178, 206, 226}};
+        [F_BLIGHT] = {58, 54, 62}, [F_GALE] = {178, 206, 226}, [F_GNARL] = {112, 102, 98}};
     *r = C[kind][0], *g = C[kind][1], *b = C[kind][2];
 }
 
@@ -934,6 +936,23 @@ static void in_the_water(Foes *z, Foe *f, const World *w, const Prey *you, const
     }
 }
 
+void foes_crumble(Foes *z, int i, Chips *chips)
+{
+    Foe *f = &z->f[i];
+    if (!f->alive || f->dying_ms)
+        return;
+    f->dying_ms = DYING_MS, f->ms = 0;
+    puff(f, chips, 12);
+}
+
+int foes_watched(const Foe *f, const World *w, const Prey *you)
+{
+    const fix dx = f->x - you->x, dz = f->z - you->z;
+    if (size_of(turn_to(you->yaw, heading(dx, dz))) > DEG(40))
+        return 0;
+    return in_view(w, f->x, f->y + tall_of(f) * 7 / 8, f->z, you) || in_view(w, f->x, f->y + tall_of(f) / 3, f->z, you);
+}
+
 void foes_shove(Foes *z, int i, int level)
 {
     Foe *f = &z->f[i];
@@ -1076,6 +1095,10 @@ static void step(Foes *z, Foe *f, const World *w, const Prey *you, Chips *chips,
     Aim a = {.to = heading(dx, dz), .dy = you->y - f->y};
     a.d = fmul(dx, fsin(a.to)) + fmul(dz, fcos(a.to));
     a.off = size_of(turn_to(f->yaw, a.to));
+    if (f->kind == F_GNARL && foes_watched(f, w, you)) {        /* not a twig of it stirs */
+        f->speed = 0, f->seen = 1, f->lost_ms = 0, f->look_ms = 0;
+        return;
+    }
 
     /* does it see you? looked at three times a second */
     f->look_ms -= dt;
@@ -1185,6 +1208,10 @@ static int kind_for(const World *w, Block ground, int under, int y, uint32_t r)
             LIST(F_CINDER, F_CINDER, F_KNIGHT, F_MAGMA, F_CINDER);
         if (ground == B_EMBER_MOSS)
             LIST(F_TUSKER, F_TUSKER, F_DRIFTER, F_MAGMA, F_BOAR, F_TUSKER, F_BOAR);
+        if (ground == B_GLOW_MOSS)
+            LIST(F_WRAITH);
+        if (ground == B_BASALT || ground == B_CINDER)
+            LIST(F_MAGMA, F_MAGMA, F_MAGMA, F_DRIFTER);
         LIST(F_TUSKER, F_MAGMA, F_DRIFTER, F_TUSKER, F_MAGMA, F_DRIFTER, F_SKELETON);
     }
     if (under && (y < 16 || w->realm == REALM_DEEPS))
@@ -1310,7 +1337,8 @@ static void try_spawn(Foes *z, const World *w, const Prey *you)
 
 int foes_near(Foes *z, const World *w, int kind, int x, int y, int zz, int r, Chips *chips)
 {
-    for (int k = 0; k < 24 && foes_count(z) < FOES_MOST; k++) {
+    const int most = FOES_MOST + (kind == F_GNARL) * 2;          /* (its heart calls it whoever else is about) */
+    for (int k = 0; k < 24 && foes_count(z) < most; k++) {
         const int dx = rnd_in(z, -r, r), dz = rnd_in(z, -r, r);
         if (abs(dx) < 2 && abs(dz) < 2)
             continue;
@@ -1318,7 +1346,7 @@ int foes_near(Foes *z, const World *w, int kind, int x, int y, int zz, int r, Ch
         if (at < 0)
             continue;
         const int i = foes_put(z, kind, FIX(x + dx) + FIX_ONE / 2, FIX(at), FIX(zz + dz) + FIX_ONE / 2, (int)(rnd(z) & ANGLE_MASK));
-        if (i >= 0)
+        if (i >= 0 && chips)
             puff(&z->f[i], chips, 8);
         return i;
     }

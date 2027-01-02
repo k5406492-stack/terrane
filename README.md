@@ -7,6 +7,10 @@ A first-person 3D block-building game for the TI-Nspire CX II calculator, writte
 
 | | |
 |---|---|
+| ![A gnarl in the pale woods at night](docs/gnarl.png) | ![Bees at their nest, and tumblers](docs/bees.png) |
+| ![The blue forest of the Ember](docs/blue_forest.png) | ![The broken rock, low over the lava](docs/broken_rock.png) |
+| ![Riding a wader over the lava](docs/wader.png) | ![White bears in the snow](docs/bears.png) |
+| ![Through a spyglass](docs/spyglass.png) | ![Frogs in the marsh](docs/frogs.png) |
 | ![The Blight, come down](docs/blight.png) | ![The Blight above you, shooting skulls](docs/blight_sky.png) |
 | ![A beacon's light over the hills](docs/beacon.png) | ![Choosing what a beacon gives](docs/beacon_screen.png) |
 | ![The raiders' mansion](docs/mansion.png) | ![A raider in its corridor](docs/mansion_raider.png) |
@@ -47,7 +51,7 @@ A first-person 3D block-building game for the TI-Nspire CX II calculator, writte
 | ![A portal in the Ember, and a tusker](docs/portal.png) | ![An Ember fortress, a drifter and a cinder wisp](docs/fortress.png) |
 | ![The bag, with what you wear and the recipes](docs/bag.png) | ![Crafting at a workbench](docs/crafting.png) |
 | ![Goats in a blossom grove](docs/blossom.png) | ![Everything there is, in creative](docs/creative.png) |
-| ![A bone knight in the Netherglow](docs/hollow.png) | |
+| ![A bone knight in the Netherglow](docs/hollow.png) | ![Rockets bursting at night](docs/rockets.png) |
 
 ![All the animals and monsters](docs/creatures.png)
 
@@ -68,7 +72,7 @@ picture; shown at twice the calculator's 320 x 240. Some of the pictures further
 - Weather: rain, snow that settles and goes again, thunderstorms, now and then a rainbow; phases of the moon and northern
   lights over cold land. Water and lava move, plants lean with the wind, and there are sparks, smoke, petals and ash.
 - Survival (gather, craft, eat, mind the drops) or creative (any block, any time, and flying), on four levels from Peaceful to Hard.
-- Up to five worlds, each with a name, a seed you can type, and a choice whether you keep your things when you die; 56 advancements.
+- Up to five worlds, each with a name, a seed you can type, and a choice whether you keep your things when you die; 64 advancements.
 - Hunger, food and cooking; a furnace that smelts ore; beds, torches and four sets of armour.
 - Farming: till, sow and reap wheat, carrots, potatoes, melons and pumpkins, plant saplings, breed animals and shear sheep.
 - Slabs and stairs of seventeen materials, walls, fences and gates, trapdoors, doors and ladders, signs you can write on; broken blocks drop small items; rain and snow.
@@ -84,7 +88,9 @@ picture; shown at twice the calculator's 320 x 240. Some of the pictures further
 - Raids: strike down a raiders' captain, and the next village you enter is attacked in waves.
 - Horses and donkeys to tame, ride, saddle and breed; wolves, cats, foxes and parrots to win over.
 - To furnish a house: item frames, paintings, banners, armour stands, flower pots, campfires, beds and rugs in colours.
-- Twenty-nine kinds of monsters in survival: zombies, skeletons, spiders, slimes, witches and more, at night, in
+- Bees with nests, and hives you build for their honey; white bears, which leave you alone unless you go near a cub or
+  strike one; frogs; tumblers in coats to suit their land; shellbacks that lay eggs in the sand.
+- Thirty kinds of monsters in survival: zombies, skeletons, spiders, slimes, witches and more, at night, in
   caves, in deep water and in the two worlds below. Lanterns, villages and closed houses keep them
   away, and the Peaceful level stops them. A puffcap's burst breaks blocks. Make a sword
   before the first night: bare hands hardly hold them off.
@@ -99,6 +105,10 @@ picture; shown at twice the calculator's 320 x 240. Some of the pictures further
 - A second boss you call yourself, the Blight: four ash sand in a T and three dark skulls on top. The night star it
   leaves makes a beacon, which stands on a pyramid of iron, gold or crystal blocks, lights up the sky and makes you
   quicker, tougher or stronger nearby.
+- The gnarl, in the pale woods at night: it moves only while you don't look at it, and no blow hurts it while its heart
+  beats in a tree nearby. Break the heart.
+- Rockets: they push you along on your wings, load a crossbow, and burst over the land in colours.
+- A spyglass that brings far land six times nearer.
 - A raiders' mansion in the dark woods, three floors of rooms, and a map to it from a villager.
 - Trial chambers deep underground: cages that send monsters at you two at a time, vaults to open with the keys
   they pay, and a mace that strikes harder the further you fall.
@@ -115,7 +125,8 @@ picture; shown at twice the calculator's 320 x 240. Some of the pictures further
   monster cages, and a buried city in the dark, where horns and sensors listen for your steps: sneak, or something wakes.
 - A second world below, the Netherglow: stand in a ring of eight rift stones for two seconds.
 - A third one, the Ember: build a frame of obsidian (4 wide, 5 high), light it with a lighter and
-  stand in it. Lava, fortresses, a hold full of tuskers, and folk who barter for gold.
+  stand in it. Lava, fortresses, a hold full of tuskers, and folk who barter for gold. In worlds begun with 3.2 or later
+  also a blue forest and broken black rock. Saddle a wader, hold a fungus on a rod, and it carries you over the lava.
 - Texture packs: `tools/make_textures.py` turns a pack you have (or your own PNGs) into
   `terrane_textures.tns`; put it beside the game. Creatures wear the pack's pictures too. None comes with it, and one made from somebody's pack is for yourself.
 - A first-person view, or your character seen from behind or in front.
@@ -134,7 +145,8 @@ and Ndless r2022**; other models and versions may or may not work.
 
 The game writes its worlds next to itself, the first as `terrane_world.tns`. Worlds from older versions
 open in this one, but once it has saved a world, no older version can open it any more: keep a copy if you
-want to go back. New kinds of places come only in new worlds: the mansion, trial chambers and things to dig up
+want to go back. New kinds of places come only in new worlds: the Ember's blue forest and
+broken rock in worlds begun with 3.2 or later, the mansion, trial chambers and things to dig up
 in worlds begun with 3.1 or later, and End cities, the temple under the sea, the hold and furnished village
 houses in worlds begun with 3.0 or later.
 
@@ -154,6 +166,7 @@ unplug the cable and turn the calculator off and on.
 | 8 4 6 2, in a minecart | 8 and 2 give it a push the way you look, 4 and 6 turn your head; Shift gets out |
 | Enter, on a horse or donkey | get on (a wild one throws you until it trusts you) |
 | 8 4 6 2, riding | trot and steer, with a saddle; 8 twice quickly to gallop; hold 5 and let go to leap; Shift gets off |
+| Enter, riding a wader, with a fungus on a rod | faster for a while (it goes where you look as long as you hold the rod) |
 | Enter, on a pet of yours | sit, or come along again; with Shift, a parrot gets on your shoulder |
 | Letters, at a sign or a world's name | write |
 | Enter, with a Seeker's Eye or a pearl | throw it: the eye flies towards a stronghold, the pearl takes you where it lands |
@@ -162,6 +175,9 @@ unplug the cable and turn the calculator off and on.
 | Enter, held | eat; drink; draw the bow (let go to shoot) |
 | Enter, held, with a crossbow | load it; then a press shoots |
 | Enter, held, with a brush | brush off loose sand or gravel, until what lies in it comes out |
+| Enter, with a rocket | on your wings: a push; else at a block: it goes up and bursts. Beside a crossbow in the hotbar it is what gets loaded |
+| Enter, held, with a spyglass | look through it |
+| Enter, with shears or a bottle, at a nest or hive full of honey | take honeycomb, or honey (a campfire under it keeps the bees calm) |
 | Enter, with a wind charge | throw it: at your feet it throws you up |
 | Enter, at a beacon | choose what it gives |
 | Enter, held, with a sword | block, if a shield is on your arm (put it there with Enter, or in the bag) |

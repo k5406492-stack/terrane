@@ -21,6 +21,9 @@ int worldgen_hollow_floor(uint32_t seed, int x, int z);
  * ground (under the lava, or in it, where that is lower) and the first of its rock sky. */
 #define EMBER_LAVA 10
 int worldgen_ember_floor(uint32_t seed, int x, int z, int *ceil);
+/* Which of its lands that is. */
+enum { EK_ROCK, EK_FOREST, EK_SANDS, EK_BLUE, EK_BROKEN, EMBER_LANDS };
+int worldgen_ember_land(uint32_t seed, int x, int z);
 /* The fortress of 128 x 128 area (ax, az), if it has one: its middle, and its floor's height. */
 #define FORT_FLOOR 24
 int worldgen_fortress(uint32_t seed, int ax, int az, int *x, int *z);
@@ -147,8 +150,10 @@ int worldgen_height(uint32_t seed, int x, int z);
  * walls, cities and plants at the World's End (city_gen.h), and more in the buried city.
  *
  * The one with trials (3.1) has things lost in loose sand, villages under the snow and the leaves, trial
- * chambers in the Deeps, and a mansion in some dark woods. */
-enum { LAND_FIRST, LAND_WIDE, LAND_RICH, LAND_LUSH, LAND_DEEP, LAND_FULL, LAND_HOMES, LAND_TRIALS, LAND_KINDS, LAND_NEW = LAND_TRIALS };
+ * chambers in the Deeps, and a mansion in some dark woods.
+ *
+ * The wild one (3.2) has two more lands in the Ember, the blue forest and the broken rock, and small things growing in its forests. */
+enum { LAND_FIRST, LAND_WIDE, LAND_RICH, LAND_LUSH, LAND_DEEP, LAND_FULL, LAND_HOMES, LAND_TRIALS, LAND_WILDS, LAND_KINDS, LAND_NEW = LAND_WILDS };
 void worldgen_set_land(int kind);
 int worldgen_land_kind(void);
 /* The same before any village levelled it (village.c asks this to see where one fits). */

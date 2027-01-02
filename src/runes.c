@@ -7,7 +7,7 @@ int enchant_fits(int item, int kind)
 {
     int level;
     const int tool = item_tool(item, &level), dig = tool == TOOL_PICK || tool == TOOL_AXE || tool == TOOL_SPADE;
-    const int bow = item == I_BOW || item == I_CROSSBOW || item == I_LOADED, trident = item == I_TRIDENT;
+    const int bow = item == I_BOW || item == I_CROSSBOW || item == I_LOADED || item == I_ROCKET_BOW, trident = item == I_TRIDENT;
     if (item == I_BOOK || item == I_RUNE_BOOK)
         return kind > E_NONE && kind < ENCHANTS;
     switch (kind) {
@@ -178,6 +178,12 @@ int item_whole(int block)
     }
     if (block == S_SENSOR || block == S_SENSOR + 1)
         return I_SENSOR;
+    if (shape_gnarl((Block)block))
+        return I_HEART;
+    if (shape_hive((Block)block))
+        return hive_wild((Block)block) ? I_NEST : I_HIVE;
+    if (shape_clutch((Block)block))
+        return I_CLUTCH;
     if (shape_cluster((Block)block))
         return I_CLUSTER;
     return block < B_COUNT && !block_liquid((Block)block) && item_valid(ITEM_OF(block)) && item_is_block(ITEM_OF(block)) ? ITEM_OF(block) : 0;

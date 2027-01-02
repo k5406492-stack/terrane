@@ -65,7 +65,7 @@ static void game_reset(Game *g, int mode)
     g->skip_ms = 0;
     g->chest = g->oven = -1, g->chest_new = g->chest_moved = g->runes = g->anvil = g->trade = g->bench = g->shelves = g->book_row = 0;
     g->box = BOX_CHEST, g->chest2 = g->sign = -1, g->sign_line = 0;
-    g->food = FOOD_MAX, g->sated = SATED_MAX / 4, g->tired = g->eat_ms = g->draw_ms = g->use_held = g->hurt_rest = g->tired_rest = 0;
+    g->food = FOOD_MAX, g->sated = SATED_MAX / 4, g->tired = g->eat_ms = g->draw_ms = g->spying = g->use_held = g->hurt_rest = g->tired_rest = 0;
     g->xp = 0, g->sleep_ms = 0;
     g->has_bed = g->bed_realm = g->bed_x = g->bed_y = g->bed_z = 0;
     drops_reset(&g->drops, g->world.seed), growth_reset(&g->growth, g->world.seed), leaves_reset(&g->leaves, g->world.seed);
@@ -93,7 +93,7 @@ static void game_reset(Game *g, int mode)
     horse_reset(&g->horse), raid_reset(&g->raid), boats_reset(&g->boats), carts_reset(&g->carts), fish_reset(&g->fishing), falls_reset(&g->falls);
     memset(&g->hunt, 0, sizeof g->hunt);
     g->map_open = g->map_drawn = 0;
-    g->gate = (Gate){0}, dragon_reset(&g->dragon), memset(&g->blight, 0, sizeof g->blight), memset(&g->beacons, 0, sizeof g->beacons), memset(&g->trials, 0, sizeof g->trials), memset(&g->manor, 0, sizeof g->manor), g->ending = g->wings_ms = 0;
+    g->gate = (Gate){0}, dragon_reset(&g->dragon), memset(&g->blight, 0, sizeof g->blight), memset(&g->beacons, 0, sizeof g->beacons), memset(&g->trials, 0, sizeof g->trials), memset(&g->wilds, 0, sizeof g->wilds), memset(&g->manor, 0, sizeof g->manor), g->ending = g->wings_ms = 0;
     fx_clear(&g->fx), g->flasks = (Flasks){0}, g->stand = -1, g->guard_ms = g->load_ms = 0;
     g->clock_off = 0;
     memset(g->name, 0, sizeof g->name), g->drops_all = 0, g->days = g->played = g->slain = 0;
@@ -198,7 +198,7 @@ static int open_yaw(const Game *g)
         const int at = (DEG(45) + k * (ANGLE_STEPS / 16)) & ANGLE_MASK;
         int sum = 0;
         for (int s = -2; s <= 2; s++) {
-            Camera c = {g->player.x, g->player.y + P_EYE, g->player.z, (at + s * DEG(18)) & ANGLE_MASK, DEG(2)};
+            Camera c = {g->player.x, g->player.y + P_EYE, g->player.z, (at + s * DEG(18)) & ANGLE_MASK, DEG(2), 0};
             fix x, y, z;
             camera_forward(&c, &x, &y, &z);
             const Pick p = world_pick(&g->world, c.x, c.y, c.z, x, y, z, FIX(40));
@@ -657,7 +657,7 @@ void game_gate(Game *g)
 
 Camera game_camera(const Game *g)
 {
-    Camera c = {g->player.x, g->player.y + player_eye(&g->player), g->player.z, g->player.yaw, g->player.pitch};
+    Camera c = {g->player.x, g->player.y + player_eye(&g->player), g->player.z, g->player.yaw, g->player.pitch, 0};
     return c;
 }
 
@@ -714,7 +714,7 @@ static fix view_room(const World *w, const Camera *c, const fix off[3], int step
 static Camera view_shoulder(const Game *g, fix over, fix back[3])
 {
     const Player *p = &g->player;
-    Camera c = {p->x, p->y + P_EYE, p->z, p->yaw, p->pitch};
+    Camera c = {p->x, p->y + P_EYE, p->z, p->yaw, p->pitch, 0};
     if (g->view == CAM_FRONT)
         c.yaw = (c.yaw + ANGLE_STEPS / 2) & ANGLE_MASK, c.pitch = -c.pitch / 2 - DEG(8);
     fix fx, fy, fz;
@@ -742,6 +742,11 @@ static fix view_clear(const Game *g, fix over)
 
 int game_view_camera(const Game *g, Camera *c)
 {
+    if (g->spying && !g->knocked_out) {
+        *c = game_camera(g);
+        c->zoom = SPY_ZOOM;
+        return 0;
+    }
     if (g->view != CAM_EYES && !g->knocked_out && !g->view_in_ms) {
         fix back[3];
         *c = view_shoulder(g, g->view_over, back);
@@ -969,7 +974,7 @@ static void animal_struck(Game *g, int i, int points, int plenty, fix px, fix pz
 static void held_becomes(Game *g, int item);
 
 /* a bow, or a crossbow, loaded or not */
-static int shoots(int item) { return item == I_BOW || item == I_CROSSBOW || item == I_LOADED || item == I_TRIDENT; }
+static int shoots(int item) { return item == I_BOW || item == I_CROSSBOW || item == I_LOADED || item == I_ROCKET_BOW || item == I_TRIDENT; }
 
 static void act_on_animal(Game *g, const Input *in)
 {
@@ -1035,13 +1040,17 @@ static void act_on_animal(Game *g, const Input *in)
             const int pet = kind == A_WOLF || kind == A_CAT || kind == A_PARROT;
             use_one(g);
             g->changes++;
-            snprintf(note, sizeof note, fed == 2 ? "The %s sniffs at you. Another?" : pet && !a->love_ms ? "The %s is yours. Use it: it sits" : !a->kept ? "The %s follows you. You keep enough" : a->baby_ms ? "The young %s grows"
+            snprintf(note, sizeof note, fed == 2 ? "The %s sniffs at you. Another?" : pet && !a->love_ms ? "The %s is yours. Use it: it sits" : !a->kept && kind != A_BEE ? "The %s follows you. You keep enough" : a->baby_ms ? "The young %s grows"
                      : a->love_ms ? "The %s follows you. Feed another" : "The %s follows you", animal_name(kind));
         } else if ((fed = animals_tell(&g->animals, i)) >= 0) {
             g->changes++;
             snprintf(note, sizeof note, fed ? "The %s stays here" : "The %s comes with you", animal_name(kind));
         } else if (animal_drifts(kind)) {
             snprintf(note, sizeof note, "A %s", animal_name(kind));
+        } else if (kind == A_BEAR) {
+            snprintf(note, sizeof note, "It growls. Keep away from its cubs");
+        } else if (kind == A_SHELLBACK && g->animals.a[i].eggs) {
+            snprintf(note, sizeof note, "She looks for sand to lay her eggs in");
         } else {
             snprintf(note, sizeof note, "It would like %s", item_name(animal_food(kind)));
         }
@@ -1302,6 +1311,10 @@ static int foe_hit(Game *g, int i, int points, int force, int plenty, fix px, fi
     int item, n;
     const int kind = f->kind, whole = foe_health(f);
     const fix fx = f->x, fy = f->y, fz = f->z;
+    if (wilds_tied(g, i, 1)) {                          /* a gnarl: it is its heart you have to find */
+        g->foe_ms = FOE_SHOWN_MS, g->foe_kind = kind, g->foe_of = whole, g->foe_hp = f->hp;
+        return 0;
+    }
     const int gone = foes_strike(&g->foes, i, points, px, pz, &g->chips, &item, &n);
     if (force && !gone)
         foes_shove(&g->foes, i, force);
@@ -1348,7 +1361,7 @@ static void defenders(Game *g)
             const Foe *f = &g->foes.f[k];
             const fix dx = f->x > a->x ? f->x - a->x : a->x - f->x, dz = f->z > a->z ? f->z - a->z : a->z - f->z;
             const fix dy = f->y > a->y ? f->y - a->y : a->y - f->y, d = dx > dz ? dx : dz;
-            if (f->alive && !f->dying_ms && f->kind != F_PUFFCAP && (f->kind != F_TUSKER || f->cross) && d < best && dy < FIX(3))
+            if (f->alive && !f->dying_ms && f->kind != F_PUFFCAP && f->kind != F_GNARL && (f->kind != F_TUSKER || f->cross) && d < best && dy < FIX(3))
                 best = d, at = k;
         }
         if (at < 0)
@@ -1379,14 +1392,72 @@ static void animal_struck(Game *g, int i, int points, int plenty, fix px, fix pz
         drops_xp(&g->drops, left.xp, was.x, was.y + FIX_ONE / 4, was.z);
 }
 
+/* ---- fireworks (3.2) ---- */
+
+static const uint8_t STARS[8][3] = {{255, 84, 64}, {255, 204, 72}, {120, 232, 110}, {96, 170, 255}, {214, 120, 255}, {250, 250, 250}, {255, 150, 60}, {110, 240, 236}};
+
+/* One bursts: a ball of stars in two colours, and from a crossbow it hurts all that is near. */
+static void rocket_bursts(Game *g, fix x, fix y, fix z, int shot)
+{
+    const uint32_t r = rnd(g) >> 6;
+    const uint8_t *const a = STARS[r & 7], *const b = STARS[(r >> 3) % 3 ? r >> 5 & 7 : r & 7];
+    motes_burst(&g->motes, x, y, z, shot ? 1000 : 1500, RGB(a[0], a[1], a[2]), RGB(b[0], b[1], b[2]), shot ? 32 : 60);
+    for (int i = 0; i < FOES_MAX && shot; i++) {
+        const Foe *f = &g->foes.f[i];
+        const fix dx = f->x > x ? f->x - x : x - f->x, dy = f->y + FIX_ONE > y ? f->y + FIX_ONE - y : y - f->y - FIX_ONE, dz = f->z > z ? f->z - z : z - f->z;
+        const fix d = dx > dz ? dx > dy ? dx : dy : dz > dy ? dz : dy;
+        if (f->alive && !f->dying_ms && d < FIX(4))
+            foe_struck(g, i, d < FIX(2) ? 11 : 7, 1, 0, x, z);
+    }
+}
+
+/* One set off in your hand: on wings it takes you along, else it goes up from where you look. */
+static void rocket_use(Game *g)
+{
+    const Pick *const t = &g->target;
+    Player *const p = &g->player;
+    g->place_wait = ACT_REPEAT_MS;
+    if (p->gliding) {
+        p->boost_ms = 1500;
+        motes_add(&g->motes, M_CLOUD, p->x, p->y, p->z, FIX_ONE / 3, 120, 0, 6);
+        deed_do(g, DEED_ROCKET);
+    } else if (t->hit) {
+        const fix x = FIX(t->x) + FIX_ONE / 2 + t->nx * FIX_FRAC(7, 10), z = FIX(t->z) + FIX_ONE / 2 + t->nz * FIX_FRAC(7, 10);
+        const fix y = FIX(t->y) + (t->ny > 0 ? FIX_ONE + FIX_ONE / 4 : t->ny < 0 ? -FIX_ONE / 2 : FIX_ONE / 2);
+        arrows_rocket(&g->arrows, x, y, z, (fix)(rnd(g) >> 8) % FIX_ONE - FIX_ONE / 2, FIX(8), (fix)(rnd(g) >> 8) % FIX_ONE - FIX_ONE / 2, 1,
+                      1200 + (int)(rnd(g) >> 8) % 600);
+    } else {
+        return;
+    }
+    hand_do(&g->hand, HAND_PUT);
+    use_one(g);
+}
+
+/* Their trails, and yours. */
+static void rocket_trails(Game *g, int dt)
+{
+    for (int i = 0; i < ARROWS_MAX; i++) {
+        const Arrow *const a = &g->arrows.a[i];
+        if (a->ms && a->rocket)
+            motes_add(&g->motes, M_SPARK, a->x, a->y - (a->rocket == 1 ? FIX_ONE / 4 : 0), a->z, FIX_ONE / 12, 160, 0, 1 + dt / 40);
+    }
+    if (g->player.boost_ms > 0)
+        motes_add(&g->motes, M_SPARK, g->player.x, g->player.y + FIX_ONE / 4, g->player.z, FIX_ONE / 4, 300, 0, 1 + dt / 40);
+}
+
 /* your arrows: on their way, and what they hit */
 static void arrows(Game *g, int dt)
 {
+    rocket_trails(g, dt);
     ArrowHit hit[ARROWS_MAX];
     trident_flies(g);
     const int n = arrows_update(&g->arrows, &g->world, &g->foes, &g->animals, dt, hit, ARROWS_MAX);
     for (int i = 0; i < n; i++) {
         const ArrowHit *h = &hit[i];
+        if (h->rocket) {
+            rocket_bursts(g, h->x, h->y, h->z, h->rocket == 2);
+            continue;
+        }
         if (h->foe >= 0 && g->foes.f[h->foe].kind == F_GALE && !h->trident) {          /* (it blows them back) */
             if (!foes_return(&g->foes, h->foe, g->player.x, g->player.y + FIX_ONE, g->player.z))
                 drops_item(&g->drops, I_ARROW, 1, h->x, h->y, h->z);
@@ -2647,6 +2718,10 @@ static void eat(Game *g, int item, int dt)
         fx_add(&g->fx, FX_POISON, 1, 5000);
     if (item == I_PUFFER)
         fx_add(&g->fx, FX_POISON, 2, 60000), game_note(g, "That was poison. Milk helps");
+    if (item == I_HONEY && fx_on(&g->fx, FX_POISON))
+        g->fx.ms[FX_POISON] = 0, game_note(g, "The poison is gone");
+    if (item == I_HONEY && g->mode == MODE_SURVIVAL && inv_add(g->inv, I_BOTTLE, 1))      /* (the bottle is left) */
+        drops_item(&g->drops, I_BOTTLE, 1, g->player.x, g->player.y + FIX_ONE, g->player.z);
     if (item == I_VOID_FRUIT)
         city_fruit(g);
     if (item == I_GOLD_APPLE)            /* health comes back quicker for a while */
@@ -2854,6 +2929,22 @@ int game_feed(Game *g, int px, int py, int pz, int top)
     } else if (shape_sapling(b)) {
         if (rnd(g) % 100 < 45)
             growth_tree(w, px, py, pz, b - S_SAPLING, rnd(g));
+    } else if (b == S_SPROUT + SPROUT_BLUE_FUNGUS || b == S_SPROUT + SPROUT_EMBER_FUNGUS) {
+        const int blue = b == S_SPROUT + SPROUT_BLUE_FUNGUS;        /* (only in its own moss) */
+        if (world_get(w, px, py - 1, pz) != (blue ? B_GLOW_MOSS : B_EMBER_MOSS))
+            return 0;
+        if (rnd(g) % 100 < 40)
+            growth_fungus(w, px, py, pz, blue, rnd(g));
+    } else if ((b == B_GLOW_MOSS || b == B_EMBER_MOSS) && top) {
+        for (int k = 0; k < 12; k++) {
+            const int x = px + (int)(rnd(g) % 5) - 2, z = pz + (int)(rnd(g) % 5) - 2;
+            for (int y = py - 1; y <= py + 1; y++)
+                if (world_get(w, x, y, z) == b && world_thing(w, x, y + 1, z) == B_AIR && y + 1 < WORLD_H) {
+                    const unsigned r = rnd(g) % 12;
+                    world_edit(w, x, y + 1, z, (Block)(S_SPROUT + (b == B_EMBER_MOSS ? r ? SPROUT_EMBER_ROOTS : SPROUT_EMBER_FUNGUS
+                                                                  : !r ? SPROUT_BLUE_FUNGUS : r < 6 ? SPROUT_LOW : SPROUT_BLUE_ROOTS)));
+                }
+        }
     } else if (b == B_GRASS && top) {      /* grass and flowers come up round it */
         for (int k = 0; k < 12; k++) {
             const int x = px + (int)(rnd(g) % 5) - 2, z = pz + (int)(rnd(g) % 5) - 2;
@@ -2878,12 +2969,17 @@ static int crossbow(Game *g, const Input *in, int press, int dt)
 {
     Slot *const s = &g->inv[g->slot];
     const int free = g->mode == MODE_CREATIVE;
-    if (s->item == I_LOADED) {          /* a press, and it is off */
+    if (s->item == I_LOADED || s->item == I_ROCKET_BOW) {       /* a press, and it is off */
         g->load_ms = g->draw_ms = 0;
         if (!press)
             return 0;
         const Camera c = game_camera(g);
-        arrows_shoot(&g->arrows, c.x + fcos(c.yaw) / 8, c.y - FIX_ONE / 10, c.z - fsin(c.yaw) / 8, c.yaw, c.pitch, 288, 9 + 2 * enchant_level(s->enchant, E_KEEN),
+        fix fx, fy, fz;
+        camera_forward(&c, &fx, &fy, &fz);
+        if (s->item == I_ROCKET_BOW)
+            arrows_rocket(&g->arrows, c.x + fcos(c.yaw) / 8 + fx / 2, c.y - FIX_ONE / 10 + fy / 2, c.z - fsin(c.yaw) / 8 + fz / 2, 26 * fx, 26 * fy, 26 * fz, 2, 1100);
+        else
+            arrows_shoot(&g->arrows, c.x + fcos(c.yaw) / 8, c.y - FIX_ONE / 10, c.z - fsin(c.yaw) / 8, c.yaw, c.pitch, 288, 9 + 2 * enchant_level(s->enchant, E_KEEN),
                      enchant_level(s->enchant, E_FORCE));
         s->item = I_CROSSBOW;
         wear_held(g, 1);
@@ -2894,7 +2990,10 @@ static int crossbow(Game *g, const Input *in, int press, int dt)
         g->load_ms = g->draw_ms = 0;    /* (let go too soon: from the start again) */
         return 0;
     }
-    if (!free && !inv_count(g->inv, I_ARROW)) {
+    /* a rocket, if they lie right beside it in the hotbar or you have no arrows */
+    const Slot *const by = g->slot + 1 < HOTBAR_SLOTS ? s + 1 : s;
+    const int rocket = (by->count && by->item == I_ROCKET) || (!free && !inv_count(g->inv, I_ARROW) && inv_count(g->inv, I_ROCKET));
+    if (!free && !rocket && !inv_count(g->inv, I_ARROW)) {
         game_note(g, "You have no arrows");
         g->load_ms = g->draw_ms = 0;
         return 0;
@@ -2904,9 +3003,9 @@ static int crossbow(Game *g, const Input *in, int press, int dt)
     g->draw_ms = g->load_ms < needs ? 1 + g->load_ms * (DRAW_MS - 1) / needs : DRAW_MS;
     if (g->load_ms >= needs) {
         g->load_ms = g->draw_ms = 0;
-        s->item = I_LOADED;
+        s->item = rocket ? I_ROCKET_BOW : I_LOADED;
         if (!free)
-            inv_take(g->inv, I_ARROW, 1);
+            inv_take(g->inv, rocket ? I_ROCKET : I_ARROW, 1);
         hand_do(&g->hand, HAND_PUT);
     }
     return 1;
@@ -2915,7 +3014,7 @@ static int crossbow(Game *g, const Input *in, int press, int dt)
 static int bow(Game *g, const Input *in, int press, int dt)
 {
     const int item = game_held(g);
-    if (item == I_CROSSBOW || item == I_LOADED)
+    if (item == I_CROSSBOW || item == I_LOADED || item == I_ROCKET_BOW)
         return crossbow(g, in, press, dt);
     g->load_ms = 0;
     if (item != I_BOW && item != I_TRIDENT) {
@@ -2992,6 +3091,10 @@ static void place(Game *g, const Input *in, int dt)
     const Pick *t = &g->target;
     const int item = game_held(g), press = in->place_held && !g->use_held;
     int eats = 0, guards = 0;
+    if (in->place_held && item == I_SPYGLASS && g->spying) {    /* (it stays at your eye, whatever you look at) */
+        g->spying = 2;
+        return;
+    }
     /* at a chest, a door, a bed .. Enter uses it; with Shift it puts a block against it */
     if (g->boats.at < 0 && g->carts.at < 0 && (g->draw_ms || g->animal_at >= 0 || !t->hit || in->sneak) && bow(g, in, press, dt)) {
         ;
@@ -3011,6 +3114,11 @@ static void place(Game *g, const Input *in, int dt)
     } else if (in->place_held && item_potion(item) && !item_splash(item)) {
         if (g->eat_ms || g->place_wait <= 0)
             drink(g, item, dt), eats = 1;
+    } else if (press && item == I_SPYGLASS) {
+        g->spying = 2;
+        deed_do(g, DEED_SPY);
+    } else if (press && item == I_ROCKET && (g->player.gliding || t->hit)) {
+        rocket_use(g);
     } else if (press && item == I_CHARGE) {
         trials_throw(g);
         g->place_wait = ACT_REPEAT_MS;
@@ -3163,7 +3271,9 @@ void game_update(Game *g, const Input *in, int dt_ms)
     /* with the Tab screen open you stand still (but still fall, swim and run out of air) */
     const Input *move = g->bag_open || g->sleep_ms > 0 ? &none : in;
     g->player.can_fly = g->mode == MODE_CREATIVE;
-    g->player.slowed = g->eat_ms > 0 || g->draw_ms > 0 || g->guard_ms > 0;
+    g->spying -= g->spying > 0;
+    g->player.slowed = g->eat_ms > 0 || g->draw_ms > 0 || g->guard_ms > 0 || g->spying;
+    g->player.scope = g->spying ? SPY_ZOOM : 1;
     brew_player(g);
     g->player.hush = g->worn[2].count ? enchant_level(g->worn[2].enchant, E_HUSH) : 0;
     g->player.winged = g->worn[1].count && g->worn[1].item == I_WINGS;
@@ -3288,7 +3398,7 @@ void game_update(Game *g, const Input *in, int dt_ms)
     if (g->mode == MODE_SURVIVAL && !g->knocked_out)
         body(g, dt_ms);
     if (!g->knocked_out)
-        dragon_update(g, dt_ms), blight_update(g, dt_ms), beacons_update(g, dt_ms), trials_update(g, dt_ms), mansion_update(g, dt_ms), foes(g, dt_ms), defenders(g);
+        dragon_update(g, dt_ms), blight_update(g, dt_ms), beacons_update(g, dt_ms), trials_update(g, dt_ms), mansion_update(g, dt_ms), wilds_update(g, dt_ms), foes(g, dt_ms), defenders(g);
     raid_update(g, dt_ms);
     temple_update(g, dt_ms), city_update(g, dt_ms);
     dragon_arrows(g, dt_ms), blight_arrows(g, dt_ms);
@@ -3467,6 +3577,22 @@ static void info_line(uint16_t *fb, const char *s, int *row)
     *row += 9;
 }
 
+/* Round the picture through a spyglass: its tube, dark, and a rim of brass. */
+static void spy_rim(uint16_t *fb)
+{
+    for (int y = 0; y < SCREEN_H; y++) {
+        uint16_t *const row = fb + y * SCREEN_W;
+        const int dy = 2 * y + 1 - SCREEN_H;
+        for (int x = 0; x < SCREEN_W / 2; x++) {
+            const int dx = 2 * x + 1 - SCREEN_W, d = dx * dx + dy * dy;
+            if (d < 228 * 228)
+                break;
+            const uint16_t c = d < 232 * 232 ? RGB(40, 28, 20) : d < 238 * 238 ? dy < 0 ? RGB(236, 176, 92) : RGB(176, 112, 52) : d < 242 * 242 ? RGB(108, 62, 30) : RGB(10, 9, 10);
+            row[x] = row[SCREEN_W - 1 - x] = c;
+        }
+    }
+}
+
 static void draw_hud(Game *g, uint16_t *fb)
 {
     if (g->hud_off)
@@ -3483,7 +3609,10 @@ static void draw_hud(Game *g, uint16_t *fb)
                                                   e.z + fmul(fz, g->aim), &cx, &cy);
         aim = aim && cx > 16 && cx < SCREEN_W - 17 && cy > 16 && cy < SCREEN_H - 17;
     } else {
-        hand_draw(fb, &g->hand);
+        if (g->spying)
+            spy_rim(fb), aim = 0;
+        else
+            hand_draw(fb, &g->hand);
     }
     map_hud(g, fb);
     brew_hud(g, fb);
@@ -3640,7 +3769,9 @@ static void draw_hud(Game *g, uint16_t *fb)
 static void draw_knocked_out(const Game *g, uint16_t *fb)
 {
     char by[48];
-    if (g->hurt_by >= HURT_FOE)
+    if (g->hurt_by >= HURT_BEAST)
+        snprintf(by, sizeof by, "A %s got you", animal_name(g->hurt_by - HURT_BEAST));
+    else if (g->hurt_by >= HURT_FOE)
         snprintf(by, sizeof by, "A %s got you", foe_name(g->hurt_by - HURT_FOE));
     else
         snprintf(by, sizeof by, "%s", g->hurt_by == HURT_AIR ? "You ran out of air" : g->hurt_by == HURT_HUNGER ? "You had nothing to eat"
@@ -3742,7 +3873,7 @@ void game_picture_keys(const Game *g, int scale, uint32_t key[GAME_KEYS])
     h = 2166136261u;
     Camera c;
     const int outside = game_view_camera(g, &c);
-    MIX(c.x), MIX(c.y), MIX(c.z), MIX(c.yaw), MIX(c.pitch), MIX(scale);
+    MIX(c.x), MIX(c.y), MIX(c.z), MIX(c.yaw), MIX(c.pitch), MIX(scale), MIX(c.zoom);
     MIX(g->target.hit), MIX(g->target.x), MIX(g->target.y), MIX(g->target.z);
     key[KEY_CAMERA] = h;
     /* the world in view: blocks, and the day in fast motion */
@@ -3814,7 +3945,7 @@ void game_picture_keys(const Game *g, int scale, uint32_t key[GAME_KEYS])
     int full = 0;
     MIX(raid_bar(g, &raid, &full) ? 1 + g->raid.on + g->raid.wave * 8 + full * 64 : 0);
     MIX(g->draw_ms), MIX(map_hud_key(g)), MIX(brew_hud_key(g)), MIX(fx_on(&g->fx, FX_POISON) | fx_on(&g->fx, FX_BLIGHT) << 1), MIX(deeds_hud_key(g));
-    MIX(g->break_at), MIX(g->break_done), MIX(g->break_need), MIX(outside ? (uint32_t)g->aim : hand_key(&g->hand));
+    MIX(g->break_at), MIX(g->break_done), MIX(g->break_need), MIX(g->spying > 0), MIX(outside ? (uint32_t)g->aim : hand_key(&g->hand));
     key[KEY_HUD] = h;
     /* the daylight, once the tables are all built for it (game_light_idle) */
     key[KEY_LIGHT] = (uint32_t)render_light_shown();

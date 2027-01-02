@@ -44,6 +44,8 @@
 #include "chipcode_nspire.h"
 #if defined BENCH_PLAY && BENCH_PLAY == 8
 #include "bench_scenes.h"
+#elif defined BENCH_PLAY && BENCH_PLAY == 9
+#include "bench_wilds.h"
 #endif
 #include <stdio.h>
 
@@ -954,8 +956,9 @@ __attribute__((unused)) static void playing_new(void)
         glog_flush(&glog);
     }
 }
-#if BENCH_PLAY == 8
-/* make ... PLAY=8: what 3.1 brought (bench_scenes.h) */
+#if BENCH_PLAY >= 8
+/* make ... PLAY=8: what 3.1 brought (bench_scenes.h); PLAY=9: 3.2 (bench_wilds.h) */
+#define BENCH_TAG (BENCH_PLAY == 9 ? "3.2: " : "3.1: ")
 static void playing_trove(void)
 {
     enum { SHOTS = 90 };
@@ -967,7 +970,7 @@ static void playing_trove(void)
         render_arrived(&game.world);
         game.deeds[0] = game.deeds[1] = ~0u;
         if (!new_scene(&game, k, SEED)) {
-            glog_line(&glog, clock_ms(), "3.1: %s: none found", NEW_NAME[k]);
+            glog_line(&glog, clock_ms(), "%s%s: none found", BENCH_TAG, NEW_NAME[k]);
             continue;
         }
         uint32_t up = 0, draw = 0, show = 0, worst = 0, slow = 0;
@@ -988,7 +991,7 @@ static void playing_trove(void)
             if (f >= 0)
                 up += b - a, draw += c - b, show += d - c, worst = d - a > worst ? d - a : worst, slow += d - a > 50000u;
         }
-        glog_line(&glog, clock_ms(), "3.1: %s: %u.%u ms a frame (worst %u.%u, %u over 50): update %u.%u, picture %u.%u", NEW_NAME[k], MS((up + draw + show) / SHOTS),
+        glog_line(&glog, clock_ms(), "%s%s: %u.%u ms a frame (worst %u.%u, %u over 50): update %u.%u, picture %u.%u", BENCH_TAG, NEW_NAME[k], MS((up + draw + show) / SHOTS),
                   MS(worst), (unsigned)slow, MS(up / SHOTS), MS(draw / SHOTS));
         glog_flush(&glog);
     }
@@ -1211,7 +1214,7 @@ int main(int argc, char **argv)
 #ifdef BENCH_PLAY
 #if BENCH_PLAY >= 2
     as_game(1);
-#if BENCH_PLAY == 8
+#if BENCH_PLAY >= 8
     playing_trove();
 #else
     playing_new();

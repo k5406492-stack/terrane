@@ -272,7 +272,7 @@ static void held(Boxes *o, const Joint *arm, const Camera *cam, int item)
         } else if (tool == TOOL_SPADE) {
             add(o, arm, 0, -35, 46, 6, 2, 9, c, SK_FUR, 0);
         }
-    } else if (item == I_CROSSBOW || item == I_LOADED) {      /* its stock along the way it points, the bow across */
+    } else if (item == I_CROSSBOW || item == I_LOADED || item == I_ROCKET_BOW) {      /* its stock along the way it points, the bow across */
         add(o, arm, 0, -38, 12, 3, 3, 22, WOOD, SK_FUR, 0);
         add(o, arm, 0, -37, 22, 20, 2, 3, plain, SK_FUR, 0);
     } else if (item == I_BOW) {          /* upright once the arm is out */

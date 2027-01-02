@@ -31,6 +31,7 @@ static const struct { uint16_t colour, ms, more; int16_t pull; uint8_t size, dra
     [M_RUNE]   = {RGB(196, 190, 226),   1100,  300,    0,  9, 0, THROUGH | GLOWS},
     [M_PORTAL] = {RGB(176, 84, 232),    1000,  700,    0,  5, 0, THROUGH | GLOWS},
     [M_CLOUD]  = {RGB(214, 212, 210),    600,  600,   50, 11, 2, THROUGH | FADES},
+    [M_STAR]   = {RGB(255, 236, 160),   1000,  700, -420, 14, 0, THROUGH | GLOWS | FADES},
 };
 
 /* the ones that are pictures: a row of 8 dots a byte */
@@ -57,7 +58,7 @@ void motes_reset(Motes *z)
 
 static Mote *put(Motes *z, int kind, fix x, fix y, fix zz)
 {
-    const int most = motes_level > 1 ? MOTES_MAX : motes_level ? MOTES_FEW : 0;
+    const int most = kind == M_STAR && motes_level ? MOTES_ROOM : motes_level > 1 ? MOTES_MAX : motes_level ? MOTES_FEW : 0;
     if (z->n >= most)
         return 0;
     Mote *m = &z->m[z->n++];
@@ -79,6 +80,23 @@ void motes_add(Motes *z, int kind, fix x, fix y, fix zz, fix out, int fast, int 
             m->vy = (int16_t)(m->vy < 0 ? -m->vy : m->vy);
         if (colour)
             m->colour = (uint16_t)colour;
+    }
+}
+
+void motes_burst(Motes *z, fix x, fix y, fix zz, int fast, int colour, int other, int n)
+{
+    n = !motes_level ? 0 : motes_level == 1 ? n / 2 : n;
+    if (z->n > MOTES_ROOM - n)
+        z->n = MOTES_ROOM - n;
+    for (int i = 0; i < n; i++) {
+        Mote *m = put(z, M_STAR, x, y, zz);
+        if (!m)
+            return;
+        /* spread evenly over a ball: as far up it as along the list, a golden turn on each time */
+        const int up = (2 * i + 1) * 256 / n - 256, a = (i * 1564 + (int)(rnd(z) >> 9) % 160) & ANGLE_MASK, v = fast * (224 + (int)(rnd(z) >> 9) % 48) / 256;
+        const int out = (int)(fsqrt(FIX_ONE - up * up) >> 8);
+        m->vx = (int16_t)((fsin(a) >> 8) * out / 256 * v / 256), m->vz = (int16_t)((fcos(a) >> 8) * out / 256 * v / 256), m->vy = (int16_t)(up * v / 256);
+        m->colour = (uint16_t)(i & 1 ? other : colour);
     }
 }
 
@@ -214,7 +232,11 @@ static void from_air(Motes *z, const MotesAt *at)
     const int by = FLOOR(y);
     if ((unsigned)by >= WORLD_H || at->w->blocks[WIDX(FLOOR(x), by, FLOOR(zz))])
         return;
-    if (z->realm == REALM_EMBER)
+    if (z->realm == REALM_EMBER && z->region == EK_BLUE)
+        motes_add(z, M_SPORE, x, y, zz, 0, 30, 0, 1);
+    else if (z->realm == REALM_EMBER && z->region == EK_BROKEN)
+        motes_add(z, M_ASH, x, y, zz, 0, 60, RGB(206, 204, 200), 2);
+    else if (z->realm == REALM_EMBER)
         motes_add(z, one_in(z, 5) ? M_EMBER : M_ASH, x, y, zz, 0, 40, 0, 1);
     else if (z->realm == REALM_HOLLOW)
         motes_add(z, M_SPORE, x, y, zz, 0, 30, one_in(z, 3) ? RGB(190, 120, 240) : 0, 1);
@@ -292,7 +314,7 @@ void motes_update(Motes *z, const MotesAt *at, int dt_ms)
     const int few = motes_level == 1;
     look_round(z, at);
     if (z->rcx != chunk_of(FLOOR(at->x)) || z->rcz != chunk_of(FLOOR(at->z)))
-        z->rcx = chunk_of(FLOOR(at->x)), z->rcz = chunk_of(FLOOR(at->z)), z->region = w->realm == REALM_SURFACE ? worldgen_region(w->seed, FLOOR(at->x), FLOOR(at->z)) : -1;
+        z->rcx = chunk_of(FLOOR(at->x)), z->rcz = chunk_of(FLOOR(at->z)), z->region = w->realm == REALM_EMBER ? worldgen_ember_land(w->seed, FLOOR(at->x), FLOOR(at->z)) : w->realm == REALM_SURFACE ? worldgen_region(w->seed, FLOOR(at->x), FLOOR(at->z)) : -1;
     if (z->n > (few ? MOTES_FEW : MOTES_MAX) * 3 / 4)       /* (room for what you do) */
         return;
     for (int i = z->places[z->use]; i-- > 0;) {
@@ -390,7 +412,8 @@ int motes_draw(Motes *z, uint16_t *fb, const World *w, const Camera *c, const La
     for (int i = 0; i < z->n; i++) {
         Mote *m = &z->m[i];
         const fix dx = m->x - c->x, dy = m->y - c->y, dz = m->z - c->z;
-        if (dx > FIX(MOTES_FAR) || dx < -FIX(MOTES_FAR) || dz > FIX(MOTES_FAR) || dz < -FIX(MOTES_FAR) || dy > FIX(MOTES_FAR) || dy < -FIX(MOTES_FAR))
+        const fix far = m->kind == M_STAR ? FIX(STARS_FAR) : FIX(MOTES_FAR);
+        if (dx > far || dx < -far || dz > far || dz < -far || dy > far || dy < -far)
             continue;
         const fix a = fmul(dx, f[0]) + fmul(dy, f[1]) + fmul(dz, f[2]);
         if (a < FIX_ONE / 3)
@@ -401,7 +424,7 @@ int motes_draw(Motes *z, uint16_t *fb, const World *w, const Camera *c, const La
         const fix v = fmul(dx, u[0]) + fmul(dy, u[1]) + fmul(dz, u[2]);
         if ((v < 0 ? -v : v) > a * 3 / 4)
             continue;
-        const int per = FIX(228) / (a >> 8);             /* pixels a block there, in 256ths */
+        const int per = FIX(228) / (a >> 8) * (c->zoom > 1 ? c->zoom : 1);             /* pixels a block there, in 256ths */
         const int px = SCREEN_W / 2 + (int)(((r >> 4) * (per >> 4)) >> 16), py = SCREEN_H / 2 - (int)(((v >> 4) * (per >> 4)) >> 16);
         if ((unsigned)px >= SCREEN_W || (unsigned)py >= SCREEN_H)
             continue;

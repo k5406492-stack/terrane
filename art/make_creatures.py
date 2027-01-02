@@ -237,6 +237,89 @@ skin("rabbit/brown", (64, 32), HARE, {(52, 6): BELLY, (0, 0): sides(HARE, bottom
       ((58, 0), "front", 0, 1, "p. p. p.", letters("p d8a49a"))])
 
 
+# the same one in the coats of the snow and of the sand
+for name, c, belly, eye in (("white", (226, 228, 232), (248, 248, 250), "8c3038"), ("gold", (222, 190, 128), (246, 230, 192), "2a1c16")):
+    COAT, UNDER = fur(c, 54, .05), fur(belly, 52, .03)
+    skin("rabbit/" + name, (64, 32), COAT, {(52, 6): UNDER, (0, 0): sides(COAT, bottom=UNDER), (32, 9): fur((222, 146, 150), 53, .05)},
+         [((32, 0), "front", 0, 1, "k...k w...w .bbb.", letters("k %s w ffffff b %02x%02x%02x" % ((eye,) + belly))), ((52, 0), "front", 0, 1, ".p .p .p", letters("p e6b4b0")),
+          ((58, 0), "front", 0, 1, "p. p. p.", letters("p e6b4b0"))])
+
+
+# --- 3.2: bees, the white bear, frogs, waders ---
+HONEYED, UMBER = fur((238, 186, 62), 671, .07), fur((74, 46, 34), 672, .12)
+
+
+def behind(side, x, y, w, h):
+    """How far behind its front a dot of a box lies, in dots."""
+    return {"right": w - 1 - x, "left": x, "front": 0, "back": 99}.get(side, h - 1 - y)
+
+
+def striped(side, x, y, w, h, u, v):
+    at = behind(side, x, y, w, h)
+    if side == "back" or at in (3, 6, 7, 9):
+        return UMBER(side, x, y, w, h, u, v)
+    return HONEYED(side, x, y, w, h, u, v)
+
+
+def dusted(side, x, y, w, h, u, v):
+    """With pollen all over its lower half."""
+    grain = _fields.setdefault((673, 2, .8), field(673, 64, 2, .8))[(v + y) % 64][(u + x) % 64]
+    return (255, 244, 206) if grain < (.34 if y > h // 2 or side == "bottom" else .1) else striped(side, x, y, w, h, u, v)
+
+
+def gauze(side, x, y, w, h, u, v):
+    """A wing: a pale rim, a vein, and holes for what you see through."""
+    x, y, w, h = x - 3, y, 6, 5
+    if side not in ("top", "bottom") or x < 0 or y >= h or (x == 0 and y in (0, h - 1)):
+        return None
+    rim = x in (0, w - 1) or y in (0, h - 1)
+    return (244, 248, 252) if rim else (206, 220, 232) if (x + y) % 3 == 0 else None
+
+
+def feeler(side, x, y, w, h, u, v):
+    """Bent at its end."""
+    return (52, 34, 28) if side in ("left", "right") and (y == 0 or behind(side, x, y, w, h) == 0) else None
+
+
+for name, coat, eyes in (("bee", striped, "......... .kk.kk. .kb.bk. .kk.kk. ......."), ("bee_nectar", dusted, "......... .kk.kk. .kb.bk. .kk.kk. ......."),
+                         ("bee_angry", striped, "..k.k.. .rk.kr. .rr.rr. .rr.rr. .......")):
+    skin("bee/" + name, (64, 64), coat, {(26, 7): UMBER, (2, 0): feeler, (2, 3): feeler,
+                                         (26, 1): lambda side, x, y, w, h, u, v: (52, 34, 28) if side == "front" and x % 3 == 0 else None, (0, 18): gauze},
+         [((0, 0), "front", 0, 1, eyes, letters("k 241c20 b 9fd8e8 r c8322c"))], light=.6)
+
+ICY = tones(hexes("cfd6da dfe4e6 edf0f0 f9f9f7"), 675, 3, .35)
+skin("bear/polarbear", (128, 64), ICY, {(50, 22): rows((8, ICY), (10, fur((196, 202, 206), 676, .06))), (50, 40): rows((8, ICY), (10, fur((196, 202, 206), 676, .06)))},
+     [((0, 0), "front", 0, 2, ".k...k.", letters("k 1c1a1e")), ((0, 44), "front", 0, 0, ".kkk. .gkg. .ggg.", letters("k 1e1c22 g b8bcc0")),
+      ((26, 0), "front", 0, 0, ".. gg", letters("g b4b4b8")), ((50, 22), "front", 0, 9, "k.k.", letters("k 4a4a50")), ((50, 40), "front", 0, 9, "k.k.", letters("k 4a4a50"))])
+
+for name, c, belly, spot in (("temperate_frog", (176, 102, 56), (226, 190, 132), (128, 68, 40)), ("warm_frog", (206, 204, 196), (238, 232, 214), (150, 146, 140))):
+    BACK, LOW = patches(fur(c, 681, .08), fur(spot, 682, .1), 683, .2, 3), fur(belly, 684, .05)
+    TOES = lambda side, x, y, w, h, u, v, c=c: None if side not in ("top", "bottom") or not (2 <= x <= 5 and 1 <= y <= 5) or (y not in (3, 4) and x % 2) else tuple(q * 4 // 5 for q in c)
+    skin("frog/" + name, (48, 48), BACK, {(3, 1): sides(LOW, top=nothing), (0, 13): sides(rows((2, BACK), (3, LOW)), top=BACK, bottom=LOW), **{k: TOES for k in ((2, 32), (18, 32), (18, 40), (2, 40))}},
+         [((0, 0), "front", 0, 0, "... kk.", letters("k 1c1816")), ((0, 0), "right", 0, 0, "... .kg", letters("k 1c1816 g d8c86a")), ((0, 5), "front", 0, 0, "... .kk", letters("k 1c1816")),
+          ((0, 5), "left", 0, 0, "... gk.", letters("k 1c1816 g d8c86a")), ((0, 13), "front", 0, 1, "..k.k..", letters("k 5a3626"))], light=.7)
+
+
+def strands(side, x, y, w, h, u, v):
+    """Of the sheet only where a strand of its hair lies (pack_creatures.py cuts it out)."""
+    return None
+
+
+for name, c, dark, sole, hair in (("strider", (152, 50, 48), (106, 30, 36), (82, 74, 78), (232, 196, 170)), ("strider_cold", (116, 74, 104), (82, 50, 78), (78, 74, 84), (196, 186, 200))):
+    SKIN = patches(fur(c, 691, .09), fur(dark, 692, .1), 693, .26, 3)
+    SHANK = rows((5, SKIN), (9, patches(SKIN, fur(sole, 694, .12), 695, .5, 2)), (16, fur(sole, 694, .12)))
+    lines = []
+    for v, n in ((33, 5), (65, 4)):
+        for k in range(n):
+            y = v + 1 + k * 16 // n
+            long = 8 + (k * 5 + v) % 4
+            lines.append(((32, y), None, 0, 0, "#" * long if k % 2 else "#" * (long - 3) + "+++", {"#": hair, "+": tuple(q * 4 // 5 for q in hair)}))
+    skin("strider/" + name, (64, 128), SKIN, {(0, 32): SHANK, (0, 55): SHANK},
+         [((0, 0), "front", 0, 8, "..k..........k.. ..w..........w.. ................ ....mmmmmmmm.... ...m........m...", letters("k 241418 w f2e6da m 4e1a20"))] + lines, light=.8)
+skin("strider/strider_saddle", (64, 128), nothing, {(0, 0): lambda side, x, y, w, h, u, v: None if not (side == "top" and 2 <= x <= 13 and 2 <= y <= 13 or side in ("left", "right") and 6 <= x <= 8 and y < 9)
+                                                    else (70, 40, 24) if side != "top" else (232, 186, 96) if (x in (5, 10) and y in (5, 10)) else (116, 66, 36) if x in (2, 13) or y in (2, 13) else (176, 104, 58)})
+
+
 def scutes(side, x, y, w, h, u, v):
     a, b = x % 6 + (y // 5 % 2) * 3, y % 5
     edge = b == 0 or a % 6 == 0
@@ -708,6 +791,47 @@ def breath(seed, thick):
 
 
 skin("breeze/breeze_wind", (128, 128), nothing, {(1, 83): breath(1, 2), (74, 28): breath(2, 1), (0, 0): breath(3, 1)}, light=.3)
+
+
+# the gnarl: grey bark with long cracks, pale wood where it broke off, moss on its lower half, three eyes like embers
+BARK = tones(hexes("3c3430 544a44 6a5f58 7e736b"), 661, 2, .5, (.16, .36, .32, .16))
+
+
+def cracked(side, x, y, w, h, u, v):
+    """Bark that runs up and down; the broken ends are pale rings."""
+    if side in ("top", "bottom"):
+        edge = min(x, y, w - 1 - x, d_of(h) - 1 - y)
+        return (196, 182, 166) if edge == 1 else (164, 148, 134) if edge > 1 else BARK(side, x, y, w, h, u, v)
+    n = _fields.setdefault((662, 2, .4), field(662, 64, 2, .4))[(v + y // 5) % 64][(u + x) % 64]
+    return (48, 42, 40) if n < .17 else BARK(side, x, y, w, h, u, v)
+
+
+def d_of(h):
+    return h
+
+
+def mossy(side, x, y, w, h, u, v):
+    grown = _fields.setdefault((663, 2, .5), field(663, 64, 2, .5))[(v + y) % 64][(u + x) % 64]
+    if side not in ("top", "bottom") and grown < .62 * (y / h) ** 1.4:
+        return (124, 138, 118) if grown < .2 else (100, 114, 98)
+    return cracked(side, x, y, w, h, u, v)
+
+
+def twigs(mirror):
+    """Bare branches, from the head's side up and out."""
+    rows = "........#. .#......#. .##....##. ..#....#.. ..##..##.. #..#..#... ##.##.#... .####.#... ...####... .....##... ......##.. .......##. ........## ........##".split()
+    def at(side, x, y, w, h, u, v):
+        if side not in ("front", "back") or y >= len(rows) or w != 9:
+            return None
+        left = (side == "front") == mirror
+        c = rows[y][1 + (x if left else 8 - x)]
+        return (98, 88, 80) if c == "#" and (x + y) % 3 else (70, 62, 58) if c == "#" else None
+    return at
+
+
+skin("creaking/creaking", (64, 64), cracked, {(22, 13): mossy, (30, 40): mossy, (42, 40): mossy, (0, 34): mossy, (12, 40): twigs(False), (34, 12): twigs(True),
+                                             (46, 0): ragged(cracked, 664, .4), (52, 19): ragged(mossy, 665, .4)},
+     [((0, 0), "front", 0, 1, "...... .oe... ....oe ...... ..eo.. ......", letters("o e0641c e ffb04a"))], light=.8)
 
 
 class Creatures(pc.Shapes):

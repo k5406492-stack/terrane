@@ -117,6 +117,13 @@ SPRITES = {
     "TRIAL_TOP_ON": ("trial_spawner_top_active", None), "TRIAL_TOP_REST": ("trial_spawner_top_ejecting_reward", None),
     "VAULT": ("vault_front_on", None), "VAULT_OPEN": ("vault_front_ejecting", None), "VAULT_DONE": ("vault_front_off", None), "VAULT_TOP": ("vault_top", None),
     "BEACON": ("beacon", None),
+    "HEART_SIDE": ("creaking_heart", None), "HEART_SIDE_ON": ("creaking_heart_active creaking_heart_awake", None),
+    "HEART_TOP": ("creaking_heart_top", None), "HEART_TOP_ON": ("creaking_heart_top_active creaking_heart_top_awake", None),
+    "HIVE_FRONT": ("beehive_front", None), "HIVE_FRONT_FULL": ("beehive_front_honey", None), "HIVE_SIDE": ("beehive_side", None), "HIVE_END": ("beehive_end", None),
+    "NEST_FRONT": ("bee_nest_front", None), "NEST_FRONT_FULL": ("bee_nest_front_honey", None), "NEST_SIDE": ("bee_nest_side", None), "NEST_TOP": ("bee_nest_top", None),
+    "NEST_BOTTOM": ("bee_nest_bottom", None), "CLUTCH_0": ("turtle_egg", None), "CLUTCH_1": ("turtle_egg_slightly_cracked", None), "CLUTCH_2": ("turtle_egg_very_cracked", None),
+    "BLUE_ROOTS": ("warped_roots", None), "BLUE_FUNGUS": ("warped_fungus", None), "EMBER_ROOTS": ("crimson_roots", None), "EMBER_FUNGUS": ("crimson_fungus", None),
+    "SPROUTS": ("nether_sprouts", None),
 }
 # small things whose pictures are among the creatures': (file, the part of it, how wide the file is counted)
 PARTS = {
@@ -149,6 +156,8 @@ ITEMS = {
     "ITEM FRAME": "item_frame", "PAINTING": "painting", "ARMOUR STAND": "armor_stand", "CAMPFIRE": "campfire", "FLOWER POT": "flower_pot", "VOID FRUIT": "chorus_fruit",
     "POPPED VOID FRUIT": "popped_chorus_fruit", "LURKER SHELL": "shulker_shell", "LAST COMPASS": "recovery_compass_00",
     "NIGHT STAR": "nether_star", "BRUSH": "brush", "TRIAL KEY": "trial_key", "GALE ROD": "breeze_rod", "WIND CHARGE": "wind_charge", "MACE": "mace", "MANSION MAP": "filled_map map_filled",
+    "RESIN": "resin_clump", "HONEYCOMB": "honeycomb", "HONEY BOTTLE": "honey_bottle", "SHELLBACK EGG": "turtle_egg", "ROCKET": "firework_rocket fireworks",
+    "SPYGLASS": "spyglass", "FUNGUS ROD": "warped_fungus_on_a_stick", "ROCKET CROSSBOW": "crossbow_firework",
     **{ours + " SHERD": theirs + "_pottery_sherd" for ours, theirs in
        (("FOX", "howl"), ("SUN", "burn"), ("WAVE", "angler"), ("BLADE", "blade"), ("SKULL", "skull"), ("WHEAT", "sheaf"), ("EYE", "explorer"), ("PEAK", "miner"))},
 }
@@ -172,7 +181,7 @@ FLAT = {"TORCH": "TORCH", "LADDER": "LADDER", "SAPLING": "SAPLING_BROAD", "PINE 
         "RED FLOWER": "FLOWER_RED", "YELLOW FLOWER": "FLOWER_YELLOW", "GRASS TUFT": "TUFT", "BROWN TOADSTOOL": "TOAD_BROWN", "RED TOADSTOOL": "TOAD_RED",
         "DEAD BUSH": "DEAD_BUSH", "SPARK TORCH": "SPARK_TORCH",
         "POINTED DRIPSTONE": "DRIP_TIP", "CRYSTAL CLUSTER": "CLUSTER", "COBWEB": "WEB", "RAIL": "RAIL", "POWERED RAIL": "RAIL_POWER", "BROADLEAF": "BROADLEAF", "GLOW LICHEN": "LICHEN",
-        "HANGING ROOTS": "ROOTS",
+        "HANGING ROOTS": "ROOTS", "EMBER FUNGUS": "EMBER_FUNGUS", "BLUE FUNGUS": "BLUE_FUNGUS",
         "SEAGRASS": "SEAGRASS", "BLUE CORAL": "CORAL_0", "PINK CORAL": "CORAL_1", "PURPLE CORAL": "CORAL_2", "RED CORAL": "CORAL_3", "YELLOW CORAL": "CORAL_4"}
 
 
@@ -316,6 +325,10 @@ def make(pack):
                 im.paste(one, (1, 0)), im.paste(one, (9, 0))
             if im and name == "PORTAL":
                 im.putalpha(255)
+            if im and name.startswith("CLUTCH"):         # (theirs: each egg unfolded; ours: shell everywhere, so one egg's side again and again)
+                shell, im = im.crop((1, 4, 5, 11)), Image.new("RGBA", (16, 16))
+                for k in range(12):
+                    im.paste(shell, (k % 4 * 4, k // 4 * 7 - 5))
             if im and name.startswith("BREWER"):         # (its picture has a bottle on one side only: that side twice, or the other)
                 half = im.crop((0, 0, 8, 16)) if name == "BREWER_FULL" else im.crop((8, 0, 16, 16)).transpose(Image.FLIP_LEFT_RIGHT)
                 im = Image.new("RGBA", (16, 16))

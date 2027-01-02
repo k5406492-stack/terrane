@@ -22,12 +22,13 @@ static const struct { int turn; fix climb; } MOVES[A_KINDS] = {
     {DEG(330), FIX(5)}, {DEG(110), FIX_FRAC(22, 10)},
     {DEG(240), FIX(4)}, {DEG(150), FIX(3)}, {DEG(180), FIX(3)}, {DEG(160), FIX(3)}, {DEG(300), FIX(4)},
     {DEG(300), FIX(5)}, {DEG(320), FIX(6)}, {DEG(220), FIX(6)}, {DEG(120), FIX(3)}, {DEG(500), FIX(3)}, {DEG(150), FIX(3)}, {DEG(200), FIX(3)}, {DEG(260), FIX(3)}, {DEG(230), FIX(3)},
-    {DEG(200), FIX(5)}, {DEG(200), FIX(5)}, {DEG(340), FIX(4)}, {DEG(320), FIX(6)}, {DEG(240), FIX(4)}};
+    {DEG(200), FIX(5)}, {DEG(200), FIX(5)}, {DEG(340), FIX(4)}, {DEG(320), FIX(6)}, {DEG(240), FIX(4)},
+    {DEG(330), FIX(4)}, {DEG(170), FIX(4)}, {DEG(300), FIX(5)}, {DEG(170), FIX(5)}};
 
 /* how high legs that swing hang from, how tall each stands and its half width, in 1/16 */
-static const uint8_t HIP[A_KINDS] = {0, 0, 6, 12, 6, 12, 5, 6, 5, 8, 7, 0, 13, 0, 0, 0, 11, 9, 0, 6, 6},
-                     TALL[A_KINDS] = {19, 9, 32, 25, 16, 22, 15, 15, 13, 27, 22, 13, 40, 7, 6, 8, 34, 29, 14, 12, 32},
-                     HALF[A_KINDS] = {6, 9, 6, 8, 7, 7, 5, 5, 4, 7, 6, 5, 10, 6, 5, 7, 10, 8, 4, 5, 6};
+static const uint8_t HIP[A_KINDS] = {0, 0, 6, 12, 6, 12, 5, 6, 5, 8, 7, 0, 13, 0, 0, 0, 11, 9, 0, 6, 6, 0, 10, 0, 16},
+                     TALL[A_KINDS] = {19, 9, 32, 25, 16, 22, 15, 15, 13, 27, 22, 13, 40, 7, 6, 8, 34, 29, 14, 12, 32, 11, 19, 9, 27},
+                     HALF[A_KINDS] = {6, 9, 6, 8, 7, 7, 5, 5, 4, 7, 6, 5, 10, 6, 5, 7, 10, 8, 4, 5, 6, 5, 10, 5, 8};
 
 static uint32_t rnd(Animals *z)
 {
@@ -71,8 +72,13 @@ int animals_kept(const Animals *z)
     return n;
 }
 
+/* those that hop (the same legs: a tumbler's) */
+static int hops(int kind) { return kind == A_TUMBLER || kind == A_FROG; }
+
 int animal_food(int kind)
 {
+    if (kind >= A_BEE)
+        return kind == A_BEE ? I_PLANT + PLANT_RED : kind == A_FROG ? I_SLIMEBALL : kind == A_WADER ? I_BLUE_FUNGUS : 0;
     return animal_horse(kind) ? B_WHEAT : kind == A_WOLF ? I_BONES : kind == A_CAT ? I_FISH : kind == A_PARROT ? I_SEEDS : kind == A_SHELLBACK ? B_REEDS : B_BERRY_BUSH;
 }
 
@@ -80,6 +86,10 @@ int animal_likes(int kind, int item)
 {
     switch (kind) {
     case A_SHELLBACK: return item == B_REEDS;
+    case A_BEE: return item == I_PLANT + PLANT_RED || item == I_PLANT + PLANT_YELLOW || item == I_BLUE_FLOWER || item == I_WHITE_FLOWER;
+    case A_BEAR: return 0;
+    case A_FROG: return item == I_SLIMEBALL;
+    case A_WADER: return item == I_BLUE_FUNGUS;
     case A_COW: case A_SHEEP: if (item == B_WHEAT) return 1; break;
     case A_CHICKEN: if (item == I_SEEDS || item == I_MELON_SEEDS || item == I_PUMPKIN_SEEDS) return 1; break;
     case A_PIG: if (item == I_CARROT || item == I_POTATO) return 1; break;
@@ -96,15 +106,23 @@ int animal_likes(int kind, int item)
     return item == B_BERRY_BUSH || item == I_BERRIES;
 }
 
+int animals_of(const Animals *z, int kind)
+{
+    int n = 0;
+    for (int i = 0; i < ANIMALS_MAX; i++)
+        n += z->a[i].alive && z->a[i].kind == kind;
+    return n;
+}
+
 static int wild_count(const Animals *z)
 {
-    return animals_count(z) - animals_kept(z);
+    return animals_count(z) - animals_kept(z) - animals_of(z, A_BEE);
 }
 
 /* health when whole */
 static int health_of(int kind)
 {
-    static const uint8_t HP[A_KINDS] = {4, 14, 20, 10, 10, 8, 4, 8, 10, 10, 10, 6, 100, 14, 3, 3, 22, 22, 6, 10, 20};
+    static const uint8_t HP[A_KINDS] = {4, 14, 20, 10, 10, 8, 4, 8, 10, 10, 10, 6, 100, 14, 3, 3, 22, 22, 6, 10, 20, 10, 30, 10, 20};
     return HP[kind];
 }
 
@@ -112,7 +130,8 @@ const char *animal_name(int kind)
 {
     static const char *const NAME[A_KINDS] = {"Tumbler", "Shellback", "Hearthling",
                                               "Cow", "Pig", "Sheep", "Chicken",
-                                              "Wolf", "Cat", "Goat", "Squid", "Bat", "Iron Guard", "Newt", "Cod", "Salmon", "Horse", "Donkey", "Parrot", "Fox", "Trader"};
+                                              "Wolf", "Cat", "Goat", "Squid", "Bat", "Iron Guard", "Newt", "Cod", "Salmon", "Horse", "Donkey", "Parrot", "Fox", "Trader",
+                                              "Bee", "Polar Bear", "Frog", "Wader"};
     return NAME[kind];
 }
 
@@ -135,6 +154,23 @@ static int stand_at(const World *w, int x, int z, int y_hi, int y_lo)
     return -1;
 }
 
+/* The same for a wader, which walks on lava as on ground. */
+static int wade_at(const World *w, int x, int z, int y_hi, int y_lo)
+{
+    if (!world_loaded(w, x, z))
+        return -1;
+    for (int y = y_hi; y >= y_lo && y > 0; y--) {
+        const Block b = world_get(w, x, y, z), under = world_get(w, x, y - 1, z);
+        if (block_solid(b) || block_liquid(b) || block_solid(world_get(w, x, y + 1, z)))
+            continue;
+        if (shape_tall(under))
+            return -1;
+        if (block_solid(under) || under == B_LAVA)
+            return y;
+    }
+    return -1;
+}
+
 static int kind_for_ground(const World *w, Block ground)
 {
     if (w->realm != REALM_SURFACE)
@@ -144,6 +180,7 @@ static int kind_for_ground(const World *w, Block ground)
     case B_SAND: case B_MUD: case B_PEAT: return A_SHELLBACK;
     case B_STONE: case B_SCREE: case B_CHALK: return A_GOAT;
     case B_SNOW: case B_PACKED_SNOW: return A_WOLF;
+    case B_ICE: case B_PACKED_ICE: return A_BEAR;
     default: return -1;
     }
 }
@@ -152,7 +189,7 @@ static int kind_for_ground(const World *w, Block ground)
 static fix feet(const World *w, int x, int y, int z)
 {
     const Block b = world_get(w, x, y - 1, z);
-    return FIX(y) - (shape_bed(b) ? FIX_FRAC(7, 16) : shape_slab(b) && !slab_up(b) ? FIX_ONE / 2 : 0);
+    return FIX(y) - (b == B_LAVA ? FIX_ONE / 8 : shape_bed(b) ? FIX_FRAC(7, 16) : shape_slab(b) && !slab_up(b) ? FIX_ONE / 2 : 0);
 }
 
 int animals_put(Animals *z, int kind, fix x, fix y, fix z_, int yaw)
@@ -175,6 +212,7 @@ int animals_put(Animals *z, int kind, fix x, fix y, fix z_, int yaw)
             a->hit_ms = a->dying_ms = a->baby_ms = a->love_ms = a->shorn_ms = a->wait_ms = 0;
             a->whole = (uint8_t)a->hp, a->pace = 90, a->leap = 25, a->temper = a->tame = a->saddle = a->clad = a->pack = a->ridden = a->tied = 0;
             a->px = a->py = a->pz = 0, a->collar = a->plate = a->perch = 0;
+            a->cross_ms = 0, a->eggs = 0;
             return i;
         }
     return -1;
@@ -267,9 +305,9 @@ static int folk_spawn(Animals *z, const World *w, fix px, fix pz, int player_yaw
 static int its_place(const Animal *a, const World *w, fix x, fix y, fix z)
 {
     const int bx = FLOOR(x), bz = FLOOR(z);
-    const Block lo = world_get(w, bx, FLOOR(y), bz), hi = world_get(w, bx, FLOOR(y + FIX_FRAC(a->kind == A_BAT ? 12 : a->kind == A_PARROT ? 14 : animal_fish(a->kind) ? 8 : 16, 16)), bz);
+    const Block lo = world_get(w, bx, FLOOR(y), bz), hi = world_get(w, bx, FLOOR(y + FIX_FRAC(a->kind == A_BAT ? 12 : a->kind == A_PARROT ? 14 : a->kind == A_BEE ? 11 : animal_fish(a->kind) ? 8 : 16, 16)), bz);
     return world_loaded(w, bx, bz) && y > FIX(1) &&
-           (a->kind == A_BAT || a->kind == A_PARROT ? !block_solid(lo) && !block_solid(hi) && !block_liquid(lo) : lo == B_WATER && hi == B_WATER);
+           (a->kind == A_BAT || a->kind == A_PARROT || a->kind == A_BEE ? !block_solid(lo) && !block_solid(hi) && !block_liquid(lo) : lo == B_WATER && hi == B_WATER);
 }
 
 static void drift_about(Animals *z, Animal *a, const World *w, int dt)
@@ -352,6 +390,133 @@ static void flutter(Animals *z, Animal *a, const World *w, fix px, fix py, fix p
         a->y = ny;
     else if (vy < 0 && !block_liquid(world_get(w, FLOOR(a->x), FLOOR(ny), FLOOR(a->z))))
         a->y = feet(w, FLOOR(a->x), FLOOR(ny) + 1, FLOOR(a->z)), a->going = up && !after, a->gait = a->going ? FIX_ONE : 0, a->speed = 0;
+}
+
+/* A bee: from its nest to a flower near by, a while at it, and home with the pollen; at night and in the rain it
+ * goes in. Cross, it is after you, and dies of its own sting. */
+static void buzz(Animals *z, Animal *a, const World *w, fix px, fix py, fix pz, int dt)
+{
+    const fix t = FIX_FRAC(dt, 1000);
+    const int in = z->night || z->wet, cross = a->cross_ms > 0 && z->hunted;
+    const fix dx = size_of(a->x - px), dz = size_of(a->z - pz), d = dx > dz ? dx : dz;
+    fix gx = a->x, gy = a->y, gz = a->z, fast = FIX_FRAC(22, 10);
+    int aim = 1;
+    if (!cross && a->look == 2)
+        a->look = 0;
+    a->dodge_ms = a->dodge_ms > dt ? a->dodge_ms - dt : 0;
+    if (cross) {
+        a->look = 2, a->going = 0, gx = px, gy = py + FIX_ONE, gz = pz, fast = FIX_FRAC(50, 10);
+        if (d < FIX_FRAC(9, 10) && size_of(a->y - gy) < FIX_FRAC(13, 10) && !a->bite_ms && !z->bites)
+            a->bite_ms = 2000, z->bites = 2, z->biter = (int)(a - z->a), a->dying_ms = ANIMAL_DYING_MS;
+    } else if (a->fed_ms > 0) {
+        gx = px, gy = py + FIX_FRAC(14, 10), gz = pz, fast = d > FIX(4) ? FIX(4) : fast, aim = d > FIX(2);
+    } else if (a->spot && (in || a->look == 1)) {
+        gx = FIX(a->px) + FIX_ONE / 2, gy = FIX(a->py) + FIX_ONE / 5, gz = FIX(a->pz) + FIX_ONE / 2, fast = FIX(3);
+        if (size_of(gx - a->x) < FIX_FRAC(13, 10) && size_of(gz - a->z) < FIX_FRAC(13, 10) && size_of(gy - a->y) < FIX_ONE && !(a->look == 1 && z->honey)) {
+            if (a->look == 1)
+                z->honey = 1, z->hon_x = a->px, z->hon_y = a->py, z->hon_z = a->pz;
+            a->look = 0, a->wait_ms = rnd_in(z, 50000, 100000), a->alive = !in;
+            return;
+        }
+    } else if (in) {
+        a->alive = 0;                                   /* (its nest is gone) */
+        return;
+    } else if (a->going) {
+        gx = FIX(a->nx) + FIX_ONE / 2, gy = FIX(a->home) + FIX_ONE * 5 / 8, gz = FIX(a->nz) + FIX_ONE / 2;
+        if (size_of(gx - a->x) < FIX_ONE / 2 && size_of(gz - a->z) < FIX_ONE / 2 && size_of(gy - a->y) < FIX_ONE) {
+            a->walk_ms += dt, aim = 0;
+            if (a->walk_ms > 7000)
+                a->look = 1, a->going = 0, a->walk_ms = 0;
+        } else if ((a->greet_ms += dt) > 15000) {       /* (it can't get there) */
+            a->going = 0;
+        }
+        if (!shape_flower(world_get(w, a->nx, a->home, a->nz)))
+            a->going = 0;
+    } else {                                            /* about the nest, with an eye for flowers */
+        for (int k = 0; k < 2 && !a->wait_ms; k++) {
+            const int x = FLOOR(a->x) + rnd_in(z, -7, 7), zz = FLOOR(a->z) + rnd_in(z, -7, 7), y = FLOOR(a->y) + rnd_in(z, -6, 1);
+            if (y > 0 && world_loaded(w, x, zz) && shape_flower(world_get(w, x, y, zz))) {
+                a->going = 1, a->nx = x, a->home = (uint8_t)y, a->nz = zz, a->walk_ms = a->greet_ms = 0;
+                break;
+            }
+        }
+        if ((a->walk_ms -= dt) <= 0) {
+            a->walk_ms = rnd_in(z, 600, 2200), a->want = (a->yaw + rnd_in(z, -DEG(110), DEG(110))) & ANGLE_MASK;
+            a->hop_v = FIX_FRAC(rnd_in(z, -10, 10), 16);
+            if (a->spot && (size_of(a->x - FIX(a->px)) > FIX(9) || size_of(a->z - FIX(a->pz)) > FIX(9)))
+                a->want = heading(FIX(a->px) - a->x, FIX(a->pz) - a->z);
+            if (a->spot && size_of(a->y - FIX(a->py)) > FIX(4))
+                a->hop_v = a->y < FIX(a->py) ? FIX_ONE : -FIX_ONE;
+        }
+        gy = a->y + a->hop_v, aim = 0, gx = a->x + fsin(a->want), gz = a->z + fcos(a->want), fast = FIX_FRAC(14, 10);
+        aim = !a->dodge_ms;
+    }
+    if (aim && !a->dodge_ms)
+        a->want = heading(gx - a->x, gz - a->z);
+    a->yaw = (a->want - ease_to(turn_to(a->yaw, a->want), 0, MOVES[A_BEE].turn, dt)) & ANGLE_MASK;
+    a->speed = toward(a->speed, aim ? size_of(turn_to(a->yaw, a->want)) > DEG(70) ? FIX_ONE / 2 : fast : 0, 8 * t);
+    const fix nx = a->x + fmul(fsin(a->yaw), fmul(a->speed, t)), nz = a->z + fmul(fcos(a->yaw), fmul(a->speed, t));
+    fix vy = clampi((gy - a->y) * 2, -FIX(2), FIX(2));
+    if (its_place(a, w, nx, a->y, nz)) {
+        a->x = nx, a->z = nz;
+    } else {                                            /* over it, or round it */
+        vy = FIX_FRAC(22, 10);
+        if (!a->dodge_ms)
+            a->want = (a->yaw + (rnd(z) & 1 ? DEG(70) : -DEG(70))) & ANGLE_MASK, a->dodge_ms = 500;
+    }
+    const fix ny = a->y + fmul(vy, t);
+    if (its_place(a, w, a->x, ny, a->z))
+        a->y = ny;
+    a->gait = FIX_ONE, a->stride = (a->stride + dt * 23) & ANGLE_MASK, a->act = 0, a->head = 0;
+    a->rise = fsin(a->stride / 4) / 14;
+}
+
+void animals_cross(Animals *z, int i, int ms)
+{
+    Animal *const a = &z->a[i];
+    if (a->alive && !a->dying_ms && !a->baby_ms && (a->kind == A_BEE || a->kind == A_BEAR))
+        a->cross_ms = ms, a->flee_ms = a->fed_ms = 0;
+}
+
+/* The white bear: it lets you be, but not near its cub, and not once you struck it. */
+static void guards_cub(Animals *z, Animal *a, fix px, fix py, fix pz)
+{
+    const fix dx = size_of(a->x - px), dz = size_of(a->z - pz), d = dx > dz ? dx : dz;
+    if (a->baby_ms || !z->hunted) {
+        a->cross_ms = 0;
+        return;
+    }
+    for (int i = 0; i < ANIMALS_MAX && d < FIX(7) && !z->hush; i++) {
+        const Animal *const o = &z->a[i];
+        if (o->alive && o->kind == A_BEAR && o->baby_ms && size_of(o->x - a->x) < FIX(9) && size_of(o->z - a->z) < FIX(9) && size_of(o->x - px) < FIX(5) && size_of(o->z - pz) < FIX(5))
+            a->cross_ms = a->cross_ms > 5000 ? a->cross_ms : 5000;
+    }
+    if (a->cross_ms <= 0)
+        return;
+    a->chase_ms = 300, a->cx = px, a->cz = pz;
+    if (d < FIX_FRAC(17, 10) && size_of(a->y - py) < FIX_FRAC(3, 2) && !a->bite_ms && !z->bites)
+        a->bite_ms = 1100, z->bites = 6, z->biter = (int)(a - z->a);
+}
+
+/* A shellback with eggs, on sand: there they are. Else its way is to some sand. */
+static void lays(Animals *z, Animal *a, const World *w, int dt)
+{
+    const int x = FLOOR(a->x), y = FLOOR(a->y + FIX_ONE / 4), zz = FLOOR(a->z), on = world_get(w, x, y - 1, zz);
+    if (on == B_SAND || on == B_RED_SAND) {
+        if (!z->laid && world_get(w, x, y, zz) == B_AIR && (int)(rnd(z) % 3000u) < dt)
+            z->laid = 1, z->laid_x = x, z->laid_y = y, z->laid_z = zz, a->eggs = 0;
+        return;
+    }
+    if (a->dodge_ms || (int)(rnd(z) % 1000u) >= dt)
+        return;
+    for (int k = 0; k < 12; k++) {
+        const int sx = x + rnd_in(z, -12, 12), sz = zz + rnd_in(z, -12, 12), sy = stand_at(w, sx, sz, y + 3, y - 3);
+        const Block s = sy > 0 ? world_get(w, sx, sy - 1, sz) : B_AIR;
+        if (s == B_SAND || s == B_RED_SAND) {
+            a->want = heading(FIX(sx - x), FIX(sz - zz)), a->walk_ms = 4000;
+            return;
+        }
+    }
 }
 
 /* The wild fox: away from you, unless you sneak or have just fed it; and after the wild chickens. */
@@ -481,6 +646,17 @@ static void foal(Animals *z, Animal *f, const Animal *a, const Animal *b)
     f->tame = 1, f->temper = 100;
 }
 
+/* A wader on the lava of the Ember, up to three of them. */
+static void try_wader(Animals *z, const World *w, fix px, fix py, fix pz)
+{
+    if (animals_of(z, A_WADER) >= 3 || w->hand_built)
+        return;
+    const int ang = rnd_in(z, 0, ANGLE_STEPS - 1), d = rnd_in(z, 14, 36), x = FLOOR(px + fsin(ang) * d), zz = FLOOR(pz + fcos(ang) * d);
+    const int y = wade_at(w, x, zz, FLOOR(py) + 8, FLOOR(py) - 26);
+    if (y > 0 && world_get(w, x, y - 1, zz) == B_LAVA)
+        animals_put(z, A_WADER, FIX(x) + FIX_ONE / 2, feet(w, x, y, zz), FIX(zz) + FIX_ONE / 2, ang);
+}
+
 /* One try at bringing an animal in: somewhere behind or beside you, 14-36 blocks off. */
 static void try_spawn(Animals *z, const World *w, fix px, fix py, fix pz, int player_yaw)
 {
@@ -501,14 +677,19 @@ static void try_spawn(Animals *z, const World *w, fix px, fix py, fix pz, int pl
         /* and horses: one time in seven, on the savanna in three; donkeys rarer, and alone or two */
         const int region = worldgen_region(w->seed, x, zz), dry = region == REGION_SAVANNA;
         if (region == REGION_RAINFOREST && (r >> 8) % 3u == 0)
-            kind = A_PARROT;
+            kind = (r >> 12) % 3u ? A_PARROT : A_FROG;
         else if ((region == REGION_COLD || region == REGION_HIGHLANDS || region == REGION_AUTUMN || region == REGION_PALE_WOODS) && (r >> 8) % 5u == 0)
             kind = A_FOX;
+        else if (region == REGION_MARSH && (r >> 8) % 3u == 0)
+            kind = A_FROG;
         if ((dry || region == REGION_TEMPERATE || region == REGION_MEADOW) && (r >> 8) % (dry ? 3u : 7u) == 0) {
             herd(z, w, (r >> 12) % 6u ? A_HORSE : A_DONKEY, x, y, zz);
             return;
         }
     }
+    const Block on = world_get(w, x, y - 1, zz);
+    if ((on == B_MUD || on == B_PEAT) && rnd(z) % 3u)
+        kind = A_FROG;
     /* shellbacks keep near water: some within 6 blocks */
     if (kind == A_SHELLBACK) {
         int wet = 0;
@@ -516,14 +697,22 @@ static void try_spawn(Animals *z, const World *w, fix px, fix py, fix pz, int pl
             for (int dz = -6; dz <= 6 && !wet; dz += 3)
                 wet = world_get(w, x + dx, y - 1, zz + dz) == B_WATER ||
                       world_get(w, x + dx, y - 2, zz + dz) == B_WATER;
-        if (!wet)
+        if (!wet && on != B_SAND)
             return;
+        kind = wet ? kind : A_TUMBLER;
     }
-    const int snow = kind == A_WOLF && (world_get(w, x, y - 1, zz) == B_SNOW || world_get(w, x, y - 1, zz) == B_PACKED_SNOW);
-    kind = snow && rnd(z) % 5u < 2 ? A_FOX : kind;
+    const int snow = kind == A_WOLF && (on == B_SNOW || on == B_PACKED_SNOW);
+    const uint32_t cold = rnd(z) % 10u;
+    kind = !snow ? kind : cold < 3 ? A_FOX : cold < 5 ? A_BEAR : cold < 7 ? A_TUMBLER : kind;
     const int i = animals_put(z, kind, FIX(x) + FIX_ONE / 2, FIX(y), FIX(zz) + FIX_ONE / 2, (int)(rnd(z) & ANGLE_MASK));
     if (i >= 0)
-        z->a[i].look = (uint8_t)(kind == A_PARROT ? rnd(z) % PET_LOOKS_PARROT : kind == A_FOX && snow);
+        z->a[i].look = (uint8_t)(kind == A_PARROT ? rnd(z) % PET_LOOKS_PARROT : kind == A_FOX ? (uint32_t)snow : kind == A_TUMBLER ? snow ? 1 : on == B_SAND || on == B_RED_SAND || on == B_DRY_GRASS ? 2 : 0
+                                 : kind == A_FROG && on == B_GRASS && worldgen_region(w->seed, x, zz) == REGION_RAINFOREST);
+    if (i >= 0 && kind == A_BEAR && cold & 1) {        /* with a cub */
+        const int c = wild_count(z) < WILD_MOST ? animals_put(z, kind, FIX(x) + FIX_ONE / 2, FIX(y), FIX(zz) + FIX_ONE / 2, z->a[i].yaw) : -1;
+        if (c >= 0)
+            z->a[c].baby_ms = BABY_MS;
+    }
 }
 
 /* would (nx, nz) bring it closer to another animal it is already touching, or to you? */
@@ -550,7 +739,7 @@ static int go(Animals *z, Animal *a, const World *w, fix move, fix px, fix pz)
 {
     const fix nx = a->x + fmul(fsin(a->yaw), move), nz = a->z + fmul(fcos(a->yaw), move);
     const int fy = FLOOR(a->y + FIX_ONE / 2);
-    const int y = stand_at(w, FLOOR(nx), FLOOR(nz), fy + 1, fy - 2);
+    const int y = a->kind == A_WADER ? wade_at(w, FLOOR(nx), FLOOR(nz), fy + 1, fy - 2) : stand_at(w, FLOOR(nx), FLOOR(nz), fy + 1, fy - 2);
     if (y < 0 || crowded(z, a, nx, nz, px, pz) ||
         (a->kind != A_FOLK && block_door(world_get(w, FLOOR(nx), y, FLOOR(nz)))))
         return 1;                       /* a wall, a drop, water, a door or someone */
@@ -682,6 +871,8 @@ static void step(Animals *z, Animal *a, const World *w, fix px, fix pz, int dt)
     const int pet = animal_pet(a);
     if (a->kind == A_FOX)
         prowl(z, a, px, pz);
+    else if (a->eggs)
+        lays(z, a, w, dt);
     const int chase = a->chase_ms > 0 && !a->sits, flee = a->flee_ms > 0;
     const int about = (a->kind == A_FOLK || a->kind == A_GUARD) && !flee && !chase ? go_about(z, a, w, px, pz, near, dt) : -1;
     if (about >= 0) {
@@ -747,7 +938,7 @@ static void step(Animals *z, Animal *a, const World *w, fix px, fix pz, int dt)
 
     int stuck = 0;
     fix moved = 0;
-    if (a->kind == A_TUMBLER) {
+    if (hops(a->kind)) {
         /* it hops: on its way only in the air, then a moment on the ground */
         if (!a->hop_ms && (a->speed || a->joy || left > DEG(20))) {
             const int joy = !fast && a->joy;
@@ -849,7 +1040,7 @@ static void thrown(Animal *a, const World *w, int dt)
 void animals_update(Animals *z, const World *w, fix px, fix py, fix pz, int player_yaw,
                     int dt_ms)
 {
-    z->realm = (uint8_t)w->realm, z->born = z->loose = z->shed = 0;
+    z->realm = (uint8_t)w->realm, z->born = z->loose = z->shed = z->honey = z->laid = z->bites = 0;
     for (int i = 0; i < ANIMALS_MAX; i++) {
         Animal *a = &z->a[i];
         if (!a->alive)
@@ -914,9 +1105,22 @@ void animals_update(Animals *z, const World *w, fix px, fix py, fix pz, int play
             flutter(z, a, w, px, py, pz, dt_ms);
             continue;
         }
+        a->cross_ms = a->cross_ms > dt_ms ? a->cross_ms - dt_ms : 0;
+        if (a->kind == A_BEE) {
+            buzz(z, a, w, px, py, pz, dt_ms);
+            continue;
+        }
+        if (a->kind == A_BEAR)
+            guards_cub(z, a, px, py, pz);
+        if (a->kind == A_WADER)         /* off the lava it is cold */
+            a->look = world_get(w, FLOOR(a->x), FLOOR(a->y - FIX_ONE / 16), FLOOR(a->z)) != B_LAVA;
         step(z, a, w, px, pz, dt_ms);
         Animal *const o = mate_of(z, a);
         if (o && size_of(o->x - a->x) < FIX_FRAC(14, 10) && size_of(o->z - a->z) < FIX_FRAC(14, 10)) {
+            if (a->kind == A_SHELLBACK) {               /* (no young: eggs, and she looks for sand) */
+                a->love_ms = o->love_ms = 0, a->wait_ms = o->wait_ms = BREED_WAIT_MS, a->eggs = 1;
+                continue;
+            }
             const int k = animals_kept(z) < KEPT_MOST ? animals_put(z, a->kind, a->x, a->y, a->z, a->yaw) : -1;
             a->love_ms = o->love_ms = 0, a->wait_ms = o->wait_ms = BREED_WAIT_MS;
             if (k >= 0) {
@@ -936,7 +1140,7 @@ void animals_update(Animals *z, const World *w, fix px, fix py, fix pz, int play
         z->spawn_ms = 0;
         const int village = folk_spawn(z, w, px, pz, player_yaw);
         if (wild_count(z) < (w->realm == REALM_HOLLOW ? 4 : village ? WILD_MOST - FOLK_MOST : WILD_MOST))
-            rnd(z) % 4u ? try_spawn(z, w, px, py, pz, player_yaw) : try_depths(z, w, px, py, pz);
+            w->realm == REALM_EMBER ? try_wader(z, w, px, py, pz) : rnd(z) % 4u ? try_spawn(z, w, px, py, pz, player_yaw) : try_depths(z, w, px, py, pz);
     }
 }
 
@@ -987,7 +1191,7 @@ int animals_feed(Animals *z, int i, int item)
         z->fed_total++;
         return 1;
     }
-    if (a->kind != A_FOLK) {
+    if (a->kind != A_FOLK && a->kind != A_BEE) {
         if (animals_kept(z) < KEPT_MOST)
             a->kept = 1;                /* yours from now on */
         if (a->baby_ms)
@@ -996,7 +1200,7 @@ int animals_feed(Animals *z, int i, int item)
             a->love_ms = LOVE_MS;
     }
     a->fed_ms = ANIMAL_FED_MS, a->heart_ms = HEART_MS, a->flee_ms = 0;
-    if (a->kind == A_TUMBLER)
+    if (hops(a->kind))
         a->joy = 2;
     else
         a->act = ACT_SNIFF, a->act_ms = 0, a->act_len = 1000;
@@ -1015,7 +1219,7 @@ int animals_led(const Animals *z)
 int animals_lead(Animals *z, int i)
 {
     Animal *a = &z->a[i];
-    if (!a->alive || a->dying_ms || a->tied || animal_drifts(a->kind) || animal_folk(a->kind) || a->kind == A_GUARD || a->kind == A_PARROT || (!a->kept && animals_kept(z) >= KEPT_MOST))
+    if (!a->alive || a->dying_ms || a->tied || animal_drifts(a->kind) || animal_folk(a->kind) || a->kind == A_GUARD || a->kind == A_PARROT || a->kind == A_BEE || a->kind == A_BEAR || (!a->kept && animals_kept(z) >= KEPT_MOST))
         return 0;
     a->kept = 1, a->tied = TIED_YOU, a->flee_ms = 0, a->sits = 0;
     return 1;
@@ -1058,7 +1262,7 @@ void animals_scare(Animals *z, int i, fix px, fix pz)
     Animal *a = &z->a[i];
     a->flee_ms = FLEE_MS, a->fed_ms = 0, a->joy = 0, a->dodge_ms = 0;
     a->want = heading(a->x - px, a->z - pz);
-    if (a->kind == A_TUMBLER) {         /* a start: straight up, turning in the air */
+    if (hops(a->kind)) {                /* a start: straight up, turning in the air */
         a->hop_ms = 1, a->hop_len = 300, a->hop_rest = 0;
         a->hop_v = 0, a->hop_h = FIX_FRAC(8, 16);
     }
@@ -1078,12 +1282,15 @@ int animals_strike(Animals *z, int i, int points, fix px, fix pz, int plenty, Le
     Animal *a = &z->a[i];
     if (!a->alive || a->dying_ms)
         return 0;
-    if (!animal_fights(a))              /* (yours that fight stand their ground) */
+    if (!animal_fights(a) && ((a->kind != A_BEE && a->kind != A_BEAR) || a->baby_ms || !z->hunted))              /* (yours that fight stand their ground) */
         animals_scare(z, i, px, pz);
     a->love_ms = 0, a->sits = 0;
     if (animal_folk(a->kind) || a->kind == A_GUARD)
         return 0;
     a->hit_ms = 260;
+    for (int k = 0; k < ANIMALS_MAX && z->hunted && (a->kind == A_BEE || a->kind == A_BEAR); k++)      /* all of them that see it */
+        if (z->a[k].kind == a->kind && size_of(z->a[k].x - a->x) < FIX(10) && size_of(z->a[k].z - a->z) < FIX(10) && z->a[k].look != 1)
+            animals_cross(z, k, 25000);
     if (a->plate) {                     /* its armour takes it, all of it, while there is any */
         a->plate -= points < a->plate ? points : a->plate;
         return 0;
@@ -1104,6 +1311,7 @@ int animals_strike(Animals *z, int i, int points, fix px, fix pz, int plenty, Le
         [A_SQUID] = {{I_SLIMEBALL, 0}, {1, 0}, {2, 0}},
         [A_COD] = {{I_FISH, 0}, {1, 0}, {1, 0}}, [A_SALMON] = {{I_SALMON, 0}, {1, 0}, {1, 0}},
         [A_HORSE] = {{I_LEATHER, 0}, {0, 0}, {2, 0}}, [A_DONKEY] = {{I_LEATHER, 0}, {0, 0}, {2, 0}},
+        [A_BEAR] = {{I_FISH, I_SALMON}, {0, 0}, {2, 1}}, [A_WADER] = {{I_STRING, 0}, {2, 0}, {5, 0}},
         [A_PARROT] = {{I_FEATHER, 0}, {1, 0}, {2, 0}}};    /* (a newt leaves nothing) */
     for (int k = 0; k < 2; k++)
         if (LEAVES[a->kind].item[k] && !(k && a->kind == A_SHEEP && a->shorn_ms)) {
@@ -1148,7 +1356,7 @@ int animals_boxes_but(const Animals *z, unsigned skip, RBox *out, int max)
         const fix whole = a->dying_ms ? FIX(a->dying_ms) / ANIMAL_DYING_MS : FIX_ONE;
         const fix size = a->baby_ms ? whole / 2 : whole, head = a->baby_ms ? whole * 3 / 4 : whole;
         /* folk by work and village, yours, shorn */
-        const PicModel *pm = pic_animal(a->kind, a->kind == A_FOLK ? folk_look(a->look) : a->kind == A_SHEEP ? a->shorn_ms > 0 : a->kind == A_SQUID || a->kind == A_HORSE || a->kind == A_PARROT || a->kind == A_FOX ? a->look
+        const PicModel *pm = pic_animal(a->kind, a->kind == A_FOLK ? folk_look(a->look) : a->kind == A_SHEEP ? a->shorn_ms > 0 : a->kind == A_SQUID || a->kind >= A_BEE || a->kind == A_TUMBLER || a->kind == A_HORSE || a->kind == A_PARROT || a->kind == A_FOX ? a->look
                                        : a->kind == A_DONKEY ? 0 : a->kind == A_CAT ? a->look * 2 + a->kept : a->kept);
         /* and over it what it wears */
         const PicModel *wears[2] = {0, 0};
@@ -1206,6 +1414,10 @@ int animals_boxes_but(const Animals *z, unsigned skip, RBox *out, int max)
                     const int side = q->x < 0 ? -1 : 1, open = a->going ? DEG(62) + (int)(fsin(a->stride * 3) * DEG(44) >> 16) : 0;
                     if (open)
                         lx += side * fmul(FIX(2), fsin(open & ANGLE_MASK)), lz += FIX(2) - fmul(FIX(2), fcos(open & ANGLE_MASK)), yaw += side * open, tilt = -q->tilt;
+                    break;
+                }
+                if (a->kind == A_BEE) {         /* a blur */
+                    tilt = (int)(fsin(a->stride * 2) * DEG(26) >> 16), ly += FIX_ONE / 2;
                     break;
                 }
                 const int side = q->x < 0 ? -1 : 1, beat = DEG(6) + (int)(fsin(a->stride * 2) * DEG(36) >> 16);

@@ -43,6 +43,7 @@
 #include "beacons.h"
 #include "blight.h"
 #include "trials.h"
+#include "wilds.h"
 #include "mansion.h"
 #include "gate.h"
 #include "falling.h"
@@ -86,7 +87,8 @@ extern const char *const DIFFICULTY_NAMES[DIFFICULTIES];
 /* what keeps things in slots like a chest: a big one is two of them side by side */
 enum { BOX_CHEST, BOX_BIG, BOX_HOPPER, BOX_DISPENSER, BOX_DROPPER, BOX_PACK };
 enum { FROM_NOWHERE, FROM_FRONT, FROM_RIGHT, FROM_BEHIND, FROM_LEFT };     /* (as you face) */
-enum { HURT_FALL, HURT_AIR, HURT_HUNGER, HURT_LAVA, HURT_FIRE, HURT_BLAST, HURT_BLOCK, HURT_VOID, HURT_POISON, HURT_MAGIC, HURT_BLIGHT, HURT_BOLT, HURT_FOE };
+enum { HURT_FALL, HURT_AIR, HURT_HUNGER, HURT_LAVA, HURT_FIRE, HURT_BLAST, HURT_BLOCK, HURT_VOID, HURT_POISON, HURT_MAGIC, HURT_BLIGHT, HURT_BOLT, HURT_FOE,
+       HURT_BEAST = 200 };                    /* + the animal's kind */
 /* the camera: your eyes, or outside you behind your shoulder or in front, looking back */
 enum { CAM_EYES, CAM_BEHIND, CAM_FRONT, CAMS };
 
@@ -229,6 +231,7 @@ typedef struct Game {
     Beacons beacons;          /* the lights that reach the sky (saved) */
     MansionLife manor;        /* who of the mansion is about */
     Trials trials;            /* the trial chambers (their cages' rests saved) */
+    Wilds wilds;              /* 3.2: gnarls and their hearts, bees, eggs (wilds.h) */
     Blight blight;            /* (blight.h; saved while it is about) */
     Dragon dragon;            /* (dragon.h; how it fares is saved) */
     int ending;               /* its words are up: for so long, ms (ending.c) */
@@ -240,6 +243,7 @@ typedef struct Game {
     Flasks flasks;            /* bottles in the air */
     int guard_ms;             /* the shield: how long it is held up (0: down) */
     int load_ms;              /* the crossbow: loaded for so long */
+    int spying;               /* the spyglass is at your eye (counts down, so it stays there from frame to frame) */
     /* 3.0 */
     int box;                  /* what `chest` is: BOX_* */
     int chest2;               /* a big chest's other half (its lower three rows), -1 none */
@@ -350,6 +354,7 @@ void game_draw_over(Game *g, uint16_t *fb, uint16_t *sharp, int no_animals);
 /* The Tab screen is on the screen as it would be drawn now: nothing to draw. */
 int game_bag_still(const Game *g);
 /* Your eyes: where you aim from. */
+#define SPY_ZOOM 6             /* how many times as near a spyglass brings things */
 Camera game_camera(const Game *g);
 /* Where the picture is seen from: the eyes, or outside you (never in a block, nor with one
  * between: up against a wall it is the eyes again). Returns whether it is outside. */

@@ -18,12 +18,23 @@ int arrows_count(const Arrows *z)
     return n;
 }
 
-void arrows_shoot(Arrows *z, fix x, fix y, fix zz, int yaw, int pitch, int draw, int points, int force)
+static Arrow *room_for_one(Arrows *z)
 {
     Arrow *a = &z->a[z->a[0].ms && z->a[0].trident];
     for (int i = 1; i < ARROWS_MAX; i++)            /* a free one, or the oldest (never the trident) */
         if (z->a[i].ms < a->ms && !(z->a[i].ms && z->a[i].trident))
             a = &z->a[i];
+    return a;
+}
+
+void arrows_rocket(Arrows *z, fix x, fix y, fix zz, fix vx, fix vy, fix vz, int how, int ms)
+{
+    *room_for_one(z) = (Arrow){.x = x, .y = y, .z = zz, .vx = vx, .vy = vy, .vz = vz, .ms = ms, .rocket = (uint8_t)how};
+}
+
+void arrows_shoot(Arrows *z, fix x, fix y, fix zz, int yaw, int pitch, int draw, int points, int force)
+{
+    Arrow *const a = room_for_one(z);
     const fix fast = FIX(10) + FIX(18) * draw / 256, flat = fmul(fcos(pitch), fast);
     *a = (Arrow){.x = x, .y = y, .z = zz, .vx = fmul(fsin(yaw), flat), .vy = fmul(fsin(pitch), fast),
                  .vz = fmul(fcos(yaw), flat), .ms = ARROW_MS, .points = (uint8_t)points, .force = (uint8_t)force};
@@ -46,19 +57,23 @@ int arrows_update(Arrows *z, const World *w, const Foes *foes, const Animals *an
         }
         if (!a->ms && a->trident)                   /* (it has flown its time) */
             out[n++] = (ArrowHit){.foe = -1, .beast = -1, .at = i, .trident = 1, .x = a->x, .y = a->y, .z = a->z};
+        if (!a->ms && a->rocket) {
+            out[n++] = (ArrowHit){.foe = -1, .beast = -1, .at = i, .rocket = a->rocket, .x = a->x, .y = a->y, .z = a->z};
+            continue;
+        }
         for (int k = 0; k < STEPS && a->ms; k++) {
-            a->vy -= fmul(PULL, t);
+            a->vy += a->rocket == 1 ? fmul(FIX(9), t) : a->rocket ? 0 : -fmul(PULL, t);
             const fix dx = fmul(a->vx, t), dy = fmul(a->vy, t), dz = fmul(a->vz, t);
             fix near = FIX_ONE;                     /* (in parts of this step) */
-            const int foe = foes_pick(foes, a->x, a->y, a->z, dx, dy, dz, near, &near);
-            const int beast = animals_pick(animals, a->x, a->y, a->z, dx, dy, dz, near, &near);
+            const int foe = a->rocket == 1 ? -1 : foes_pick(foes, a->x, a->y, a->z, dx, dy, dz, near, &near);
+            const int beast = a->rocket == 1 ? -1 : animals_pick(animals, a->x, a->y, a->z, dx, dy, dz, near, &near);
             const int x = FLOOR(a->x + dx), y = FLOOR(a->y + dy), zz = FLOOR(a->z + dz);
             const int away = !world_loaded(w, x, zz) || y < 0;
             const int block = !away && y < WORLD_H && world_in_solid(w, a->x + dx, a->y + dy, a->z + dz);
             if (foe >= 0 || beast >= 0 || block) {
                 out[n++] = (ArrowHit){.foe = beast >= 0 ? -1 : foe, .beast = beast, .block = block && foe < 0 && beast < 0,
                                       .x = a->x, .y = a->y, .z = a->z, .from_x = a->x - a->vx, .from_z = a->z - a->vz,
-                                      .points = a->points, .force = a->force, .at = i, .trident = a->trident};
+                                      .points = a->points, .force = a->force, .at = i, .trident = a->trident, .rocket = a->rocket};
                 a->ms = 0;
             } else if (away) {
                 if (a->trident)
@@ -93,6 +108,11 @@ int arrows_boxes(const Arrows *z, RBox *out, int max)
             continue;
         }
         const fix along = fmul(a->vx, fsin(yaw)) + fmul(a->vz, fcos(yaw));
+        if (a->rocket) {
+            out[n++] = (RBox){.x = a->x, .y = a->y, .z = a->z, .hx = FIX_ONE / 14, .hy = FIX_ONE / 14, .hz = FIX_ONE / 4,
+                              .r = 206, .g = 52, .b = 44, .yaw = yaw, .tilt = heading(a->vy, along)};
+            continue;
+        }
         out[n++] = (RBox){.x = a->x, .y = a->y, .z = a->z, .hx = FIX_ONE / 32, .hy = FIX_ONE / 32, .hz = FIX_ONE * 5 / 16,
                           .r = 212, .g = 200, .b = 176, .yaw = yaw, .tilt = heading(a->vy, along)};
     }

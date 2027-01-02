@@ -64,6 +64,8 @@ static const char *const NAMES[ICON_COUNT] = {
     "Dark Skull", "Night Star", "Beacon", "Brush", "Painted Pot",
     "Fox Sherd", "Sun Sherd", "Wave Sherd", "Blade Sherd", "Skull Sherd", "Wheat Sherd", "Eye Sherd", "Peak Sherd",
     "Trial Key", "Gale Rod", "Wind Charge", "Heavy Core", "Mace", "Mansion Map",
+    "Gnarl Heart", "Resin", "Honeycomb", "Honey Bottle", "Beehive", "Bee Nest", "Shellback Egg", "Rocket", "Spyglass",
+    "Ember Fungus", "Blue Fungus", "Fungus Rod", "Rocket Crossbow",
 };
 _Static_assert((int)I_LATE_END <= (int)I_CUBES_2, "the things run into the later cubes");
 _Static_assert((int)I_CUBES_2_END <= (int)I_NEW, "the later cubes run into the things of 3.0");
@@ -133,15 +135,18 @@ int item_blow_ms(int item)
 
 int item_stack(int i)
 {
-    return i == I_BUCKET ? 16 : item_life(i) || item_leaves(i) || i == I_BED || i == I_HORN || i == I_CROWN || i == I_STEW ||
+    return i == I_BUCKET || i == I_HONEY ? 16 : item_life(i) || item_leaves(i) || i == I_BED || i == I_HORN || i == I_CROWN || i == I_STEW ||
            i == I_BOAT || i == I_MAP || i == I_TREASURE_MAP || i == I_RUNE_BOOK || item_potion(i) || (i >= I_SADDLE && i < I_LEAD) || i == I_CHARM || i == I_SEA_MAP ||
-           (i >= I_BED_2 && i < I_RUG) || (i >= I_BOX && i < I_SENSOR) || i == I_LAST_COMPASS || i == I_VASE || i == I_MANSION_MAP ? 1 : i == I_PEARL || i == I_SIGN || (i >= I_BANNER && i <= I_STAND) ? 16 : STACK_MAX;
+           (i >= I_BED_2 && i < I_RUG) || (i >= I_BOX && i < I_SENSOR) || i == I_LAST_COMPASS || i == I_VASE || i == I_MANSION_MAP || i == I_SPYGLASS ? 1 : i == I_PEARL || i == I_HONEY || i == I_SIGN || (i >= I_BANNER && i <= I_STAND) ? 16 : STACK_MAX;
 }
 
-int item_leaves(int i) { return i >= I_WATER_BUCKET && i <= I_MILK_BUCKET ? I_BUCKET : item_potion(i) && !item_splash(i) ? I_BOTTLE : 0; }
+int item_leaves(int i) { return i >= I_WATER_BUCKET && i <= I_MILK_BUCKET ? I_BUCKET : (item_potion(i) && !item_splash(i)) || i == I_HONEY ? I_BOTTLE : 0; }
 
 static int home_shape(int i)
 {
+    if (i >= I_WILDS)
+        return i == I_HEART ? S_GNARL : i == I_HIVE ? S_HIVE : i == I_NEST ? S_HIVE + HIVES : i == I_CLUTCH ? S_CLUTCH
+             : i == I_EMBER_FUNGUS ? S_SPROUT + SPROUT_EMBER_FUNGUS : i == I_BLUE_FUNGUS ? S_SPROUT + SPROUT_BLUE_FUNGUS : 0;
     if (i >= I_TROVE)
         return i == I_SKULL ? S_SKULL : i == I_BEACON ? S_BEACON : i == I_VASE ? S_VASE : 0;
     return i == I_COMPOSTER ? S_COMPOSTER : i == I_LECTERN ? S_LECTERN : i < I_SMOKER ? S_SMITHING + i - I_SMITHING : i == I_SMOKER ? S_SMOKER : i == I_POT ? S_POT
@@ -198,6 +203,7 @@ int item_food(int i)
     case I_CARROT: return 3;
     case I_VOID_FRUIT: return 4;
     case I_SALMON: return 2;
+    case I_HONEY: return 6;
     case I_COOKED_SALMON: return 6;
     case I_BAKED_POTATO:
     case I_COOKED_FISH: return 5;
@@ -225,6 +231,7 @@ int item_sates(int i)
     case I_CARROT: return 3600;
     case I_VOID_FRUIT: return 2400;
     case I_SALMON: return 400;
+    case I_HONEY: return 1200;
     case I_COOKED_SALMON: return 9600;
     case I_BAKED_POTATO: return 6000;
     case I_SPIDER_EYE: return 3200;
@@ -272,7 +279,7 @@ int item_life(int i)
         return 0;
     if (item_worn(i) && i != I_CROWN)          /* (the crown lasts for ever) */
         return WORN[(i - I_ARMOUR) % 4] * OF[(i - I_ARMOUR) / 4];
-    return i == I_SHEARS ? 238 : i == I_BOW ? 384 : i == I_CROSSBOW || i == I_LOADED ? 465 : i == I_LIGHTER || i == I_ROD ? 64 : i == I_WOLF_COAT ? WOLF_PLATE : 0;
+    return i == I_SHEARS ? 238 : i == I_BOW ? 384 : i == I_CROSSBOW || i == I_LOADED || i == I_ROCKET_BOW ? 465 : i == I_FUNGUS_ROD ? 100 : i == I_LIGHTER || i == I_ROD ? 64 : i == I_WOLF_COAT ? WOLF_PLATE : 0;
 }
 
 int item_smelted(int i)
@@ -357,6 +364,8 @@ int slot_wear(Slot *s, int by, uint32_t rnd)
 /* (a banner's colour: fixtures.h; a composter that is ready, a pot with something in it: home.c lets that fall besides) */
 static int drop_home(Block b)
 {
+    if (b >= S_WILDS)                        /* (the heart's resin: wilds.c) */
+        return shape_hive(b) && !hive_wild(b) ? I_HIVE : b == S_SPROUT + SPROUT_BLUE_FUNGUS ? I_BLUE_FUNGUS : b == S_SPROUT + SPROUT_EMBER_FUNGUS ? I_EMBER_FUNGUS : 0;
     if (b >= S_TROVE)                        /* (a pot: trove.c) */
         return shape_skull(b) ? I_SKULL : b == S_BEACON ? I_BEACON : 0;
     return shape_composter(b) ? I_COMPOSTER : shape_lectern(b) ? I_LECTERN : b < S_SMOKER ? I_SMITHING + b - S_SMITHING : shape_smoker(b) ? I_SMOKER : shape_pot(b) ? I_POT
@@ -529,6 +538,8 @@ int block_tool(int block)
         return TOOL_PICK;
     if (shape_sensor((Block)of))
         return TOOL_HOE;
+    if (of >= S_WILDS)
+        return shape_gnarl((Block)of) || shape_hive((Block)of) ? TOOL_AXE : TOOL_NONE;
     switch (block) {
     case B_LOG: case B_PALE_LOG: case B_SAVANNA_LOG: case B_RAIN_LOG: case B_PLANKS:
     case B_CHEST: case B_GLOWCAP_STALK: case B_THORN: case B_DARK_PLANKS: case B_SAVANNA_PLANKS:
@@ -552,7 +563,10 @@ int break_ms_rune(int block, int held, int swift)
 {
     const int gives = block_gives(block, held), right = block_tool(block);
     int hard = block == B_OBSIDIAN ? 1000 : BLOCK_HARDNESS[shape_only((Block)block) ? 0 : block];
-    if (block >= S_TROVE) {                  /* (nobody breaks a trial's cage or a vault) */
+    if (block >= S_WILDS) {
+        const Block b = (Block)block;
+        hard = shape_gnarl(b) ? 120 : shape_hive(b) ? hive_wild(b) ? 6 : 12 : shape_clutch(b) ? 10 : 1;
+    } else if (block >= S_TROVE) {           /* (nobody breaks a trial's cage or a vault) */
         const Block b = (Block)block;
         hard = shape_skull(b) ? 20 : b == S_BEACON ? 60 : shape_loose(b) ? 5 : shape_vase(b) ? 1 : 0;
     } else if (block >= S_HOME) {
@@ -883,6 +897,13 @@ const Recipe RECIPES[] = {
     {I_CHARGE, 4, {I_GALE_ROD}, {1}, 0},
     {I_MACE, 1, {I_CORE, I_GALE_ROD}, {1, 1}, "A  B     "},
     {ITEM_OF(B_TUFF_BRICKS), 4, {ITEM_OF(B_TUFF)}, {4}, "AA AA    "},
+    /* 3.2 */
+    {I_HEART, 1, {B_PALE_LOG, I_RESIN}, {2, 1}, "A  B  A  "},
+    {I_HIVE, 1, {RG_ANY_PLANKS, I_COMB}, {6, 3}, "AAABBBAAA"},
+    {I_SUGAR, 3, {I_HONEY}, {1}, 0},
+    {I_ROCKET, 3, {B_REEDS, I_POWDER}, {1, 1}, 0},
+    {I_SPYGLASS, 1, {I_SHARD, I_COPPER}, {1, 2}, "A  B  B  "},
+    {I_FUNGUS_ROD, 1, {I_ROD, I_BLUE_FUNGUS}, {1, 1}, "A   B    "},
 };
 const int RECIPE_COUNT = (int)(sizeof RECIPES / sizeof RECIPES[0]);
 _Static_assert(sizeof RECIPES / sizeof RECIPES[0] <= RECIPES_MAX, "too many for the book");

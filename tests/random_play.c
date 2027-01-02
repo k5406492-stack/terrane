@@ -46,7 +46,7 @@ int main(int argc, char **argv)
         I_TRAP, I_FGATE, I_WALL, I_WALL + 1, I_SIGN, I_ANVIL, B_CHEST, I_SLAB_2, I_STAIRS_2 + 3, I_CARROT, I_POTATO, I_MELON_SEEDS, I_PUMPKIN_SEEDS, I_BONES, I_HOPPER, I_OBSERVER, I_COMPARATOR,
         I_DISPENSER, I_DROPPER, I_SPARK_DUST, I_REPEATER, I_SEAGRASS, I_KELP, I_CORAL, I_CORAL + 3, B_CORAL + 2, B_LOG, B_LEAVES, I_SHEARS};
     const int kinds = (int)(sizeof THINGS / sizeof *THINGS);
-    long news = 0, towns = 0, cities = 0, deeps = 0, beams = 0, called = 0, houses = 0, trials = 0;
+    long news = 0, towns = 0, cities = 0, deeps = 0, wild = 0, waders = 0, beams = 0, called = 0, houses = 0, trials = 0;
     long swims = 0, fish = 0, ends = 0, endings = 0, stands = 0, drunk = 0;
     long trips = 0, frames = 0, drawn = 0, loads = 0, rides = 0, most_falls = 0, most_carts = 0;
     const clock_t from = clock();
@@ -127,6 +127,25 @@ int main(int argc, char **argv)
                     player_place(&g.player, &g.world, FIX(x), FIX(DEEP_UP - 37), FIX(z)), deeps++;
                     break;
                 }
+            if (!rnd(5)) {          /* 3.2: its animals, a wader ridden; nests, hearts and eggs; what grows in the Ember; a gnarl; rockets */
+                static const uint8_t NEW[] = {A_BEE, A_BEE, A_BEAR, A_FROG, A_WADER, A_SHELLBACK, A_TUMBLER};
+                const int kind = NEW[rnd(7)], a = animals_put(&g.animals, kind, g.player.x + FIX(rnd(5) - 2), g.player.y + FIX_ONE, g.player.z + FIX(rnd(5) - 2), DEG(rnd(360)));
+                if (a >= 0) g.animals.a[a].realm = (uint8_t)g.world.realm, wild++;
+                if (a >= 0 && kind == A_WADER && rnd(4)) {
+                    const char *say;
+                    g.inv[g.slot] = (Slot){.item = I_SADDLE, .count = 1}, horse_use(&g, a, I_SADDLE, &say);
+                    g.inv[g.slot] = (Slot){.item = I_FUNGUS_ROD, .count = 1}, g.player.sneaking = 0, horse_use(&g, a, I_FUNGUS_ROD, &say), waders += g.horse.riding == a;
+                }
+                for (int k = 0; k < 24; k++) {
+                    const int x = FLOOR(g.player.x) + rnd(11) - 5, y = FLOOR(g.player.y) + rnd(3), z = FLOOR(g.player.z) + rnd(11) - 5, n = rnd(6);
+                    if (y < 3 || y > WORLD_H - 4 || !world_loaded(&g.world, x, z) || world_thing(&g.world, x, y, z) != B_AIR || !block_solid(world_get(&g.world, x, y - 1, z))) continue;
+                    if (n == 4) world_edit(&g.world, x, y - 1, z, rnd(2) ? B_GLOW_MOSS : B_EMBER_MOSS);
+                    if (n == 5) { world_edit(&g.world, x, y, z, B_PALE_LOG), world_edit(&g.world, x, y + 2, z, B_PALE_LOG), world_edit(&g.world, x, y + 1, z, S_GNARL + rnd(2)); continue; }
+                    world_edit(&g.world, x, y, z, (Block)(n < 2 ? S_HIVE + rnd(2 * HIVES) : n == 2 ? S_CLUTCH + rnd(12) : S_SPROUT + rnd(5))), game_settle(&g, x, y, z);
+                }
+                if (!rnd(3)) foes_put(&g.foes, F_GNARL, g.player.x + FIX(rnd(17) - 8), g.player.y + FIX(1), g.player.z + FIX(rnd(17) - 8), 0);
+                arrows_rocket(&g.arrows, g.player.x, g.player.y + FIX(2), g.player.z, 0, FIX(8), 0, 1 + rnd(2), 300 + rnd(900));
+            }
             if (!rnd(10)) {         /* 3.1: the Blight, grown or growing, low or high; beacons; loose ground */
                 const int x = FLOOR(g.player.x) + rnd(9) - 4, y = FLOOR(g.player.y) + rnd(4), z = FLOOR(g.player.z) + rnd(9) - 4;
                 if (rnd(2) && y > 3 && y < WORLD_H - 3 && world_loaded(&g.world, x - 2, z - 2) && world_loaded(&g.world, x + 2, z + 2)) {
@@ -199,6 +218,7 @@ int main(int argc, char **argv)
     printf("seed %s: %ld trips, %ld frames, %ld drawn, %ld loads, %ld riding, most %ld falling, %ld carts\n", argv[1], trips, frames, drawn, loads, rides, most_falls, most_carts);
     printf("   up to %ld stands, %ld saves with a potion at work\n", stands, drunk);
     printf("   %ld swims, %ld fish seen\n", swims, fish);
+    printf("   3.2: %ld animals, %ld waders ridden\n", wild, waders);
     printf("   3.1: %ld beacons, %ld blights, %ld times in mansions, %ld in chambers\n", beams, called, houses, trials);
     printf("   %ld new things, %ld villages, %ld End cities, %ld buried cities; %d fixtures, %d folk\n", news, towns, cities, deeps, g.fixtures.n, g.folk.n);
     printf("   %ld times at the World's End, %ld endings\n", ends, endings);

@@ -2573,10 +2573,12 @@ int worldgen_hollow_floor(uint32_t seed, int x, int z)
  * Its ground rises and falls between the lava and a third of the way to the ceiling. In turns of
  * 64 blocks it is bare rock, ash sands, or a forest of ember stalks on moss. Glowrock hangs
  * from the ceiling, quartz and gold lie in the rock, lava falls out of it here and there, and
- * every other 128 x 128 area has a fortress: a hall and four towers joined by bridges. */
+ * every other 128 x 128 area has a fortress: a hall and four towers joined by bridges.
+ *
+ * In worlds of LAND_WILDS a quarter of it each is a forest of blue fungi, and black rock broken up low over the lava, all steps,
+ * pools and pillars. */
 #define EMBER_SALT 0xE3BE12u
 typedef struct { int floor, ceil, kind; } ECol;
-enum { EK_ROCK, EK_FOREST, EK_SANDS };
 
 static ECol ember_mix(int n1, int n2, int n3, int n4)
 {
@@ -2586,15 +2588,33 @@ static ECol ember_mix(int n1, int n2, int n3, int n4)
     c.kind = n4 > 2600 ? EK_FOREST : n4 < -3400 ? EK_SANDS : EK_ROCK;
     return c;
 }
-static const uint8_t EMBER_ADD[4] = {1, 2, 3, 4}, EMBER_CL[4] = {5, 3, 4, 6};
+static const uint8_t EMBER_ADD[5] = {1, 2, 3, 4, 40}, EMBER_CL[5] = {5, 3, 4, 6, 6};
+
+/* ... and the two lands of LAND_WILDS, where the fifth noise is high or low. The broken rock goes over into what is round it. */
+#define WILD_FROM 6400
+static ECol ember_wild(ECol c, uint32_t es, int x, int z, int n2, int n5)
+{
+    if (n5 > WILD_FROM) {
+        c.kind = EK_BLUE;
+    } else if (n5 < -WILD_FROM) {
+        static const int8_t STEP[16] = {-9, -9, -9, -9, -9, -9, 0, 0, 0, 0, 0, 1, 1, 2, 3, 5};
+        const int step = STEP[hash3(es + 41, (x + (z >> 2 & 1)) >> 1, 0, (z + (x >> 2 & 1)) >> 1) >> 8 & 15];
+        const int f = step < 0 ? EMBER_LAVA - 1 : EMBER_LAVA + 1 + (n2 > 0) + step, t = clampi((-WILD_FROM - n5) / 6, 0, 256);
+        c.kind = EK_BROKEN, c.floor += (f - c.floor) * t / 256;
+    }
+    return c;
+}
 
 static ECol ember_col(uint32_t es, int x, int z)
 {
     int n[4];
     for (int i = 0; i < 4; i++)
         n[i] = noise2(es + EMBER_ADD[i], x, z, EMBER_CL[i]);
-    return ember_mix(n[0], n[1], n[2], n[3]);
+    const ECol c = ember_mix(n[0], n[1], n[2], n[3]);
+    return land_kind < LAND_WILDS ? c : ember_wild(c, es, x, z, n[1], noise2(es + EMBER_ADD[4], x, z, EMBER_CL[4]));
 }
+
+int worldgen_ember_land(uint32_t seed, int x, int z) { return ember_col(seed ^ EMBER_SALT, x, z).kind; }
 
 int worldgen_ember_floor(uint32_t seed, int x, int z, int *ceil)
 {
@@ -2605,20 +2625,29 @@ int worldgen_ember_floor(uint32_t seed, int x, int z, int *ceil)
 
 static void ember_first(Gen *g)
 {
-    static int n[4][CHUNK][CHUNK];
-    for (int i = 0; i < 4; i++)
+    static int n[5][CHUNK][CHUNK];
+    const int wild = land_kind >= LAND_WILDS;
+    for (int i = 0; i < 4 + wild; i++)
         noise2_chunk(g->seed + EMBER_ADD[i], g->x0, g->z0, EMBER_CL[i], n[i]);
     for (int lx = 0; lx < CHUNK; lx++)
         for (int lz = 0; lz < CHUNK; lz++) {
-            const ECol c = ember_mix(n[0][lx][lz], n[1][lx][lz], n[2][lx][lz], n[3][lx][lz]);
+            ECol c = ember_mix(n[0][lx][lz], n[1][lx][lz], n[2][lx][lz], n[3][lx][lz]);
+            if (wild)
+                c = ember_wild(c, g->seed, g->x0 + lx, g->z0 + lz, n[1][lx][lz], n[4][lx][lz]);
             uint8_t *col = g->w->blocks + WIDX(g->x0 + lx, 0, g->z0 + lz);
             const int f = c.floor;
             memset(col, B_EMBER_ROCK, WORLD_H);
+            if (c.kind == EK_BROKEN) {
+                const int b = hash3(g->seed + 42, (g->x0 + lx) >> 1, 0, (g->z0 + lz) >> 1) % 3 ? B_BASALT : B_CINDER;
+                memset(col + (f > 7 ? f - 6 : 1), b, (size_t)(f > 7 ? 6 : f - 1)), memset(col + c.ceil, B_CINDER, 2);
+            }
             if (f > EMBER_LAVA) {
                 if (c.kind == EK_SANDS)
                     memset(col + f - 3, B_ASH_SAND, 3);
                 else if (c.kind == EK_FOREST)
                     col[f - 1] = B_EMBER_MOSS;
+                else if (c.kind == EK_BLUE)
+                    col[f - 1] = B_GLOW_MOSS;
                 memset(col + f, B_AIR, (size_t)(c.ceil - f));
             } else {
                 memset(col + f, B_LAVA, (size_t)(EMBER_LAVA + 1 - f));
@@ -2680,7 +2709,8 @@ static void ember_stalks(Gen *g)
             const int x = a * TREE_CELL + 1 + (int)(h % 4), z = b * TREE_CELL + 1 + (int)(h / 4 % 4);
             const ECol c = ember_col(g->seed, x, z);
             const int top = c.floor + 4 + (int)(h >> 12) % 5;
-            if (c.kind != EK_FOREST || c.floor <= EMBER_LAVA || h >> 24 < 90 || top + 3 >= c.ceil)
+            const int blue = c.kind == EK_BLUE, cap = blue ? B_GLOWCAP : B_EMBER_CAP;
+            if ((c.kind != EK_FOREST && !blue) || c.floor <= EMBER_LAVA || h >> 24 < 90 || top + 3 >= c.ceil)
                 continue;
             for (int dx = -2; dx <= 2; dx++)
                 for (int dz = -2; dz <= 2; dz++) {
@@ -2689,14 +2719,56 @@ static void ember_stalks(Gen *g)
                     if (corner)
                         continue;
                     if (far < 2)
-                        gset_air(g, x + dx, top + 1, z + dz, B_EMBER_CAP);
-                    gset_air(g, x + dx, top, z + dz, k % 11 == 0 ? B_GLOWROCK : B_EMBER_CAP);
+                        gset_air(g, x + dx, top + 1, z + dz, cap);
+                    gset_air(g, x + dx, top, z + dz, k % 11 == 0 ? B_GLOWROCK : cap);
                     if (far == 2)
                         for (int d = 1; d <= (int)(k >> 8) % 3; d++)
-                            gset_air(g, x + dx, top - d, z + dz, B_EMBER_CAP);
+                            gset_air(g, x + dx, top - d, z + dz, cap);
                 }
             for (int y = c.floor; y <= top; y++)
-                gset(g, x, y, z, B_EMBER_STALK);
+                gset(g, x, y, z, blue ? B_GLOWCAP_STALK : B_EMBER_STALK);
+        }
+}
+
+/* The broken rock's pillars, whole or broken off. */
+static void ember_pillars(Gen *g)
+{
+    const int cell = 8;
+    for (int a = floordiv(g->x0 - 1, cell); a <= floordiv(g->x0 + CHUNK, cell); a++)
+        for (int b = floordiv(g->z0 - 1, cell); b <= floordiv(g->z0 + CHUNK, cell); b++) {
+            const uint32_t h = hash3(g->seed + 43, a, 0, b);
+            const int x = a * cell + 1 + (int)(h % 6), z = b * cell + 1 + (int)(h / 6 % 6);
+            if (h >> 24 > 110)
+                continue;
+            const ECol c = ember_col(g->seed, x, z);
+            if (c.kind != EK_BROKEN)
+                continue;
+            const int whole = h >> 24 < 45, up = c.floor + 4 + (int)(h >> 12) % 9, down = c.ceil - 3 - (int)(h >> 16) % 9;
+            for (int k = 0; k < 5; k++) {
+                const int dx = k == 1 ? -1 : k == 2, dz = k == 3 ? -1 : k == 4, less = k ? 1 + (int)(h >> (8 + 2 * k)) % 4 : 0;
+                for (int y = 5; y < c.ceil + 1; y++)
+                    if (whole || y < up - less || y >= down + less)
+                        gset(g, x + dx, y, z + dz, B_BASALT);
+            }
+        }
+}
+
+/* What grows small in the forests. */
+static void ember_sprouts(Gen *g)
+{
+    for (int lx = 0; lx < CHUNK; lx++)
+        for (int lz = 0; lz < CHUNK; lz++) {
+            const int f = g->h[lx][lz], x = g->x0 + lx, z = g->z0 + lz;
+            const uint8_t *const col = g->w->blocks + WIDX(x, 0, z);
+            if (f <= EMBER_LAVA || col[f] != B_AIR || (col[f - 1] != B_GLOW_MOSS && col[f - 1] != B_EMBER_MOSS))
+                continue;
+            const int blue = col[f - 1] == B_GLOW_MOSS, r = (int)(hash3(g->seed + 44, x, 0, z) >> 8) % 100;
+            if (r < 2)
+                worldgen_late(x, f, z, S_SPROUT + (blue ? SPROUT_BLUE_FUNGUS : SPROUT_EMBER_FUNGUS));
+            else if (r < 17)
+                worldgen_late(x, f, z, S_SPROUT + (blue ? SPROUT_BLUE_ROOTS : SPROUT_EMBER_ROOTS));
+            else if (blue && r < 30)
+                worldgen_late(x, f, z, S_SPROUT + SPROUT_LOW);
         }
 }
 
@@ -2760,8 +2832,12 @@ static void ember_second(Gen *g)
     ember_deep_ore(g);
     ember_hanging(g);
     ember_stalks(g);
+    if (land_kind >= LAND_WILDS)
+        ember_pillars(g);
     ember_fortress(g);
     ember_keeps(g);
+    if (land_kind >= LAND_WILDS)
+        ember_sprouts(g);
 }
 
 /* ---- making chunks, in two halves ----
